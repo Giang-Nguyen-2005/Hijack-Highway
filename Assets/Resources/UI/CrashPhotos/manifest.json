@@ -1,0 +1,189 @@
+{
+  "pack": "crash-photos-v1",
+  "game": "Hijack Highway",
+  "theme": "Police Evidence / Arcade Crime Photography",
+  "palette": {
+    "deepNavy": "#10182D",
+    "warmIvory": "#FFF4DC",
+    "goldenYellow": "#FFD33D",
+    "policeRed": "#FF454F",
+    "cyan": "#40DFFF",
+    "charcoal": "#22283A"
+  },
+  "assets": [
+    {
+      "id": "PhotoFrame_Ivory",
+      "file": "PhotoFrame_Ivory.png",
+      "type": "ui_frame",
+      "width": 512,
+      "height": 704,
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "photoWindowPx": {
+        "x": 32,
+        "y": 34,
+        "width": 448,
+        "height": 560
+      },
+      "photoWindowNormalized": {
+        "anchorMin": {
+          "x": 0.0625,
+          "y": 0.15625
+        },
+        "anchorMax": {
+          "x": 0.9375,
+          "y": 0.9517045454545454
+        }
+      },
+      "recommendedPlacement": "Polaroid evidence card frame overlaid on top of 4:5 (720x900) RawImage photo window."
+    },
+    {
+      "id": "PhotoFrame_Shadow",
+      "file": "PhotoFrame_Shadow.png",
+      "type": "ui_shadow",
+      "width": 512,
+      "height": 704,
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "recommendedPlacement": "Behind PhotoFrame_Ivory offset by (+10, -14) px for physical paper lift."
+    },
+    {
+      "id": "Tape_Left",
+      "file": "Tape_Left.png",
+      "type": "ui_decor",
+      "width": 256,
+      "height": 128,
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "recommendedPlacement": "Top-left corner of Polaroid frame, normalized anchor (0.14, 0.96)."
+    },
+    {
+      "id": "Tape_Right",
+      "file": "Tape_Right.png",
+      "type": "ui_decor",
+      "width": 256,
+      "height": 128,
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "recommendedPlacement": "Top-right corner of Polaroid frame, normalized anchor (0.86, 0.96)."
+    },
+    {
+      "id": "Stamp_Busted",
+      "file": "Stamp_Busted.png",
+      "type": "ui_stamp",
+      "width": 512,
+      "height": 224,
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "recommendedPlacement": "Slams onto stacked photos at 1.45s rotated +8 to -10 deg with scale overshoot."
+    },
+    {
+      "id": "Stamp_NewRecord",
+      "file": "Stamp_NewRecord.png",
+      "type": "ui_stamp",
+      "width": 512,
+      "height": 200,
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "recommendedPlacement": "Upper-right corner of crash gallery / Polaroid stack when NewRecord is true."
+    },
+    {
+      "id": "Icon_Camera",
+      "file": "Icon_Camera.png",
+      "type": "ui_icon",
+      "width": 128,
+      "height": 128,
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "recommendedPlacement": "Shutter badge / photo header icon, crisp down to 24px."
+    },
+    {
+      "id": "Icon_Photos",
+      "file": "Icon_Photos.png",
+      "type": "ui_icon",
+      "width": 128,
+      "height": 128,
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "recommendedPlacement": "Game Over CRASH PHOTOS button icon, crisp down to 24px."
+    },
+    {
+      "id": "Icon_Close",
+      "file": "Icon_Close.png",
+      "type": "ui_icon",
+      "width": 128,
+      "height": 128,
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "recommendedPlacement": "Top-right close button inside CrashPhotoGallery and enlarged zoom overlay."
+    },
+    {
+      "id": "Evidence_NumberBadge",
+      "file": "Evidence_NumberBadge.png",
+      "type": "ui_badge",
+      "width": 256,
+      "height": 128,
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "recommendedPlacement": "Bottom-left or top-left of each Polaroid / gallery header displaying runtime index 01 / 03."
+    }
+  ],
+  "flipbooks": [
+    {
+      "id": "CameraFlash_Cast",
+      "sheet": "CameraFlash_Cast.png",
+      "columns": 4,
+      "rows": 4,
+      "frameWidth": 256,
+      "frameHeight": 256,
+      "frameCount": 16,
+      "fps": 30,
+      "impactFrame": 1,
+      "loop": false,
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "frameOrder": "left-to-right, top-to-bottom",
+      "recommendedPlacement": "Centered over incoming photo or upper corner at shutter cue (0.15s, 0.65s, 1.05s)."
+    },
+    {
+      "id": "StampImpact_Cast",
+      "sheet": "StampImpact_Cast.png",
+      "columns": 4,
+      "rows": 4,
+      "frameWidth": 256,
+      "frameHeight": 256,
+      "frameCount": 16,
+      "fps": 24,
+      "impactFrame": 1,
+      "loop": false,
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "frameOrder": "left-to-right, top-to-bottom",
+      "recommendedPlacement": "Centered directly behind Stamp_Busted / Stamp_NewRecord upon slam impact (1.45s)."
+    }
+  ]
+}

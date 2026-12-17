@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "name": "CoinSparkle",
+  "collection": "Hijack Highway v1",
+  "frameSize": {
+    "w": 128,
+    "h": 128
+  },
+  "sheet": {
+    "w": 512,
+    "h": 384,
+    "columns": 4,
+    "rows": 3,
+    "spacing": 0,
+    "border": 0
+  },
+  "frameCount": 12,
+  "fps": 30,
+  "duration": 0.4,
+  "durationMs": 400,
+  "loop": false,
+  "ppu": 100,
+  "pivot": {
+    "x": 64.0,
+    "y": 64.0
+  },
+  "pivotNormalized": {
+    "x": 0.5,
+    "y": 0.5
+  },
+  "pivotOrigin": "top-left",
+  "unityPivot": {
+    "x": 0.5,
+    "y": 0.5
+  },
+  "coordinateOrigin": "top-left",
+  "frameOrder": "left-to-right, top-to-bottom",
+  "impactFrame": 2,
+  "previewFrame": 3,
+  "alphaMode": "straight",
+  "trimmed": false,
+  "rotated": false,
+  "layers": [
+    {
+      "name": "Color",
+      "image": "CoinSparkle.png",
+      "blend": "alpha"
+    }
+  ]
+}

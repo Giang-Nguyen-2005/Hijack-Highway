@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1c5e8990fa0805a4182c6af8ea537b2a, type: 3}
+  m_Name: UIThemeConfig
+  m_EditorClassIdentifier: Assembly-CSharp::HijackHighway.Data.UIThemeAssetSO
+  arcadeFont: {fileID: 11400000, guid: 87dd5d0eeb2ad1c4f8621594013a650d, type: 2}
+  blueButton: {fileID: 21300000, guid: 0587a95f231f49841bc08c78c7a651eb, type: 3}
+  greenButton: {fileID: 21300000, guid: 2ebbcba2185db90499fce7c409a8f4e9, type: 3}
+  yellowButton: {fileID: 21300000, guid: 0b698629264a1af4d9690274af52ec48, type: 3}
+  redButton: {fileID: 21300000, guid: fe7402aaeaca1c141b4be4deaaa8bee5, type: 3}
+  greyButton: {fileID: 21300000, guid: b653947c71939ed458f67c11ed604cb4, type: 3}
+  roundBlueButton: {fileID: 21300000, guid: 5f0d1cc23bed83d458a87bd38d647eaf, type: 3}
+  roundGreyButton: {fileID: 21300000, guid: b218c336ddf4cee46afcb492feea7c84, type: 3}
+  cardPanel: {fileID: 21300000, guid: e1cf977787563074f8c5f9bd13f294bc, type: 3}
+  pillBadge: {fileID: 21300000, guid: 0c6155f96c517f44da192fbc29509264, type: 3}
+  iconPause: {fileID: 21300000, guid: 58421a99d16dfa54c83e7245cb4e0491, type: 3}
+  iconGear: {fileID: 21300000, guid: 68296a140de82ed449d40859170f4c7a, type: 3}
+  iconHome: {fileID: 21300000, guid: ba345f0fa5c50034db86bce6e8460373, type: 3}
+  iconReplay: {fileID: 21300000, guid: a77a9fa20f7287548a7383550a6ba91e, type: 3}
+  iconShop: {fileID: 21300000, guid: e81d0266643d2214196e93c95d3f751b, type: 3}
+  iconTrophy: {fileID: 21300000, guid: 40076e1cd57ca664fb446a91f7f5c6ed, type: 3}
+  iconStar: {fileID: 21300000, guid: b3349e6cebf982944ab59473195f24f2, type: 3}
+  iconVideo: {fileID: 21300000, guid: c64fe160868e3894d8bee4cc984c87bd, type: 3}
+  iconMusicOn: {fileID: 21300000, guid: b48e95ff46872b4488d5dbd72add31d2, type: 3}
+  iconMusicOff: {fileID: 21300000, guid: d8c431a16e125f9468d36e2a2955e946, type: 3}
+  iconSfxOn: {fileID: 21300000, guid: ef5e4b99bd73b16408ca9be73490aff4, type: 3}
+  iconSfxOff: {fileID: 21300000, guid: 9dfa8be63f9b0bb478211be091eb9ded, type: 3}
+  iconHaptics: {fileID: 21300000, guid: ec1cb18b92cfd2e44acfd201288e58ef, type: 3}
+  iconSkill: {fileID: 21300000, guid: de6db7eb6ab6fc647a0e14e382a84565, type: 3}
+  iconWrench: {fileID: 21300000, guid: 2ae5098366b96f448af5497111a20852, type: 3}
+  iconArrowLeft: {fileID: 21300000, guid: bf28c52c67415ed43810de643b21360e, type: 3}
+  iconArrowRight: {fileID: 21300000, guid: b9ce0f0aacb1b43489d51b5956ced1d8, type: 3}
+  iconLocked: {fileID: 21300000, guid: 1d3bab84e809d1744834ea1ad36ae35f, type: 3}
+  iconCheck: {fileID: 21300000, guid: 4e73c2746fbcf7a4bbc88fd4ab8b14bc, type: 3}

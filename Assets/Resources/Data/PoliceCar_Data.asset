@@ -1,0 +1,26 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 45edfa6b149091c4384b625be22a8de1, type: 3}
+  m_Name: PoliceCar_Data
+  m_EditorClassIdentifier: Assembly-CSharp::HijackHighway.Data.VehicleDataSO
+  vehicleName: Police Car
+  vehicleIcon: {fileID: 21300000, guid: 38a280a603f43154a892cfc4f83c1d6e, type: 3}
+  unlockTier: 2
+  unlockPriceCoins: 150
+  captureHoldSeconds: 4.5
+  baseSpeed: 22
+  steerSensitivity: 14.5
+  maxFuelDurationSeconds: 9.5
+  skillName: Siren Clear
+  skillCooldownSeconds: 5
+  skillDurationSeconds: 3
+  vehiclePrefab: {fileID: 2524534296998446823, guid: f8d31acf17b8cb74d84aa1c217da098d, type: 3}

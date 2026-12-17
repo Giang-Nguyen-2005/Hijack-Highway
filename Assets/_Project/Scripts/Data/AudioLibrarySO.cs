@@ -1,0 +1,25 @@
+using UnityEngine;
+
+namespace HijackHighway.Data
+{
+    /// <summary>
+    /// Centralized Audio Library ScriptableObject loaded from Resources/Audio/AudioLibraryConfig.
+    /// Maps Lobby BGM, Gameplay BGM, Intense Zone BGM, and all real SFX clips.
+    /// </summary>
+    [CreateAssetMenu(fileName = "AudioLibraryConfig", menuName = "Hijack Highway/Audio/Audio Library Config")]
+    public class AudioLibrarySO : ScriptableObject
+    {
+        [Header("Background Music (Streaming)")]
+        public AudioClip lobbyBgm;
+        public AudioClip gameplayBgm;
+        public AudioClip intenseZoneBgm;
+
+        [Header("Sound Effects (DecompressOnLoad)")]
+        public AudioClip clickSfx;
+        public AudioClip coinSfx;
+        public AudioClip jumpSfx;
+        public AudioClip hijackSfx;
+        public AudioClip crashSfx;
+        public AudioClip sirenSfx;
+    }
+}

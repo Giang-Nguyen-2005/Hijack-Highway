@@ -1,0 +1,956 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using HijackHighway.Core;
+using HijackHighway.Gameplay.Managers;
+using HijackHighway.Systems.Pool;
+using UnityEngine;
+
+namespace HijackHighway.Gameplay.Vehicles
+{
+    /// <summary>
+    /// Base class for all vehicles in HIJACK HIGHWAY.
+    /// Features:
+    /// - Deterministic Kinematic Movement + Rigidbody stabilization (60 FPS mobile)
+    /// - Forgiving Arcade Hitbox collision, Obstacle Smash & Near-Miss detection
+    /// - Procedural suspension bounce, body roll/tilt, and real wheel mesh rotation
+    /// - Post-hijack & Revive invulnerability shield
+    /// - Full IPoolable lifecycle reset
+    /// </summary>
+    public class BaseVehicle : MonoBehaviour, IPoolable
+    {
+        [Header("Vehicle Performance Stats")]
+        [SerializeField] protected float baseSpeed = 18.0f;
+        [SerializeField] protected float steerSensitivity = 14.5f;
+        [SerializeField] protected float minXLane = -6.8f;
+        [SerializeField] protected float maxXLane = 6.8f;
+
+        [Header("Skill Timing")]
+        [SerializeField] protected string skillDisplayName = "";
+        [SerializeField] protected float skillCooldownSeconds = 6.0f;
+
+        [Header("Attachment & References")]
+        [SerializeField] private Transform roofPivot;
+        [SerializeField] private Transform visualModelTransform;
+
+        [Header("Suspension & Body Roll (Visual Juice)")]
+        [SerializeField] private bool enableSuspension = true;
+        [SerializeField] private float bounceFrequency = 14.0f;
+        [SerializeField] private float bounceAmplitude = 0.04f;
+        [SerializeField] private float rollAngleMax = 8.5f;
+        [SerializeField] private float yawAngleMax = 6.5f;
+        [SerializeField] private float pitchAngleMax = 3.5f;
+        [SerializeField] private float tiltSmoothSpeed = 12.0f;
+
+        [Header("Wheel Dust & Friction Particle")]
+        [SerializeField] private ParticleSystem wheelDustParticle;
+
+        public event Action<BaseVehicle> OnVehicleCrashed;
+        public event Action<BaseVehicle> OnVehicleFuelDepleted;
+
+        public static event Action<BaseVehicle> OnAnyVehicleHijacked;
+        public static event Action<BaseVehicle> OnAnyVehicleCrashed;
+        public static event Action<BaseVehicle, Vector3> OnAnyObstacleSmashed;
+        public static event Action<Vector3> OnNearMissTriggered;
+        public static event Action<string> OnSkillActivatedGlobal;
+        public static event Action<BaseVehicle> OnRampLaunchedGlobal;
+        public static event Action<BaseVehicle> OnTurboPadBoostedGlobal;
+
+        public bool IsPlayerHijacked { get; protected set; }
+        public bool IsOperational { get; protected set; } = true;
+        public bool IsOncomingTraffic { get; protected set; }
+        public bool CanBeHijacked => IsOperational && !IsOncomingTraffic && !isSmashedAway;
+
+        public virtual bool HasUniqueSkill => false;
+        public virtual string SkillDisplayName => skillDisplayName;
+        public bool IsSkillActive { get; protected set; }
+        public float SkillCooldownNormalized => skillCooldownSeconds > 0.01f
+            ? Mathf.Clamp01(1.0f - (skillCooldownTimer / skillCooldownSeconds))
+            : 1.0f;
+        public bool IsSkillReady => GlobalSpeedScale > 0.05f && Time.timeScale > 0f && HasUniqueSkill && !IsSkillActive && skillCooldownTimer <= 0.01f;
+
+        public virtual bool CanSmashObstacles => invulnerableTimer > 0.0f || (IsPlayerHijacked && CasualUpgradeHelper.FeverProtection);
+        public bool IsInvulnerable => invulnerableTimer > 0.0f || (IsPlayerHijacked && CasualUpgradeHelper.FeverProtection) || IsRampAirborne;
+        public bool IsRampAirborne => rampAirTimer > 0.0f;
+        internal float RampTimeLeft => Mathf.Max(0,rampAirTimer);
+        internal float RampLift => IsRampAirborne ? Mathf.Max(0f,transform.position.y-baseGroundY) : 0f;
+        public virtual int CoinMultiplier => 1;
+
+        public float BaseSpeed => baseSpeed;
+        internal float Handling => Mathf.Clamp(steerSensitivity,11.5f,16.5f);
+        private float Agility => Mathf.InverseLerp(11.5f,15.5f,Handling);
+        private float catchBoostRemaining;
+        private float turboMultiplier = 1f;
+        private float burnoutMultiplier = 1f;
+        internal void SetBurnout(float factor) => burnoutMultiplier = factor;
+        // Boost sources expire independently. A smaller boost cannot cancel a stronger one.
+        private float DriveMultiplier
+        {
+            get
+            {
+                if (!IsPlayerHijacked) return 1f;
+                if (burnoutMultiplier < 1f) return burnoutMultiplier;
+                float boost = Mathf.Max(speedMultiplier, turboPadBoostTimer > 0f ? turboMultiplier : 1f);
+                return CasualUpgradeHelper.ActiveFeverPowerupTimer > 0f
+                    ? Mathf.Max(boost, CasualUpgradeHelper.FeverDrive) : boost;
+            }
+        }
+        public bool IsBoosting => DriveMultiplier > 1.15f;
+        public float ImpactForce { get; private set; }
+        public float CurrentForwardSpeed => (IsPlayerHijacked ? playerActiveSpeed : trafficCruiseSpeed)
+            * DriveMultiplier * GlobalSpeedScale * (IsPlayerHijacked && catchBoostRemaining > 0f ? CatchDrive : 1f);
+        // Actual longitudinal acceleration. Keep the launch independent of camera and VFX.
+        private float CatchDrive
+        {
+            get
+            {
+                float age=.72f-catchBoostRemaining;
+                return 1f+.18f*Mathf.SmoothStep(0f,1f,age/.18f)*Mathf.SmoothStep(0f,1f,catchBoostRemaining/.36f);
+            }
+        }
+        public Vector3 Velocity => new Vector3(currentSteerVelocity, 0.0f, (IsOncomingTraffic ? -1f : 1f) * CurrentForwardSpeed);
+
+        public Transform RoofPivot => roofPivot != null ? roofPivot : transform;
+
+        /// <summary>
+        /// Global multiplier controlled by GameSessionManager (0 when waiting on Tap-to-Start, >1 as difficulty scales).
+        /// </summary>
+        public static float GlobalSpeedScale { get; set; } = 1.0f;
+
+        protected float speedMultiplier = 1.0f;
+        protected float currentSteerVelocity;
+        protected float skillCooldownTimer;
+
+        private float defaultBaseSpeed;
+        private float playerActiveSpeed;
+        private float trafficCruiseSpeed;
+        private float requestedCruise;
+        internal bool Passing {get;private set;}
+        internal void RacePace(float speed)
+        {
+            Passing=speed>0;
+            if(Passing) trafficCruiseSpeed=speed;
+        }
+        private float shiftTime, shiftStart, shiftEnd, yieldUntil;
+        internal bool Shifting => shiftTime>0;
+        internal bool HeavyTraffic => this is Subclasses.FireTruckVehicle || this is Subclasses.TankVehicle ||
+            this is Subclasses.IceCreamTruck;
+
+        internal void ChangeLane(float x)
+        {
+            shiftStart=transform.position.x;
+            shiftEnd=x;
+            shiftTime=.95f;
+        }
+
+        internal void YieldTraffic() => yieldUntil=Time.time+.25f;
+
+        internal void TrafficRamp(float dz)
+        {
+            if(IsPlayerHijacked || IsRampAirborne || !IsOperational || dz>3f || dz<-.6f) return;
+            bool sport=this is Subclasses.SportsCarVehicle;
+            baseGroundY=transform.position.y;
+            bool monster=this is Subclasses.Steamroller;
+            rampPeakHeight=monster ? 4.25f : HeavyTraffic ? 2.1f : sport ? 3.65f : 2.65f;
+            rampAirTimer=rampAirDuration=monster ? 1.65f : sport ? 1.55f : 1.26f;
+            shiftTime=0;
+        }
+
+        internal float RoadPace => defaultBaseSpeed;
+
+        internal void MatchTrafficPace(float pace)
+        {
+            if(IsPlayerHijacked || IsOncomingTraffic || !IsOperational || coastRemaining>0 || requestedCruise<=0) return;
+            float target=Mathf.Min(requestedCruise,Mathf.Min(pace+.45f,defaultBaseSpeed*.65f));
+            if(Time.time<yieldUntil) target=0;
+            trafficCruiseSpeed=Mathf.MoveTowards(trafficCruiseSpeed,target,18f*Time.deltaTime);
+            if(shiftTime>0 && !IsRampAirborne)
+            {
+                shiftTime=Mathf.Max(0,shiftTime-Time.deltaTime);
+                var p=transform.position;
+                p.x=Mathf.SmoothStep(shiftStart,shiftEnd,1-shiftTime/.95f);
+                transform.position=p;
+            }
+        }
+        private float invulnerableTimer;
+        private bool singleShield;
+        protected int armorHits;
+        protected virtual int StartingArmor => 0;
+        public int GuardHits => armorHits + (singleShield ? 1 : 0);
+        public void GrantShield() => singleShield = true;
+
+        // Only consume a charge when an actual obstacle will be removed.
+        internal bool AbsorbImpact()
+        {
+            if (CanSmashObstacles) return true;
+            if (IsRampAirborne) return false;
+            if (singleShield) singleShield = false;
+            else if (armorHits > 0) armorHits--;
+            else return false;
+            return true;
+        }
+        private float slipTimer;
+        internal void ApplyTurnPenalty() => slipTimer = Mathf.Max(slipTimer,.65f);
+        private float rampAirTimer;
+        private float rampAirDuration = 1.25f;
+        private float rampPeakHeight = 5.2f;
+        private float baseGroundY = 0.0f;
+        private float turboPadBoostTimer;
+        private bool isSmashedAway;
+        internal bool Wrecked => isSmashedAway;
+        internal int SpawnVersion {get; private set;}
+        internal Transform DamageBody => visualModelTransform;
+        internal BoxCollider Chassis => mainCollider;
+        internal bool FuelFailure { get; private set; }
+        internal event System.Action<BaseVehicle> ResetDamage;
+        internal static event System.Action<BaseVehicle, Vector3> Smashed;
+        internal IReadOnlyList<Transform> Wheels => wheelTransforms;
+        private float coastRemaining;
+        private float departureSide;
+        private Vector3 smashFlyVelocity;
+        private Vector3 smashAngularVelocity;
+
+        private Vector3 initialVisualLocalPos;
+        private float catchAge = 1f;
+        private float catchDepth;
+        private float catchOffset;
+        private bool roofFollowsModel;
+
+        public Vector3 RiderPosition => RoofPivot.position + (roofFollowsModel ? Vector3.zero : Vector3.up * catchOffset);
+
+        public void PlayCatchLanding(float strength)
+        {
+            catchBoostRemaining = .72f;
+            if (!enableSuspension || visualModelTransform == null || visualModelTransform == transform) return;
+            catchAge = 0f;
+            catchDepth = Mathf.Lerp(0.22f, 0.32f, strength);
+        }
+
+        private void UpdateCatchSuspension()
+        {
+            if (catchAge >= 0.30f) return;
+            catchAge += Time.deltaTime;
+            if (catchAge < 0.055f)
+                catchOffset = -catchDepth * Mathf.Sin(catchAge / 0.055f * Mathf.PI * 0.5f);
+            else if (catchAge < 0.15f)
+                catchOffset = catchDepth * Mathf.SmoothStep(-1f, 0.43f, (catchAge - 0.055f) / 0.095f);
+            else
+                catchOffset = catchDepth * Mathf.SmoothStep(0.43f, 0f, (catchAge - 0.15f) / 0.15f);
+        }
+        private Quaternion initialVisualLocalRot = Quaternion.identity;
+        private Quaternion targetVisualRotation = Quaternion.identity;
+        private float bounceTimer;
+
+        private BoxCollider mainCollider;
+        private Rigidbody cachedRb;
+        private readonly List<Transform> wheelTransforms = new List<Transform>(4);
+        private struct Hub
+        {
+            public Vector3 center, scaledOffset;
+            public Quaternion rest;
+            public float degreesPerMetre;
+        }
+        private readonly List<Hub> hubs = new List<Hub>(4);
+        private float wheelTravel;
+        private readonly HashSet<int> nearMissedIds = new HashSet<int>();
+        private static readonly Collider[] overlapBuffer = new Collider[16];
+
+        protected virtual void Awake()
+        {
+            // Enforce widened 4-lane highway steering limits & sleek vehicle proportion
+            minXLane = -GameConstants.HIGHWAY_STEER_LIMIT_X;
+            maxXLane = GameConstants.HIGHWAY_STEER_LIMIT_X;
+            // Preserve per-prefab steering. Older builds flattened every heavy vehicle to 14.5.
+            if (steerSensitivity <= 0f) steerSensitivity = 14.5f;
+            if (transform.localScale.x > 0.38f && transform.localScale.x < 0.45f)
+            {
+                transform.localScale = new Vector3(0.34f, 0.34f, 0.34f);
+            }
+
+            armorHits = StartingArmor;
+            defaultBaseSpeed = baseSpeed;
+            playerActiveSpeed = baseSpeed;
+            trafficCruiseSpeed = baseSpeed * 0.72f;
+
+            mainCollider = GetComponent<BoxCollider>();
+            cachedRb = GetComponent<Rigidbody>();
+            if (cachedRb != null)
+            {
+                cachedRb.isKinematic = true;
+                cachedRb.useGravity = false;
+                cachedRb.interpolation = RigidbodyInterpolation.None;
+            }
+
+            if (roofPivot == null)
+            {
+                Transform foundRoof = transform.Find("RoofPivot");
+                if (foundRoof != null) roofPivot = foundRoof;
+            }
+
+            if (visualModelTransform == null && transform.childCount > 0)
+            {
+                for (int i = 0; i < transform.childCount; i++)
+                {
+                    var child = transform.GetChild(i);
+                    if (child == roofPivot) continue;
+                    if (child.GetComponent<ParticleSystem>() != null) continue;
+                    visualModelTransform = child;
+                    break;
+                }
+            }
+
+            if (visualModelTransform != null)
+            {
+                roofFollowsModel = RoofPivot.IsChildOf(visualModelTransform);
+                initialVisualLocalPos = visualModelTransform.localPosition;
+                initialVisualLocalRot = visualModelTransform.localRotation;
+            }
+
+            if (wheelDustParticle != null)
+                wheelDustParticle.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
+            CacheWheelTransforms();
+        }
+
+        private void CacheWheelTransforms()
+        {
+            wheelTransforms.Clear();
+            hubs.Clear();
+            wheelTravel = 0f;
+            var allChildren = GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < allChildren.Length; i++)
+            {
+                var t = allChildren[i];
+                if (t == transform) continue;
+                string lower = t.name.ToLowerInvariant();
+                if (lower.Contains("wheel") || lower.Contains("tire"))
+                {
+                    if (!t.TryGetComponent<MeshFilter>(out var filter) || filter.sharedMesh == null) continue;
+                    // Some FBXs store all four wheels relative to the body origin.
+                    // Keep each mesh centre fixed in its parent's suspension space.
+                    Bounds bounds = filter.sharedMesh.bounds;
+                    Vector3 offset = Vector3.Scale(bounds.center, t.localScale);
+                    float radius = Mathf.Max(t.TransformVector(Vector3.up * bounds.extents.y).magnitude,
+                                             t.TransformVector(Vector3.forward * bounds.extents.z).magnitude);
+                    hubs.Add(new Hub
+                    {
+                        center = t.localPosition + t.localRotation * offset,
+                        scaledOffset = offset,
+                        rest = t.localRotation,
+                        degreesPerMetre = radius > .05f ? Mathf.Rad2Deg / radius : 65f
+                    });
+                    wheelTransforms.Add(t);
+                }
+            }
+        }
+
+        public virtual void OnSpawn()
+        {
+            ResetDamage?.Invoke(this);
+            FuelFailure = false;
+            SpawnVersion++;
+            armorHits = StartingArmor;
+            singleShield = false;
+            wheelTravel = 0;
+            RotateWheels(0f);
+            coastRemaining=0;
+            catchBoostRemaining = 0f;
+            catchAge = 1f;
+            catchOffset = 0f;
+            IsOperational = true;
+            IsPlayerHijacked = false;
+            IsOncomingTraffic = false;
+            IsSkillActive = false;
+            isSmashedAway = false;
+            speedMultiplier = 1.0f;
+            currentSteerVelocity = 0.0f;
+            skillCooldownTimer = 0.0f;
+            invulnerableTimer = 0.0f;
+            slipTimer = 0.0f;
+            rampAirTimer = 0.0f;
+            ClearStunts();
+            ImpactForce = 0f;
+            turboPadBoostTimer = 0.0f;
+            burnoutMultiplier = turboMultiplier = 1f;
+            baseGroundY = 0.45f;
+            playerActiveSpeed = defaultBaseSpeed;
+            Passing=false;
+            shiftTime=yieldUntil=0;
+            requestedCruise=0;
+            trafficCruiseSpeed = defaultBaseSpeed * UnityEngine.Random.Range(0.62f, 0.82f);
+            nearMissedIds.Clear();
+
+            transform.rotation = Quaternion.identity;
+            if (visualModelTransform != null)
+            {
+                visualModelTransform.localPosition = initialVisualLocalPos;
+                visualModelTransform.localRotation = initialVisualLocalRot;
+            }
+
+            if (mainCollider != null) mainCollider.enabled = true;
+
+            var rage = GetComponent<VehicleRageController>();
+            if (rage != null)
+            {
+                rage.RefillFuel();
+            }
+        }
+
+        public virtual void OnDespawn()
+        {
+            ResetDamage?.Invoke(this);
+            FuelFailure = false;
+            StopAllCoroutines();
+            IsPlayerHijacked = false;
+            IsSkillActive = false;
+            isSmashedAway = false;
+            nearMissedIds.Clear();
+        }
+
+        public void ConfigureStats(float customBaseSpeed, float customSteerSensitivity, float maxFuelSeconds)
+        {
+            defaultBaseSpeed = customBaseSpeed;
+            baseSpeed = customBaseSpeed;
+            playerActiveSpeed = customBaseSpeed;
+            steerSensitivity = customSteerSensitivity;
+
+            var rage = GetComponent<VehicleRageController>();
+            if (rage != null)
+            {
+                rage.InitializeFuel(maxFuelSeconds);
+            }
+        }
+
+        public void ConfigureAsTraffic(float cruiseSpeed, bool oncoming)
+        {
+            requestedCruise=oncoming ? 0 : cruiseSpeed;
+            trafficCruiseSpeed = oncoming ? cruiseSpeed : Mathf.Min(cruiseSpeed,defaultBaseSpeed*.65f);
+            IsOncomingTraffic = oncoming;
+            transform.rotation = oncoming ? Quaternion.Euler(0f, 180f, 0f) : Quaternion.identity;
+        }
+
+        public void GrantTemporaryInvulnerability(float seconds)
+        {
+            invulnerableTimer = Mathf.Max(invulnerableTimer, seconds);
+        }
+
+        protected virtual void Update()
+        {
+            if (isSmashedAway)
+            {
+                UpdateSmashedFlight();
+                return;
+            }
+
+            if (!IsOperational) return;
+
+            if (invulnerableTimer > 0.0f) invulnerableTimer -= Time.deltaTime;
+            if (skillCooldownTimer > 0.0f) skillCooldownTimer -= Time.deltaTime;
+            if (slipTimer > 0.0f) slipTimer -= Time.deltaTime;
+            if (turboPadBoostTimer > 0f) turboPadBoostTimer -= Time.deltaTime;
+
+            if(coastRemaining>0 && !IsPlayerHijacked)
+            {
+                coastRemaining-=Time.deltaTime;
+                if(coastRemaining<=0) trafficCruiseSpeed=defaultBaseSpeed*.5f;
+            }
+            float previousZ = transform.position.z;
+            MoveForward();
+            if (!IsPlayerHijacked && shoveSpeed != 0f)
+            {
+                var pos = transform.position;
+                pos.x = Mathf.Clamp(pos.x + shoveSpeed * Time.deltaTime, minXLane, maxXLane);
+                transform.position = pos;
+                shoveSpeed = Mathf.MoveTowards(shoveSpeed,0,44f*Time.deltaTime);
+            }
+            if (catchBoostRemaining > 0f) catchBoostRemaining = Mathf.Max(0f, catchBoostRemaining - Time.deltaTime);
+            UpdateRampAirborneArc();
+            RotateWheels(Mathf.Abs(transform.position.z - previousZ));
+            UpdateVisualSuspensionAndTilt();
+
+            if (IsPlayerHijacked && !IsRampAirborne &&
+                HijackHighway.Gameplay.Environment.HighwayActionDirector.Instance?.HasControl(this)!=true)
+            {
+                CheckPlayerVehicleCollisionsAndNearMisses();
+            }
+        }
+
+        protected virtual void MoveForward()
+        {
+            float directionSign = IsOncomingTraffic ? -1.0f : 1.0f;
+            float slipFactor = slipTimer > 0.0f ? 0.45f : 1.0f;
+            float deltaZ = CurrentForwardSpeed * slipFactor * directionSign * Time.deltaTime;
+            var route=HijackHighway.Gameplay.Environment.HighwayActionDirector.Instance;
+            if (IsPlayerHijacked && route!=null) deltaZ=route.Step(this,deltaZ);
+            transform.Translate(Vector3.forward * deltaZ, Space.World);
+
+
+            currentSteerVelocity *= Mathf.Exp(-Time.deltaTime * Mathf.Lerp(5.8f,9f,Agility));
+        }
+
+        private void RotateWheels(float distance)
+        {
+            wheelTravel += distance;
+            for (int i = 0; i < wheelTransforms.Count; i++)
+            {
+                var wheel = wheelTransforms[i];
+                if (wheel == null) continue;
+                var hub = hubs[i];
+                var rotation = hub.rest * Quaternion.AngleAxis((wheelTravel * hub.degreesPerMetre) % 360f, Vector3.right);
+                wheel.SetLocalPositionAndRotation(hub.center - rotation * hub.scaledOffset, rotation);
+            }
+        }
+
+        public virtual void Steer(float normalizedDeltaX)
+        {
+            if (!IsOperational || !IsPlayerHijacked) return;
+
+            // Direct input remains one-to-one with finger displacement, even at low FPS.
+            float deltaX = normalizedDeltaX * Handling;
+
+            Vector3 currentPos = transform.position;
+            float newX = Mathf.Clamp(currentPos.x + deltaX, minXLane, maxXLane);
+            currentSteerVelocity = (newX-currentPos.x)/Mathf.Max(Time.deltaTime,.001f);
+            transform.position = new Vector3(newX, currentPos.y, currentPos.z);
+        }
+
+        /// <summary>
+        /// Forgiving arcade collision check + Near-Miss detector for the currently ridden vehicle.
+        /// </summary>
+        private void CheckPlayerVehicleCollisionsAndNearMisses()
+        {
+            if (GlobalSpeedScale <= 0.05f || Time.timeScale <= 0f) return;
+
+            Bounds worldBounds = GetApproximateWorldBounds();
+            Vector3 center = worldBounds.center;
+            Vector3 crashHalfExtents = new Vector3(
+                worldBounds.extents.x * 0.76f,
+                Mathf.Max(worldBounds.extents.y * 0.8f, 0.8f),
+                worldBounds.extents.z * 0.80f
+            );
+
+            // 1. Inner Hitbox: Crash or Smash!
+            int hitCount = Physics.OverlapBoxNonAlloc(center, crashHalfExtents, overlapBuffer, transform.rotation);
+            for (int i = 0; i < hitCount; i++)
+            {
+                Collider col = overlapBuffer[i];
+                if (col == null || col.transform.IsChildOf(transform)) continue;
+
+                // Check other vehicles
+                var otherVehicle = col.GetComponentInParent<BaseVehicle>();
+                if (otherVehicle != null && otherVehicle != this && otherVehicle.IsOperational && !otherVehicle.isSmashedAway)
+                {
+                    if(otherVehicle.Passing || otherVehicle.RampLift>1.65f) continue;
+                    ImpactForce = Mathf.InverseLerp(2f, 32f, (Velocity - otherVehicle.Velocity).magnitude);
+                    if (AbsorbImpact())
+                    {
+                        otherVehicle.SmashAway(transform.position);
+                        OnAnyObstacleSmashed?.Invoke(this, otherVehicle.transform.position);
+                    }
+                    else if (!IsInvulnerable)
+                    {
+                        otherVehicle.SmashAway(transform.position);
+                        Crash();
+                        return;
+                    }
+                }
+            }
+
+            // 2. Outer Box: Near-Miss Bonus Detection!
+            Vector3 nearMissHalfExtents = new Vector3(
+                worldBounds.extents.x * 1.55f,
+                crashHalfExtents.y,
+                worldBounds.extents.z * 0.95f
+            );
+
+            int nearCount = Physics.OverlapBoxNonAlloc(center, nearMissHalfExtents, overlapBuffer, transform.rotation);
+            for (int i = 0; i < nearCount; i++)
+            {
+                Collider col = overlapBuffer[i];
+                if (col == null || col.transform.IsChildOf(transform)) continue;
+
+                var otherVehicle = col.GetComponentInParent<BaseVehicle>();
+                if (otherVehicle != null && otherVehicle != this && otherVehicle.IsOperational)
+                {
+                    int id = otherVehicle.GetInstanceID();
+                    if (!nearMissedIds.Contains(id))
+                    {
+                        nearMissedIds.Add(id);
+                        OnNearMissTriggered?.Invoke(otherVehicle.transform.position + Vector3.up * 1.8f);
+                    }
+                }
+            }
+        }
+
+        // Convert a point on the resting chassis to the current suspended body pose.
+        internal void ExhaustPose(out Vector3 rear, out Quaternion rotation, out float halfWidth)
+        {
+            var body = transform;
+            rotation = body.rotation;
+            if (mainCollider != null)
+            {
+                var size = mainCollider.size;
+                rear = body.TransformPoint(mainCollider.center + new Vector3(0, -.24f * size.y, -.5f * size.z));
+                halfWidth = body.TransformVector(Vector3.right * size.x).magnitude * .5f;
+            }
+            else
+            {
+                var bounds = GetApproximateWorldBounds();
+                halfWidth = bounds.extents.x;
+                rear = bounds.center - body.forward * bounds.extents.z - body.up * (.48f * bounds.extents.y);
+            }
+            if (!enableSuspension || visualModelTransform == null || visualModelTransform == body ||
+                visualModelTransform.parent != body) return;
+            var delta = visualModelTransform.rotation * Quaternion.Inverse(rotation * initialVisualLocalRot);
+            rear = visualModelTransform.position + delta * (rear - body.TransformPoint(initialVisualLocalPos));
+            rotation = delta * rotation;
+        }
+
+        public Bounds GetApproximateWorldBounds()
+        {
+            if (mainCollider != null)
+            {
+                return mainCollider.bounds;
+            }
+
+            var rend = GetComponentInChildren<Renderer>();
+            if (rend != null)
+            {
+                return rend.bounds;
+            }
+
+            return new Bounds(transform.position + Vector3.up * 0.9f, new Vector3(2.2f, 1.8f, 4.4f));
+        }
+
+        /// <summary>
+        /// Sends this vehicle flying off the highway when smashed by Steamroller, Police Boost, or Crash impact.
+        /// </summary>
+        public void SmashAway(Vector3 impactOrigin) => BreakAway(impactOrigin,true);
+        internal void RoadAccident() => BreakAway(new Vector3(0,0,transform.position.z),false);
+
+        private void BreakAway(Vector3 impactOrigin,bool credited)
+        {
+            if (isSmashedAway) return;
+            if(credited)
+            {
+                ScoreManager.Instance?.RecordSmash();
+                Smashed?.Invoke(this, impactOrigin);
+            }
+
+            IsOperational = false;
+            IsPlayerHijacked = false;
+            isSmashedAway = true;
+
+            if (mainCollider != null) mainCollider.enabled = false;
+
+            float sideDir = transform.position.x >= impactOrigin.x ? 1.0f : -1.0f;
+            if (Mathf.Abs(transform.position.x - impactOrigin.x) < 0.2f)
+            {
+                sideDir = UnityEngine.Random.value > 0.5f ? 1f : -1f;
+            }
+
+            smashFlyVelocity = new Vector3(sideDir * UnityEngine.Random.Range(9f, 14f), UnityEngine.Random.Range(7f, 11f), CurrentForwardSpeed + 10f);
+            smashAngularVelocity = new Vector3(UnityEngine.Random.Range(-260f, 260f), sideDir * 320f, -sideDir * 380f);
+        }
+
+        internal void SmashOnExit(Vector3 impact, bool glancing)
+        {
+            if (isSmashedAway) return;
+            SmashAway(impact);
+            float side = Mathf.Sign(smashFlyVelocity.x);
+            // Glancing blows spin out low; a square collision vaults the rear axle.
+            smashFlyVelocity.y = glancing ? 3.8f : 8.4f;
+            smashAngularVelocity = glancing
+                ? new Vector3(28f, side * 510f, -side * 48f)
+                : new Vector3(425f, side * 95f, -side * 145f);
+        }
+
+        private void UpdateSmashedFlight()
+        {
+            smashFlyVelocity.y -= 24.0f * Time.deltaTime;
+            transform.position += smashFlyVelocity * Time.deltaTime;
+            transform.Rotate(smashAngularVelocity * Time.deltaTime, Space.World);
+        }
+
+
+        /// <summary>
+        /// Gently nudges non-player traffic away from the given lane X (used by Police Siren).
+        /// </summary>
+        public void NudgeAwayFromLane(float sirenX, float strength = 6.0f)
+        {
+            if (IsPlayerHijacked || !IsOperational || isSmashedAway) return;
+            float dir = transform.position.x >= sirenX ? 1.0f : -1.0f;
+            Vector3 pos = transform.position;
+            pos.x = Mathf.Clamp(pos.x + dir * strength * Time.deltaTime, minXLane, maxXLane);
+            transform.position = pos;
+        }
+
+        private void UpdateVisualSuspensionAndTilt()
+        {
+            if (!enableSuspension || visualModelTransform == null) return;
+
+            float speedFactor = CurrentForwardSpeed / Mathf.Max(baseSpeed, 1.0f);
+            bounceTimer += Time.deltaTime * bounceFrequency * speedFactor;
+            float bounceY = Mathf.Sin(bounceTimer) * bounceAmplitude;
+
+            Vector3 currentLocalPos = initialVisualLocalPos;
+            UpdateCatchSuspension();
+            currentLocalPos.y += bounceY;
+            if (catchOffset != 0f) currentLocalPos.y += catchOffset / Mathf.Max(0.01f, transform.lossyScale.y);
+            visualModelTransform.localPosition = currentLocalPos;
+
+            float normalizedSteer = Mathf.Clamp(currentSteerVelocity / Mathf.Max(steerSensitivity, 1f), -1.5f, 1.5f);
+            float response = Agility;
+            float targetRollZ = -normalizedSteer * rollAngleMax * Mathf.Lerp(.62f,1.12f,response);
+            float targetYawY = normalizedSteer * yawAngleMax * Mathf.Lerp(.7f,1.1f,response);
+            float targetPitchX = (IsBoosting ? -pitchAngleMax : 0.0f);
+            // A short tail step, visual only: keep the traffic sweep and landing lanes stable.
+            if (!IsPlayerHijacked && coastRemaining > .38f && !IsRampAirborne)
+            {
+                float slide = Mathf.Sin(Mathf.PI * Mathf.Clamp01((.9f - coastRemaining) / .52f));
+                targetYawY += departureSide * 11f * slide;
+                targetRollZ -= departureSide * 4f * slide;
+                targetPitchX += 3f * slide;
+            }
+            if (IsRampAirborne)
+            {
+                // Nose pitches up on takeoff and levels smoothly before landing!
+                float airT = 1.0f - Mathf.Clamp01(rampAirTimer / Mathf.Max(0.1f, rampAirDuration));
+                targetPitchX = Mathf.Lerp(-24.0f, 10.0f, airT);
+            }
+
+            Quaternion desiredRot = initialVisualLocalRot * Quaternion.Euler(targetPitchX, targetYawY, targetRollZ);
+            targetVisualRotation = Quaternion.Slerp(targetVisualRotation, desiredRot, 1f - Mathf.Exp(-Time.deltaTime * tiltSmoothSpeed * Mathf.Lerp(.8f,1.35f,response)));
+            visualModelTransform.localRotation = targetVisualRotation;
+        }
+
+        private float shoveSpeed;
+        private MeshRenderer[] goldMeshes;
+        private MaterialPropertyBlock[] oldPaint;
+        private static readonly int BaseTint = Shader.PropertyToID("_BaseColor");
+        private static readonly int LegacyTint = Shader.PropertyToID("_Color");
+        public bool IsGoldenRide { get; private set; }
+        public float LandingRadius { get; private set; }
+
+        internal void ApplyLandingStunts()
+        {
+            int gold = CasualUpgradeHelper.StuntLevel(Stunt.Gold);
+            if (gold > 0 && UnityEngine.Random.value < .1f * gold) PaintGold();
+            int rank = CasualUpgradeHelper.StuntLevel(Stunt.Landing);
+            if (rank == 0) return;
+            LandingRadius = 3f + rank;
+            Vector3 origin = transform.position;
+            int count = Physics.OverlapSphereNonAlloc(origin,LandingRadius,overlapBuffer);
+            for (int i=0;i<count;i++)
+            {
+                var other = overlapBuffer[i].GetComponentInParent<BaseVehicle>();
+                if (other == null || other == this || !other.IsOperational || other.IsPlayerHijacked) continue;
+                float dx = other.transform.position.x - origin.x;
+                float side = Mathf.Abs(dx) < .1f ? (origin.x > 0 ? -1f : 1f) : Mathf.Sign(dx);
+                other.shoveSpeed = side * (8f + 3f * rank);
+            }
+        }
+
+        private void PaintGold()
+        {
+            IsGoldenRide = true;
+            if (goldMeshes == null)
+            {
+                goldMeshes = GetComponentsInChildren<MeshRenderer>(true);
+                oldPaint = new MaterialPropertyBlock[goldMeshes.Length];
+            }
+            var paint = new MaterialPropertyBlock();
+            Color gold = new Color(1f,.67f,.09f);
+            for (int i=0;i<goldMeshes.Length;i++)
+            {
+                var mesh = goldMeshes[i];
+                if (!mesh) continue;
+                if (oldPaint[i] == null) oldPaint[i] = new MaterialPropertyBlock();
+                mesh.GetPropertyBlock(oldPaint[i]);
+                mesh.GetPropertyBlock(paint);
+                paint.SetColor(BaseTint,gold);
+                paint.SetColor(LegacyTint,gold);
+                mesh.SetPropertyBlock(paint);
+            }
+        }
+
+        private void ClearStunts()
+        {
+            shoveSpeed = LandingRadius = 0f;
+            if (!IsGoldenRide) return;
+            IsGoldenRide = false;
+            for (int i=0;i<goldMeshes.Length;i++)
+                if (goldMeshes[i] && oldPaint[i] != null)
+                    goldMeshes[i].SetPropertyBlock(oldPaint[i].isEmpty ? null : oldPaint[i]);
+        }
+
+        public virtual void OnHijacked()
+        {
+            ClearStunts();
+            coastRemaining=0;
+            slipTimer = currentSteerVelocity = 0f;
+            targetVisualRotation = initialVisualLocalRot;
+            if (visualModelTransform != null && visualModelTransform != transform)
+                visualModelTransform.localRotation = initialVisualLocalRot;
+            Passing=false;
+            shiftTime=yieldUntil=0;
+            IsPlayerHijacked = true;
+            burnoutMultiplier = 1f;
+            IsOncomingTraffic = false;
+            transform.rotation = Quaternion.identity;
+            playerActiveSpeed = defaultBaseSpeed;
+            speedMultiplier = 1.0f;
+
+            GrantTemporaryInvulnerability(.4f);
+
+            OnAnyVehicleHijacked?.Invoke(this);
+        }
+
+        public virtual void OnAbandoned()
+        {
+            ClearStunts();
+            requestedCruise=0;
+            float carry=CurrentForwardSpeed/Mathf.Max(.1f,GlobalSpeedScale);
+            catchBoostRemaining=0;
+            IsPlayerHijacked=false;
+            trafficCruiseSpeed=Mathf.Clamp(carry,defaultBaseSpeed*.85f,defaultBaseSpeed*1.65f);
+            if (this is Subclasses.Steamroller && IsSkillActive)
+                trafficCruiseSpeed = Mathf.Max(trafficCruiseSpeed, defaultBaseSpeed*1.65f);
+            singleShield = false;
+            coastRemaining=.9f;
+            departureSide = Mathf.Abs(currentSteerVelocity) > .5f
+                ? Mathf.Sign(currentSteerVelocity) : (transform.position.x < 0f ? -1f : 1f);
+            if (enableSuspension && visualModelTransform != null && visualModelTransform != transform)
+            {
+                catchAge = 0f;
+                catchDepth = .135f;
+            }
+        }
+
+        internal void FuelStop()
+        {
+            if (!IsOperational) return;
+            FuelFailure = true;
+            Crash();
+        }
+
+        public virtual void Crash()
+        {
+            ClearStunts();
+            if (!IsOperational) return;
+
+            IsOperational = false;
+            IsPlayerHijacked = false;
+            OnVehicleCrashed?.Invoke(this);
+            OnAnyVehicleCrashed?.Invoke(this);
+        }
+
+        /// <summary>
+        /// Restores this vehicle after a Rewarded Ad / Second-Chance Revive.
+        /// </summary>
+        public void RestoreForRevive()
+        {
+            ResetDamage?.Invoke(this);
+            FuelFailure = false;
+            catchBoostRemaining = 0f;
+            IsOperational = true;
+            isSmashedAway = false;
+            IsPlayerHijacked = true;
+            speedMultiplier = 1.0f;
+            if (mainCollider != null) mainCollider.enabled = true;
+            GrantTemporaryInvulnerability(3.0f);
+
+            var rage = GetComponent<VehicleRageController>();
+            if (rage != null) rage.RefillFuel();
+        }
+
+        public void SetSpeedMultiplier(float multiplier)
+        {
+            speedMultiplier = Mathf.Max(0.1f, multiplier);
+        }
+
+        /// <summary>
+        /// Launches this vehicle smoothly into a thrilling mid-air ramp jump over highway traffic!
+        /// </summary>
+        public void LaunchOffRamp(float peakHeight = 5.4f, float airDuration = 1.25f)
+        {
+            if (IsRampAirborne || !IsOperational) return;
+            baseGroundY = transform.position.y;
+            rampPeakHeight = peakHeight;
+            rampAirDuration = airDuration;
+            rampAirTimer = airDuration;
+            GrantTemporaryInvulnerability(airDuration + 0.45f);
+            turboMultiplier = Mathf.Max(turboPadBoostTimer > 0f ? turboMultiplier : 1f, 1.38f);
+            turboPadBoostTimer = Mathf.Max(turboPadBoostTimer, airDuration + 0.35f);
+
+            OnRampLaunchedGlobal?.Invoke(this);
+        }
+
+        /// <summary>
+        /// Triggers a Turbo Speed Strip boost with brief impact shield.
+        /// </summary>
+        public void TriggerTurboPadBoost(float boostMult = 1.60f, float duration = 2.0f)
+        {
+            if (!IsOperational) return;
+            turboMultiplier = Mathf.Max(turboPadBoostTimer > 0f ? turboMultiplier : 1f, boostMult);
+            turboPadBoostTimer = Mathf.Max(turboPadBoostTimer, duration);
+            GrantTemporaryInvulnerability(.4f);
+            OnTurboPadBoostedGlobal?.Invoke(this);
+        }
+
+        /// <summary>
+        /// Applies gentle centrifugal lateral drift during sweeping Highway Curve sections
+        /// so the player actively counter-steers around the bend!
+        /// </summary>
+        public void ApplyCurveCentrifugalDrift(float lateralUnitsPerSecond)
+        {
+            if (!IsOperational || !IsPlayerHijacked || IsRampAirborne) return;
+            Vector3 pos = transform.position;
+            pos.x = Mathf.Clamp(pos.x + lateralUnitsPerSecond * Time.deltaTime, minXLane, maxXLane);
+            transform.position = pos;
+        }
+
+        private void UpdateRampAirborneArc()
+        {
+            if (rampAirTimer <= 0.0f) return;
+
+            rampAirTimer -= Time.deltaTime;
+            float progress = 1.0f - Mathf.Clamp01(rampAirTimer / Mathf.Max(0.1f, rampAirDuration));
+            float arcY = 4.0f * rampPeakHeight * progress * (1.0f - progress);
+
+            Vector3 pos = transform.position;
+            pos.y = baseGroundY + arcY;
+            transform.position = pos;
+
+            if (rampAirTimer <= 0.0f)
+            {
+                pos.y = baseGroundY;
+                transform.position = pos;
+                if (IsPlayerHijacked && HijackHighway.Gameplay.Mechanics.CameraController.Instance != null)
+                {
+                    HijackHighway.Gameplay.Mechanics.CameraController.Instance.PlayCatchImpulse(.45f);
+                }
+            }
+        }
+
+        public virtual void ActivateSkill()
+        {
+            // Base sedan/taxi has a mini Turbo Hop/Horn or no special skill
+        }
+
+        protected void StartSkillCooldown()
+        {
+            skillCooldownTimer = skillCooldownSeconds;
+        }
+
+        protected void RaiseSkillActivated(string label)
+        {
+            OnSkillActivatedGlobal?.Invoke(label);
+        }
+
+        internal void NotifyFuelDepletedInternal()
+        {
+            OnVehicleFuelDepleted?.Invoke(this);
+        }
+    }
+}

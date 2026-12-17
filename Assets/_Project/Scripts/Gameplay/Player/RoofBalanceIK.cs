@@ -1,0 +1,62 @@
+using HijackHighway.Core;
+using UnityEngine;
+
+namespace HijackHighway.Gameplay.Player
+{
+    // Unity sends IK callbacks to the Animator object, not the parent controller.
+    [RequireComponent(typeof(Animator))]
+    public sealed class RoofBalanceIK : MonoBehaviour
+    {
+        internal PlayerController Rider;
+        internal float Compression;
+        private Animator rig;
+
+        private void Awake() => rig = GetComponent<Animator>();
+
+        private void OnAnimatorIK(int layer)
+        {
+            if (layer != 0 || Rider == null || !rig.isHuman) return;
+            rig.SetLookAtWeight(0f);
+            Clear(AvatarIKGoal.LeftFoot);
+            Clear(AvatarIKGoal.RightFoot);
+            var state = GameSessionManager.Instance?.CurrentState;
+            if (state != SessionState.Playing && state != SessionState.Paused) return;
+            var car = Rider.CurrentVehicle;
+            if (Rider.CurrentState != Rider.RidingState || car == null || !car.IsPlayerHijacked) return;
+
+            // Keep the authored stance, only correcting height and excessive ankle roll.
+            var left = rig.GetIKPosition(AvatarIKGoal.LeftFoot);
+            var right = rig.GetIKPosition(AvatarIKGoal.RightFoot);
+            var roof = car.RiderPosition;
+            var feet = (left + right) * .5f;
+            float leftY = roof.y + Mathf.Clamp(rig.leftFeetBottomHeight,.065f,.21f);
+            float rightY = roof.y + Mathf.Clamp(rig.rightFeetBottomHeight,.065f,.21f);
+            float height = Mathf.Clamp(Mathf.Min(leftY-left.y,rightY-right.y),-.32f,.12f);
+            Vector3 shift = Vector3.ClampMagnitude(new Vector3(roof.x-feet.x,0,roof.z-feet.z),.28f);
+            rig.bodyPosition += shift + Vector3.up * (height - Compression);
+            Plant(AvatarIKGoal.LeftFoot,left+shift,leftY);
+            Plant(AvatarIKGoal.RightFoot,right+shift,rightY);
+            float steer = Mathf.Clamp(car.Velocity.x / 12f,-1f,1f);
+            rig.SetLookAtWeight(.54f,.16f,.65f,0f,.68f);
+            rig.SetLookAtPosition(roof + new Vector3(steer*3f,1.55f,8f));
+        }
+
+        private void Clear(AvatarIKGoal goal)
+        {
+            rig.SetIKPositionWeight(goal,0);
+            rig.SetIKRotationWeight(goal,0);
+        }
+
+        private void Plant(AvatarIKGoal goal,Vector3 foot,float y)
+        {
+            foot.y = y;
+            rig.SetIKPositionWeight(goal,1f);
+            rig.SetIKPosition(goal,foot);
+            var orientation = rig.GetIKRotation(goal);
+            var forward = Vector3.ProjectOnPlane(orientation * Vector3.forward,Vector3.up);
+            if (forward.sqrMagnitude < .01f) return;
+            rig.SetIKRotationWeight(goal,.82f);
+            rig.SetIKRotation(goal,Quaternion.LookRotation(forward,Vector3.up));
+        }
+    }
+}

@@ -1,0 +1,42 @@
+# Unity, builds and local profiling
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Bb]uild*/
+/ProfilerCaptures/
+/MemoryCaptures/
+/Recordings/
+/ArtBackups/
+/*.zip
+/*.apk
+/*.aab
+*.log
+*.tmp
+*.bak
+# IDE
+.vs/
+.vscode/
+.idea/
+*.csproj
+*.sln
+*.slnx
+*.user
+*.suo
+.DS_Store
+Thumbs.db
+# Local signing and credentials
+.env
+.env.*
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+/Assets/StreamingAssets/aa.meta
+/Assets/StreamingAssets/aa/
+# Personal notes
+/INTERVIEW_PREP_*.md
+/LO_TRINH_*.md

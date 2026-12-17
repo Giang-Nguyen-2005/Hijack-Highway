@@ -1,0 +1,217 @@
+using HijackHighway.Core;
+using HijackHighway.Systems.Save;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace HijackHighway.UI
+{
+    internal sealed class RewardBoard
+    {
+        readonly GameObject panel;
+        readonly RectTransform safe,body;
+        readonly UIManager ui;
+        readonly TextMeshProUGUI wallet,subtitle,footer;
+        readonly TextMeshProUGUI[] names=new TextMeshProUGUI[3],values=new TextMeshProUGUI[3];
+        readonly RawImage[] icons=new RawImage[3],coins=new RawImage[12];
+        readonly Image[] fills=new Image[3];
+        readonly Button[] actions=new Button[3];
+        readonly Button chest,prev,next,dailyTab,medalTab;
+
+        internal static string ButtonText()
+        {
+            if(ServiceLocator.TryGet<ISaveService>(out var service) && service is JsonSaveService data && data.Data!=null)
+            {
+                data.RefreshDay();
+                int available=0;
+                for(int i=0;i<=21;i++) if(data.Ready(i)) available++;
+                if(available>0) return $"REWARDS   ({available} READY)";
+            }
+            return "DAILY   /   MEDALS";
+        }
+
+        int MedalPage()
+        {
+            for(int i=3;i<21;i++) if(save.Ready(i)) return i/3;
+            return 1;
+        }
+        readonly RawImage box;
+        readonly System.Action closed;
+        JsonSaveService save;
+        int page,day;
+        float nextTick,burst=2;
+        Vector2 origin;
+        static readonly Color Mint=new Color(.3f,1,.72f);
+        static readonly Color Gold=new Color(1,.83f,.24f);
+        static readonly Color Slate=new Color(.13f,.19f,.31f);
+
+        internal RewardBoard(Transform parent,TMP_FontAsset font,System.Action closed)
+        {
+            ui=parent.GetComponentInParent<UIManager>(true);
+            this.closed=closed;
+            panel=new GameObject("Rewards",typeof(RectTransform),typeof(Image));
+            var screen=(RectTransform)panel.transform;
+            screen.SetParent(parent,false);
+            screen.anchorMin=screen.offsetMin=screen.offsetMax=Vector2.zero;
+            screen.anchorMax=Vector2.one;
+            panel.GetComponent<Image>().color=new Color(.035f,.055f,.11f,.99f);
+            safe=new GameObject("Safe",typeof(RectTransform),typeof(SafeAreaFitter)).GetComponent<RectTransform>();
+            safe.SetParent(screen,false);
+            body=new GameObject("Board",typeof(RectTransform)).GetComponent<RectTransform>();
+            body.SetParent(safe,false);
+            body.sizeDelta=new Vector2(1000,1480);
+            Label("REWARDS",-210,642,50,465,Color.white);
+            Art("Coin",166,642,65);
+            wallet=Label("",325,642,36,248,Gold);
+            dailyTab=Btn("DAILY",-216,503,406,UIButtonColor.Blue,()=>Show(0));
+            medalTab=Btn("MEDALS",216,503,406,UIButtonColor.Yellow,()=>Show(MedalPage()));
+            subtitle=Label("",0,383,26,880,Mint);
+            for(int i=0;i<3;i++)
+            {
+                int row=i;
+                float y=239-i*210;
+                var bg=Rect("Goal",0,y,910,184);
+                UIStyleHelper.ApplyCardPanelImage(bg.gameObject.AddComponent<Image>(),Slate);
+                icons[i]=Art("Road",-364,y,128);
+                names[i]=Label("",-73,y+39,28,458,Color.white);
+                values[i]=Label("",-73,y-5,23,448,Mint);
+                var rail=Rect("Track",-73,y-47,414,14);
+                rail.gameObject.AddComponent<Image>().color=new Color(.05f,.08f,.16f);
+                var fill=Rect("Progress",-280,y-47,414,14);
+                fill.pivot=new Vector2(0,.5f);
+                fills[i]=fill.gameObject.AddComponent<Image>();
+                fills[i].color=Mint;
+                actions[i]=Btn("CLAIM",301,y,236,UIButtonColor.Green,()=>Claim(Slot(row),actions[row]));
+            }
+            box=Art("Chest",-350,-404,150);
+            footer=Label("",-65,-404,25,398,Gold);
+            chest=Btn("OPEN",301,-404,236,UIButtonColor.Yellow,()=>Claim(21,chest));
+            prev=Btn("<",-329,-404,148,UIButtonColor.Blue,()=>Show(page==1?6:page-1));
+            next=Btn(">",329,-404,148,UIButtonColor.Blue,()=>Show(page==6?1:page+1));
+            Btn("BACK",0,-610,390,UIButtonColor.Grey,()=>{panel.SetActive(false);closed();});
+            for(int i=0;i<coins.Length;i++)
+            {
+                coins[i]=Art(i%3==0?"Spark":"Coin",0,0,54);
+                coins[i].gameObject.SetActive(false);
+            }
+            panel.SetActive(false);
+        }
+
+        RectTransform Rect(string name,float x,float y,float w,float h)
+        {
+            var rect=new GameObject(name,typeof(RectTransform)).GetComponent<RectTransform>();
+            rect.SetParent(body,false);
+            rect.sizeDelta=new Vector2(w,h);
+            rect.anchoredPosition=new Vector2(x,y);
+            return rect;
+        }
+        RawImage Art(string name,float x,float y,float size)
+        {
+            var art=Rect(name,x,y,size,size).gameObject.AddComponent<RawImage>();
+            art.texture=Resources.Load<Texture2D>("Rewards/"+name);
+            art.raycastTarget=false;
+            return art;
+        }
+        TextMeshProUGUI Label(string text,float x,float y,float size,float width,Color color)
+        {
+            return ui.Copy(body,text,x,y,width,size*1.62f,size*1.16f,color,size>=32);
+        }
+        Button Btn(string text,float x,float y,float w,UIButtonColor tint,UnityEngine.Events.UnityAction fn)
+        {
+            var fill=tint==UIButtonColor.Yellow ? UIManager.Gold : tint==UIButtonColor.Green ? UIManager.Ice : UIManager.Panel;
+            return ui.Key(body,text,x,y,w,103,fill,fn,null,34);
+        }
+        int Slot(int row)=>page*3+row;
+        internal bool Visible => panel.activeInHierarchy;
+        internal void Open(bool medals=false)
+        {
+            if(!ServiceLocator.TryGet<ISaveService>(out var service) || !(service is JsonSaveService js)) return;
+            save=js;
+            panel.transform.SetAsLastSibling();
+            panel.SetActive(true);
+            burst=2;
+            foreach(var coin in coins) coin.gameObject.SetActive(false);
+            save.RefreshDay();
+            Show(medals ? MedalPage() : 0);
+            Tick();
+        }
+        void ActionState(Button button,int slot)
+        {
+            bool ready=save.Ready(slot);
+            button.interactable=ready;
+            button.GetComponentInChildren<TextMeshProUGUI>().text=save.Claimed(slot)?"CLAIMED":
+                (ready?"CLAIM +":"+")+save.Prize(slot);
+        }
+        void Show(int selected)
+        {
+            page=selected;
+            save.RefreshDay();
+            day=save.Data.rewardDay;
+            wallet.text=save.Data.totalCoins.ToString();
+            bool daily=page==0;
+            int dailyReady=0,medalReady=0;
+            for(int id=0;id<=21;id++)
+            {
+                if(!save.Ready(id)) continue;
+                if(id<3 || id==21) dailyReady++;
+                else medalReady++;
+            }
+            dailyTab.GetComponentInChildren<TextMeshProUGUI>().text=dailyReady>0?$"DAILY  ({dailyReady})":"DAILY";
+            medalTab.GetComponentInChildren<TextMeshProUGUI>().text=medalReady>0?$"MEDALS  ({medalReady})":"MEDALS";
+            int complete=0,medals=0;
+            for(int i=3;i<21;i++) if(save.Claimed(i)||save.Ready(i)) medals++;
+            for(int i=0;i<3;i++)
+            {
+                int id=Slot(i),m=save.Metric(id),goal=save.Target(id),value=Mathf.Min(goal,save.Progress(id));
+                if(value>=goal) complete++;
+                string tier=page<=2?"Bronze":page<=4?"Silver":"Gold";
+                icons[i].texture=Resources.Load<Texture2D>("Rewards/"+(daily?JsonSaveService.Art[m]:tier));
+                names[i].text=JsonSaveService.Goals[m];
+                values[i].text=$"{value} / {goal}"+(m==0?" M":m==4?" S":"");
+                fills[i].rectTransform.localScale=new Vector3((float)value/goal,1,1);
+                ActionState(actions[i],id);
+            }
+            subtitle.text=daily?"DAILY JOBS   /   RESET AT MIDNIGHT":$"CAREER MEDALS    {medals} / 18";
+            box.gameObject.SetActive(daily);
+            chest.gameObject.SetActive(daily);
+            prev.gameObject.SetActive(!daily);
+            next.gameObject.SetActive(!daily);
+            footer.rectTransform.anchoredPosition=new Vector2(daily?-65:0,-404);
+            footer.text=daily?$"DAILY CHEST   {complete}/3":$"PAGE   {page} / 6";
+            box.texture=Resources.Load<Texture2D>(save.Claimed(21)?"Rewards/Open":"Rewards/Chest");
+            ActionState(chest,21);
+        }
+        void Claim(int id,Button sender)
+        {
+            if(save.Claim(id,day))
+            {
+                origin=id==21?box.rectTransform.anchoredPosition:((RectTransform)sender.transform).anchoredPosition;
+                burst=0;
+            }
+            Show(page);
+        }
+        internal void Tick()
+        {
+            if(!panel.activeInHierarchy) return;
+            float scale=Mathf.Min(safe.rect.width/1000f,safe.rect.height/1480f);
+            if(!Mathf.Approximately(body.localScale.x,scale)) body.localScale=Vector3.one*scale;
+            if(Time.unscaledTime>=nextTick)
+            {
+                nextTick=Time.unscaledTime+1;
+                save.RefreshDay();
+                if(day!=save.Data.rewardDay) Show(page);
+            }
+            if(burst>=1) return;
+            burst+=Time.unscaledDeltaTime;
+            for(int i=0;i<coins.Length;i++)
+            {
+                float t=Mathf.Clamp01((burst-.024f*i)/.63f);
+                var r=coins[i].rectTransform;
+                r.gameObject.SetActive(t>0 && t<1);
+                r.anchoredPosition=Vector2.Lerp(origin,new Vector2(166,642),t*t)+
+                    Mathf.Sin(t*Mathf.PI)*new Vector2(-125+24*i,112+24*(i%4));
+                r.localRotation=Quaternion.Euler(0,0,t*280);
+            }
+        }
+    }
+}

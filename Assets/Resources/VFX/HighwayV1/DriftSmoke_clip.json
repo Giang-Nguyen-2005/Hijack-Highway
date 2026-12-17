@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "name": "DriftSmoke",
+  "collection": "Hijack Highway v1",
+  "frameSize": {
+    "w": 192,
+    "h": 192
+  },
+  "sheet": {
+    "w": 768,
+    "h": 768,
+    "columns": 4,
+    "rows": 4,
+    "spacing": 0,
+    "border": 0
+  },
+  "frameCount": 16,
+  "fps": 30,
+  "duration": 0.5333333333333333,
+  "durationMs": 533,
+  "loop": false,
+  "ppu": 100,
+  "pivot": {
+    "x": 96.0,
+    "y": 96.0
+  },
+  "pivotNormalized": {
+    "x": 0.5,
+    "y": 0.5
+  },
+  "pivotOrigin": "top-left",
+  "unityPivot": {
+    "x": 0.5,
+    "y": 0.5
+  },
+  "coordinateOrigin": "top-left",
+  "frameOrder": "left-to-right, top-to-bottom",
+  "impactFrame": 3,
+  "previewFrame": 5,
+  "alphaMode": "straight",
+  "trimmed": false,
+  "rotated": false,
+  "layers": [
+    {
+      "name": "Color",
+      "image": "DriftSmoke.png",
+      "blend": "alpha"
+    }
+  ]
+}

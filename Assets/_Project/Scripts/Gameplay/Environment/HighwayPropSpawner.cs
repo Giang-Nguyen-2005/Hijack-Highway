@@ -1,0 +1,595 @@
+using System.Collections.Generic;
+using HijackHighway.Core;
+using HijackHighway.Data;
+using HijackHighway.Gameplay.Player;
+using HijackHighway.Gameplay.Vehicles;
+using HijackHighway.Systems.Pool;
+using HijackHighway.Systems.Save;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace HijackHighway.Gameplay.Environment
+{
+    /// <summary>
+    /// Action-Packed Highway Prop Spawner (zero CreatePrimitive boxes/cylinders!):
+    /// - Roadblocks built from real SimplePoly City Props_Traffic Control Barrier Fence + Props_Traffic cone
+    /// - Launch Ramps built from real Road Concrete Tile + Traffic Cones (or custom MapPropLibrarySO.rampPrefab)
+    /// - Turbo Boost Pads drawn with sleek glowing LineRenderer chevron arrows (>>>) on asphalt
+    /// - Power-ups powered by real Polygonal Particles aura + glowing ring (or custom MapPropLibrarySO.powerupPrefab)
+    /// - Gold Coins using custom MapPropLibrarySO.coinPrefab or a crisp procedural 12-sided beveled coin mesh
+    /// </summary>
+    public class HighwayPropSpawner : MonoBehaviour
+    {
+        private const string MAP_PROP_LIBRARY_PATH = "Config/MapPropLibrary";
+
+        [Header("Spawning Intervals")]
+        [SerializeField] private float segmentStepMeters = 36.0f;
+        [SerializeField] private float spawnAheadMeters = 76.0f;
+        [SerializeField] private float recycleBehindMeters = 26.0f;
+
+        private PlayerController playerController;
+        private ObjectPooler pooler;
+        private MapPropLibrarySO propLib;
+
+        private GameObject coinTemplatePrefab;
+        private GameObject hazardTemplatePrefab;
+        private GameObject powerupTemplatePrefab;
+        private GameObject rampTemplatePrefab;
+        private GameObject boostPadTemplatePrefab;
+
+        private readonly List<GameObject> activeCoins = new List<GameObject>(80);
+        private readonly List<GameObject> activeHazards = new List<GameObject>(16);
+        private readonly List<GameObject> activePowerups = new List<GameObject>(8);
+        private readonly List<GameObject> activeRamps = new List<GameObject>(8);
+        private readonly List<GameObject> activeBoostPads = new List<GameObject>(8);
+        private static readonly Collider[] propCheckBuffer = new Collider[8];
+
+        private float nextSpawnZ = 30.0f;
+        private int segmentCounter;
+        private float guideEndZ, guideLane;
+
+        private void Start()
+        {
+            ServiceLocator.TryGet<ObjectPooler>(out pooler);
+            playerController = FindFirstObjectByType<PlayerController>();
+            propLib = Resources.Load<MapPropLibrarySO>(MAP_PROP_LIBRARY_PATH);
+
+            BuildRuntimeTemplates();
+            // Prepare the common coin rows before the first driving frame.
+            if (pooler != null) pooler.CreatePool(coinTemplatePrefab, 24);
+
+            if (playerController != null)
+            {
+                nextSpawnZ = Mathf.Max(playerController.transform.position.z, 15f) + 28.0f;
+                if (ServiceLocator.TryGet<ISaveService>(out var save) && save is JsonSaveService js &&
+                    !js.Data.tutorialCompleted)
+                {
+                    guideEndZ = nextSpawnZ + 80f;
+                    guideLane = playerController.transform.position.x < 0 ? -1.9f : 1.9f;
+                }
+            }
+        }
+
+        private void Update()
+        {
+            if (playerController == null)
+            {
+                playerController = FindFirstObjectByType<PlayerController>();
+                if (playerController == null) return;
+            }
+
+            float playerZ = playerController.transform.position.z;
+            var junction=HighwayActionDirector.Instance;
+            if(junction!=null && junction.ShowingTurn) playerZ=junction.TrackZ;
+
+            while (nextSpawnZ < playerZ + spawnAheadMeters)
+            {
+                if(HighwayActionDirector.Instance?.Reserved(nextSpawnZ)!=true)
+                    SpawnSegmentProps(nextSpawnZ);
+                nextSpawnZ += segmentStepMeters;
+            }
+
+            RecycleOldProps(playerZ);
+        }
+
+        private void SpawnSegmentProps(float baseZ)
+        {
+            if (baseZ >= guideEndZ && HijackHighway.Gameplay.Managers.ScoreManager.LearningControls)
+            {
+                var easyLanes = GameConstants.LANE_X_POSITIONS;
+                float x = easyLanes[Random.Range(1, easyLanes.Length - 1)];
+                for (int i = 0; i < 4; i++)
+                    SpawnSingleCoin(new Vector3(x, 1.05f, baseZ + i * 2.7f));
+                return;
+            }
+            if (baseZ < guideEndZ)
+            {
+                for (int i=0;i<7;i++)
+                    SpawnSingleCoin(new Vector3(guideLane,1.05f,baseZ+i*2.7f));
+                return;
+            }
+            var director=HighwayActionDirector.Instance;
+            if(director!=null)
+                foreach(float lane in GameConstants.LANE_X_POSITIONS)
+                    if(director.FeatureLane(lane,baseZ+12) || director.FeatureLane(lane,baseZ))
+                        return;
+            segmentCounter++;
+            float[] lanes = GameConstants.LANE_X_POSITIONS;
+            int primaryLane = Random.Range(0, lanes.Length);
+
+            int pattern = segmentCounter % 4;
+
+            if (pattern == 1)
+            {
+                float rampLaneX = lanes[primaryLane];
+                SpawnRampWithSkyCoinArc(rampLaneX, baseZ + 6f);
+            }
+            else if (pattern == 2)
+            {
+                float padLaneX = lanes[primaryLane];
+                SpawnBoostPad(new Vector3(padLaneX, 0.08f, baseZ + 4f));
+                for (int i = 0; i < 6; i++)
+                {
+                    SpawnSingleCoin(new Vector3(padLaneX, 1.05f, baseZ + 10f + i * 2.8f));
+                }
+            }
+            else if (pattern == 3)
+            {
+                int powerLane = (primaryLane + 1) % lanes.Length;
+                SpawnPowerupOrb(lanes[powerLane], baseZ + 12f, (CasualPowerupType)((segmentCounter / 4) % 3));
+                for (int i = 0; i < 5; i++)
+                {
+                    SpawnSingleCoin(new Vector3(lanes[primaryLane], 1.05f, baseZ + i * 2.8f));
+                    SpawnSingleCoin(new Vector3(lanes[powerLane], 1.05f, baseZ + 16f + i * 2.6f));
+                }
+            }
+            else
+            {
+                for (int i = 0; i < 5; i++)
+                {
+                    SpawnSingleCoin(new Vector3(lanes[primaryLane], 1.05f, baseZ + i * 2.8f));
+                }
+            }
+
+            // Roadblock Barrier in a separate clear lane after 140m
+            if (baseZ > 140.0f && segmentCounter % 2 == 0)
+            {
+                int hazardLane = (primaryLane + 2) % lanes.Length;
+                Vector3 hPos = new Vector3(lanes[hazardLane], 0.0f, baseZ + Random.Range(8f, 16f));
+
+                if (!IsVehicleNear(hPos, 5.5f))
+                {
+                    GameObject hazardObj = pooler != null
+                        ? pooler.SpawnGameObject(hazardTemplatePrefab, hPos, Quaternion.identity)
+                        : Instantiate(hazardTemplatePrefab, hPos, Quaternion.identity);
+
+                    if (hazardObj.TryGetComponent<RoadHazard>(out var hazard))
+                    {
+                        hazard.Initialize(playerController);
+                    }
+                    activeHazards.Add(hazardObj);
+                }
+            }
+        }
+
+        private void SpawnRampWithSkyCoinArc(float laneX, float rampZ)
+        {
+            Vector3 rampPos = new Vector3(laneX, 0.0f, rampZ);
+            GameObject rampObj = pooler != null
+                ? pooler.SpawnGameObject(rampTemplatePrefab, rampPos, Quaternion.identity)
+                : Instantiate(rampTemplatePrefab, rampPos, Quaternion.identity);
+
+            if (rampObj != null && rampObj.TryGetComponent<HighwayRamp>(out var ramp))
+            {
+                ramp.Initialize(playerController);
+            }
+            activeRamps.Add(rampObj);
+
+            for (int i = 0; i < 7; i++)
+            {
+                float t = (i + 1) / 8.0f;
+                float arcY = 1.4f + 4.0f * 5.2f * t * (1.0f - t);
+                float coinZ = rampZ + 4.0f + i * 3.8f;
+                SpawnSingleCoin(new Vector3(laneX, arcY, coinZ));
+            }
+        }
+
+        private void SpawnBoostPad(Vector3 pos)
+        {
+            GameObject padObj = pooler != null
+                ? pooler.SpawnGameObject(boostPadTemplatePrefab, pos, Quaternion.identity)
+                : Instantiate(boostPadTemplatePrefab, pos, Quaternion.identity);
+
+            if (padObj != null && padObj.TryGetComponent<TurboBoostPad>(out var pad))
+            {
+                pad.Initialize(playerController);
+            }
+            activeBoostPads.Add(padObj);
+        }
+
+        private void SpawnPowerupOrb(float laneX, float zPos, CasualPowerupType type)
+        {
+            Vector3 pPos = new Vector3(laneX, 1.25f, zPos);
+            GameObject pObj = pooler != null
+                ? pooler.SpawnGameObject(powerupTemplatePrefab, pPos, Quaternion.identity)
+                : Instantiate(powerupTemplatePrefab, pPos, Quaternion.identity);
+
+            if (pObj != null && pObj.TryGetComponent<HighwayPowerup>(out var powerup))
+            {
+                powerup.Setup(type, playerController);
+            }
+            activePowerups.Add(pObj);
+        }
+
+        internal bool TrafficObstacle(Vector3 p,bool heavy,out float gap)
+        {
+            gap=16;
+            bool found=false;
+            for(int j=0;j<(heavy ? 2 : 1);j++)
+            {
+                var list=j==0 ? activeHazards : activeRamps;
+                for(int i=0;i<list.Count;i++)
+                {
+                    if(!list[i] || !list[i].activeInHierarchy) continue;
+                    var delta=list[i].transform.position-p;
+                    if(delta.z<=0 || delta.z>=gap || Mathf.Abs(delta.x)>1.85f) continue;
+                    gap=delta.z;
+                    found=true;
+                }
+            }
+            return found;
+        }
+
+        internal bool ClearForTruck(float x,float z)
+        {
+            return !Blocked(activeHazards,x,z) && !Blocked(activeRamps,x,z) && !Blocked(activeBoostPads,x,z);
+        }
+
+        private static bool Blocked(List<GameObject> objects,float x,float z)
+        {
+            foreach(var obj in objects)
+            {
+                if(obj==null || !obj.activeSelf) continue;
+                var p=obj.transform.position;
+                if(Mathf.Abs(x-p.x)<2.8f && p.z>z-23 && p.z<z+19) return true;
+            }
+            return false;
+        }
+
+        internal void RainWave(float z, int side)
+        {
+            // Two ribbons fold across the centre. Use existing coin collection and recycling.
+            for (int i = 0; i < 6; i++)
+            {
+                float x = Mathf.Lerp(-3.8f,3.8f,i/5f)*side;
+                for (int j = -1; j <= 1; j += 2)
+                {
+                    var end = new Vector3(x+j*1.9f,1.1f,z+3f*i);
+                    var coin = SpawnSingleCoin(end + new Vector3(.9f*j,5f+.4f*i,0));
+                    if (coin != null) coin.ScatterTo(end,.42f+.055f*i);
+                }
+            }
+        }
+
+        internal void SpillCash(Vector3 origin,int side)
+        {
+            for(int i=0;i<24;i++)
+            {
+                float t=i/23f;
+                float lane=i%2==0 ? 1.9f : 5.7f;
+                var end=new Vector3(side*lane+.56f*Mathf.Sin(i*2.1f),1.12f,origin.z-14+34*t);
+                var coin=SpawnSingleCoin(origin);
+                if(coin!=null) coin.ScatterTo(end,.28f+.29f*t);
+            }
+        }
+
+        internal void SkyTrail(Vector3 start,float distance)
+        {
+            for(int i=1;i<=11;i++)
+            {
+                float t=i/12f;
+                SpawnSingleCoin(start+new Vector3(0,1.75f+23.2f*t*(1-t),distance*t));
+            }
+        }
+
+        private HighwayCoin SpawnSingleCoin(Vector3 pos)
+        {
+            GameObject coinObj = pooler != null
+                ? pooler.SpawnGameObject(coinTemplatePrefab, pos, Quaternion.identity)
+                : Instantiate(coinTemplatePrefab, pos, Quaternion.identity);
+
+            if (coinObj == null) return null;
+            activeCoins.Add(coinObj);
+            if (!coinObj.TryGetComponent<HighwayCoin>(out var coin)) return null;
+            coin.BindPlayer(playerController);
+            return coin;
+        }
+
+        private bool IsVehicleNear(Vector3 pos, float radius)
+        {
+            int hitCount = Physics.OverlapSphereNonAlloc(pos + Vector3.up * 1.0f, radius, propCheckBuffer);
+            for (int c = 0; c < hitCount; c++)
+            {
+                if (propCheckBuffer[c] != null && propCheckBuffer[c].GetComponentInParent<BaseVehicle>() != null)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        internal void ProjectJunction(PoliceJunction road)
+        {
+            road.ProjectProps(activeCoins);
+            road.ProjectProps(activeHazards);
+            road.ProjectProps(activePowerups);
+            road.ProjectProps(activeRamps);
+            road.ProjectProps(activeBoostPads);
+        }
+
+        private void RecycleOldProps(float playerZ)
+        {
+            RecycleList(activeCoins, coinTemplatePrefab, playerZ);
+            RecycleList(activeHazards, hazardTemplatePrefab, playerZ);
+            RecycleList(activePowerups, powerupTemplatePrefab, playerZ);
+            RecycleList(activeRamps, rampTemplatePrefab, playerZ);
+            RecycleList(activeBoostPads, boostPadTemplatePrefab, playerZ);
+        }
+
+        private void RecycleList(List<GameObject> list, GameObject template, float playerZ)
+        {
+            for (int i = list.Count - 1; i >= 0; i--)
+            {
+                var obj = list[i];
+                if (obj == null)
+                {
+                    list.RemoveAt(i);
+                    continue;
+                }
+
+                if (!obj.activeSelf || playerZ - obj.transform.position.z > recycleBehindMeters ||
+                    HighwayActionDirector.Instance?.Reserved(obj.transform.position.z)==true)
+                {
+                    list.RemoveAt(i);
+                    if (pooler != null) pooler.DespawnGameObject(obj, template);
+                    else Destroy(obj);
+                }
+            }
+        }
+
+        private Material propLines, coinGold;
+        private Mesh coinMesh;
+
+        private void OnDestroy()
+        {
+            if (propLines != null) Destroy(propLines);
+            if (coinGold != null) Destroy(coinGold);
+            if (coinMesh != null) Destroy(coinMesh);
+        }
+
+        private void BuildRuntimeTemplates()
+        {
+            Transform templateRoot = new GameObject("[PropTemplates]").transform;
+            templateRoot.SetParent(transform);
+            templateRoot.gameObject.SetActive(false);
+
+            var lineShader = Shader.Find("Sprites/Default");
+            if (lineShader != null) propLines = new Material(lineShader);
+            Shader simpleLit = Shader.Find("Universal Render Pipeline/Simple Lit");
+            if (simpleLit == null) simpleLit = Shader.Find("Universal Render Pipeline/Lit");
+            if (simpleLit == null) simpleLit = Shader.Find("Standard");
+
+            // 1. Gold Coin (Custom Prefab from MapPropLibrarySO OR sleek 12-sided low-poly coin mesh)
+            coinTemplatePrefab = new GameObject("GoldCoin_Template");
+            coinTemplatePrefab.transform.SetParent(templateRoot);
+            if (propLib != null && propLib.coinPrefab != null)
+            {
+                AttachCleanPrefab(propLib.coinPrefab, coinTemplatePrefab.transform, Vector3.zero, Quaternion.identity, 1f);
+            }
+            else
+            {
+                GameObject coinMeshObj = new GameObject("CoinMesh");
+                coinMeshObj.transform.SetParent(coinTemplatePrefab.transform, false);
+                MeshFilter mf = coinMeshObj.AddComponent<MeshFilter>();
+                mf.sharedMesh = coinMesh = BuildLowPolyCoinMesh(0.46f, 0.12f, 12);
+                MeshRenderer mr = coinMeshObj.AddComponent<MeshRenderer>();
+                Material goldMat = coinGold = CreateMat(simpleLit, new Color(1.0f, 0.84f, 0.14f));
+                if (goldMat.HasProperty("_Smoothness")) goldMat.SetFloat("_Smoothness", 0.65f);
+                goldMat.enableInstancing = true;
+                mr.sharedMaterial = goldMat;
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+            }
+            coinTemplatePrefab.AddComponent<HighwayCoin>();
+
+            // 2. Roadblock Barrier (Real SimplePoly Props_Traffic Control Barrier Fence + 2 Traffic Cones!)
+            hazardTemplatePrefab = new GameObject("RoadBarrier_Template");
+            hazardTemplatePrefab.transform.SetParent(templateRoot);
+            if (propLib != null && propLib.trafficBarrierPrefab != null)
+            {
+                AttachCleanPrefab(propLib.trafficBarrierPrefab, hazardTemplatePrefab.transform, Vector3.zero, Quaternion.identity, 1.35f);
+            }
+            if (propLib != null && propLib.trafficConePrefab != null)
+            {
+                AttachCleanPrefab(propLib.trafficConePrefab, hazardTemplatePrefab.transform, new Vector3(-1.1f, 0f, -0.35f), Quaternion.identity, 1.25f);
+                AttachCleanPrefab(propLib.trafficConePrefab, hazardTemplatePrefab.transform, new Vector3(1.1f, 0f, -0.35f), Quaternion.identity, 1.25f);
+            }
+            hazardTemplatePrefab.AddComponent<RoadHazard>();
+
+            // 3. Casual Power-up Pickup (Custom Prefab OR sleek floating glowing ring + real Fireflies VFX!)
+            powerupTemplatePrefab = new GameObject("PowerupOrb_Template");
+            powerupTemplatePrefab.transform.SetParent(templateRoot);
+            if (propLib != null && propLib.powerupPrefab != null)
+            {
+                AttachCleanPrefab(propLib.powerupPrefab, powerupTemplatePrefab.transform, Vector3.zero, Quaternion.identity, 1f);
+            }
+            else
+            {
+                BuildGlowCircle(powerupTemplatePrefab.transform, "PowerupRingOuter", 0.85f, 0.14f, new Color(0.22f, 0.92f, 1.0f, 0.95f));
+                BuildGlowCircle(powerupTemplatePrefab.transform, "PowerupRingInner", 0.50f, 0.10f, new Color(1.0f, 0.92f, 0.35f, 0.95f));
+                if (propLib != null && propLib.powerupAuraVfxPrefab != null)
+                {
+                    AttachCleanPrefab(propLib.powerupAuraVfxPrefab, powerupTemplatePrefab.transform, Vector3.zero, Quaternion.identity, 0.45f);
+                }
+            }
+            powerupTemplatePrefab.AddComponent<HighwayPowerup>();
+
+            // 4. Highway Launch Ramp (Custom Prefab OR tilted real Road Concrete Tile + Traffic Cones + glowing arrow!)
+            rampTemplatePrefab = new GameObject("HighwayRamp_Template");
+            rampTemplatePrefab.transform.SetParent(templateRoot);
+            if (propLib != null && propLib.rampPrefab != null)
+            {
+                AttachCleanPrefab(propLib.rampPrefab, rampTemplatePrefab.transform, Vector3.zero, Quaternion.identity, 1f);
+            }
+            else
+            {
+                if (propLib != null && propLib.roadConcreteTilePrefab != null)
+                {
+                    GameObject deck = AttachCleanPrefab(propLib.roadConcreteTilePrefab, rampTemplatePrefab.transform, new Vector3(0f, 0.55f, 0f), Quaternion.Euler(-16f, 0f, 0f), 1.0f);
+                    deck.transform.localScale = new Vector3(0.42f, 0.25f, 0.72f);
+                }
+                if (propLib != null && propLib.trafficConePrefab != null)
+                {
+                    AttachCleanPrefab(propLib.trafficConePrefab, rampTemplatePrefab.transform, new Vector3(-1.35f, 0f, -2.0f), Quaternion.identity, 1.15f);
+                    AttachCleanPrefab(propLib.trafficConePrefab, rampTemplatePrefab.transform, new Vector3(1.35f, 0f, -2.0f), Quaternion.identity, 1.15f);
+                }
+                BuildChevronStrip(rampTemplatePrefab.transform, new Color(1.0f, 0.82f, 0.12f, 0.95f), 2, 1.8f, 0.85f);
+            }
+            rampTemplatePrefab.AddComponent<HighwayRamp>();
+
+            // 5. Turbo Boost Pad (Custom Prefab OR crisp glowing cyan chevron arrows >>> directly on asphalt!)
+            boostPadTemplatePrefab = new GameObject("TurboBoostPad_Template");
+            boostPadTemplatePrefab.transform.SetParent(templateRoot);
+            if (propLib != null && propLib.boostPadPrefab != null)
+            {
+                AttachCleanPrefab(propLib.boostPadPrefab, boostPadTemplatePrefab.transform, Vector3.zero, Quaternion.identity, 1f);
+            }
+            else
+            {
+                BuildChevronStrip(boostPadTemplatePrefab.transform, new Color(0.18f, 0.94f, 1.0f, 0.92f), 3, 1.7f, 0.06f);
+            }
+            boostPadTemplatePrefab.AddComponent<TurboBoostPad>();
+        }
+
+        private GameObject AttachCleanPrefab(GameObject prefab, Transform parent, Vector3 localPos, Quaternion localRot, float scale)
+        {
+            GameObject inst = Instantiate(prefab, parent);
+            inst.transform.localPosition = localPos;
+            inst.transform.localRotation = localRot;
+            inst.transform.localScale = Vector3.one * scale;
+            foreach (Collider col in inst.GetComponentsInChildren<Collider>(true)) Destroy(col);
+            foreach (Renderer r in inst.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r != null) r.shadowCastingMode = ShadowCastingMode.Off;
+            }
+            return inst;
+        }
+
+        private void BuildChevronStrip(Transform parent, Color col, int count, float spacing, float yOffset)
+        {
+
+
+            for (int i = 0; i < count; i++)
+            {
+                GameObject go = new GameObject($"Chevron_{i}");
+                go.transform.SetParent(parent, false);
+                LineRenderer lr = go.AddComponent<LineRenderer>();
+                if (propLines != null) lr.sharedMaterial = propLines;
+                lr.useWorldSpace = false;
+                lr.positionCount = 3;
+                lr.startWidth = 0.24f;
+                lr.endWidth = 0.24f;
+                lr.startColor = col;
+                lr.endColor = col;
+                lr.shadowCastingMode = ShadowCastingMode.Off;
+
+                float z = (i - (count - 1) * 0.5f) * spacing;
+                lr.SetPosition(0, new Vector3(-1.15f, yOffset, z - 0.55f));
+                lr.SetPosition(1, new Vector3(0.0f, yOffset, z + 0.55f));
+                lr.SetPosition(2, new Vector3(1.15f, yOffset, z - 0.55f));
+            }
+        }
+
+        private void BuildGlowCircle(Transform parent, string objName, float radius, float width, Color col)
+        {
+            GameObject go = new GameObject(objName);
+            go.transform.SetParent(parent, false);
+            LineRenderer lr = go.AddComponent<LineRenderer>();
+            if (propLines != null) lr.sharedMaterial = propLines;
+            lr.useWorldSpace = false;
+            lr.loop = true;
+            const int segs = 24;
+            lr.positionCount = segs;
+            lr.startWidth = width;
+            lr.endWidth = width;
+            lr.startColor = col;
+            lr.endColor = col;
+            lr.shadowCastingMode = ShadowCastingMode.Off;
+
+            float step = (Mathf.PI * 2f) / segs;
+            for (int i = 0; i < segs; i++)
+            {
+                float a = i * step;
+                lr.SetPosition(i, new Vector3(Mathf.Cos(a) * radius, Mathf.Sin(a) * radius, 0f));
+            }
+        }
+
+        private static Mesh BuildLowPolyCoinMesh(float radius, float halfThickness, int sides)
+        {
+            Mesh mesh = new Mesh { name = "LowPolyGoldCoin" };
+            List<Vector3> verts = new List<Vector3>();
+            List<int> tris = new List<int>();
+
+            int frontCenter = 0;
+            verts.Add(new Vector3(0f, 0f, -halfThickness));
+            int backCenter = 1;
+            verts.Add(new Vector3(0f, 0f, halfThickness));
+
+            int frontRingStart = verts.Count;
+            for (int i = 0; i < sides; i++)
+            {
+                float a = (i / (float)sides) * Mathf.PI * 2f;
+                verts.Add(new Vector3(Mathf.Cos(a) * radius, Mathf.Sin(a) * radius, -halfThickness));
+            }
+
+            int backRingStart = verts.Count;
+            for (int i = 0; i < sides; i++)
+            {
+                float a = (i / (float)sides) * Mathf.PI * 2f;
+                verts.Add(new Vector3(Mathf.Cos(a) * radius, Mathf.Sin(a) * radius, halfThickness));
+            }
+
+            for (int i = 0; i < sides; i++)
+            {
+                int next = (i + 1) % sides;
+                // Front face
+                tris.Add(frontCenter);
+                tris.Add(frontRingStart + next);
+                tris.Add(frontRingStart + i);
+                // Back face
+                tris.Add(backCenter);
+                tris.Add(backRingStart + i);
+                tris.Add(backRingStart + next);
+                // Edge quad
+                int f0 = frontRingStart + i;
+                int f1 = frontRingStart + next;
+                int b0 = backRingStart + i;
+                int b1 = backRingStart + next;
+                tris.Add(f0); tris.Add(f1); tris.Add(b1);
+                tris.Add(f0); tris.Add(b1); tris.Add(b0);
+            }
+
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            return mesh;
+        }
+
+        private Material CreateMat(Shader shader, Color col)
+        {
+            Material m = new Material(shader);
+            m.color = col;
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", col);
+            return m;
+        }
+    }
+}

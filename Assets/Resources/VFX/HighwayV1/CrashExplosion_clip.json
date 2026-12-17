@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "name": "CrashExplosion",
+  "collection": "Hijack Highway v1",
+  "frameSize": {
+    "w": 256,
+    "h": 256
+  },
+  "sheet": {
+    "w": 1280,
+    "h": 1024,
+    "columns": 5,
+    "rows": 4,
+    "spacing": 0,
+    "border": 0
+  },
+  "frameCount": 20,
+  "fps": 30,
+  "duration": 0.6666666666666666,
+  "durationMs": 667,
+  "loop": false,
+  "ppu": 100,
+  "pivot": {
+    "x": 128.0,
+    "y": 128.0
+  },
+  "pivotNormalized": {
+    "x": 0.5,
+    "y": 0.5
+  },
+  "pivotOrigin": "top-left",
+  "unityPivot": {
+    "x": 0.5,
+    "y": 0.5
+  },
+  "coordinateOrigin": "top-left",
+  "frameOrder": "left-to-right, top-to-bottom",
+  "impactFrame": 4,
+  "previewFrame": 5,
+  "alphaMode": "straight",
+  "trimmed": false,
+  "rotated": false,
+  "layers": [
+    {
+      "name": "Color",
+      "image": "CrashExplosion.png",
+      "blend": "alpha"
+    }
+  ]
+}

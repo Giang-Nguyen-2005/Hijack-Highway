@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=contain">
+<title>{{{ PRODUCT_NAME }}}</title>
+<style>
+*{box-sizing:border-box}
+html,body,main{margin:0;width:100%;height:100%;overflow:hidden;background:#090f20}
+main{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 15%,#273857,#080d1d 74%);font:700 14px system-ui;color:white}
+#phone{position:relative;box-shadow:0 0 55px #0008;overflow:hidden}
+canvas{display:block;width:100%;height:100%;outline:none;touch-action:none;background:#10182b}
+#load{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;background:linear-gradient(155deg,#233c67,#0b1226 64%);text-align:center}
+#load[hidden],button[hidden]{display:none}
+strong{font:italic 1000 clamp(22px,6vh,60px)/.95 system-ui;transform:rotate(-4deg);letter-spacing:-.055em;color:#ffcf3d;text-shadow:0 4px #623c22}
+strong span{color:white;text-shadow:0 4px #254978}
+progress{width:68%;accent-color:#49e7d5;margin-top:32px;height:12px}
+#status{max-width:80%;margin-top:9px;overflow-wrap:anywhere}
+button{position:absolute;top:16px;right:16px;border:1px solid #ffffff42;border-radius:10px;background:#14223f;color:#fff;font-size:24px;cursor:pointer;width:46px;height:46px}
+</style>
+</head>
+<body>
+<main id="stage">
+<div id="phone">
+<canvas id="unity-canvas" width="1080" height="1920" tabindex="-1" aria-label="Hijack Highway"></canvas>
+<div id="load"><strong>HIJACK<br><span>HIGHWAY</span></strong><progress max="1" value="0"></progress><div id="status" role="status">0%</div></div>
+</div>
+<button type="button" id="expand" aria-label="Toggle fullscreen" hidden>⛶</button>
+</main>
+<script>
+const stage=document.getElementById('stage'),phone=document.getElementById('phone');
+const canvas=document.getElementById('unity-canvas'),expand=document.getElementById('expand');
+const overlay=document.getElementById('load'),meter=document.querySelector('progress'),label=document.getElementById('status');
+function resize(){
+  const w=stage.clientWidth,h=stage.clientHeight;
+  if(!w||!h)return;
+  const unit=Math.min(w/9,h/16);
+  phone.style.width=unit*9+'px';
+  phone.style.height=unit*16+'px';
+  // Draw buffer stays portrait even in landscape, fullscreen and embedded frames.
+  const target=Math.min(120,Math.max(80,Math.ceil(unit*(window.devicePixelRatio||1))));
+  const pixels=Math.round(target*1);
+  if(canvas.width!==9*pixels || canvas.height!==16*pixels){
+    canvas.width=9*pixels;
+    canvas.height=16*pixels;
+  }
+  expand.hidden=!document.fullscreenEnabled || w-9*unit<136;
+}
+resize();
+if(window.ResizeObserver)new ResizeObserver(resize).observe(stage);
+window.addEventListener('resize',resize);
+document.addEventListener('fullscreenchange',resize);
+expand.onclick=async()=>{
+  try{if(document.fullscreenElement)await document.exitFullscreen();else await stage.requestFullscreen();}
+  catch(e){console.warn(e);}
+  canvas.focus();
+};
+function failed(error){label.textContent=String(error);meter.hidden=true;}
+const loader=document.createElement('script');
+loader.src="Build/{{{ LOADER_FILENAME }}}";
+loader.onerror=()=>failed("Cannot load game files. Serve this folder over HTTP or HTTPS.");
+loader.onload=()=>createUnityInstance(canvas,{
+  arguments:[],
+  matchWebGLToCanvasSize:false,
+  autoSyncPersistentDataPath:true,
+  dataUrl:"Build/{{{ DATA_FILENAME }}}",
+  frameworkUrl:"Build/{{{ FRAMEWORK_FILENAME }}}",
+#if USE_THREADS
+  workerUrl:"Build/{{{ WORKER_FILENAME }}}",
+#endif
+#if USE_WASM
+  codeUrl:"Build/{{{ CODE_FILENAME }}}",
+#endif
+#if SYMBOLS_FILENAME
+  symbolsUrl:"Build/{{{ SYMBOLS_FILENAME }}}",
+#endif
+  streamingAssetsUrl:"StreamingAssets",
+  companyName:{{{ JSON.stringify(COMPANY_NAME) }}},
+  productName:{{{ JSON.stringify(PRODUCT_NAME) }}},
+  productVersion:{{{ JSON.stringify(PRODUCT_VERSION) }}}
+},p=>{meter.value=p;label.textContent=Math.round(p*100)+'%';})
+.then(()=>{resize();overlay.hidden=true;canvas.focus();}).catch(failed);
+document.body.appendChild(loader);
+</script>
+</body>
+</html>

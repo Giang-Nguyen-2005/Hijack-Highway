@@ -1,0 +1,281 @@
+using HijackHighway.Core;
+using HijackHighway.Gameplay.Managers;
+using HijackHighway.Gameplay.Mechanics;
+using HijackHighway.Gameplay.Vehicles;
+using UnityEngine;
+
+namespace HijackHighway.Gameplay.Environment
+{
+    public partial class HighwayActionDirector
+    {
+        internal static event System.Action<int> TurnPrompted;
+        internal static event System.Action<int> TurnResolved;
+        private PoliceJunction junction;
+        private float steer, lastInput, turnClock, centre, startX, approachSpeed, patrolZ;
+        private int turnSide, grade;
+        private bool drifting, choosing, missed;
+        private const float BrakeDistance=22f, PerfectWindow=.46f, Bend=.83f, Runout=.8f;
+        internal const float InputDuration=1.12f;
+        private float commitDistance,commitX;
+        private BaseVehicle approachCar;
+        private CameraController chase;
+        private Vector3 entryOffset;
+        private Quaternion entryRotation;
+        private float startHeight;
+
+        public bool TurnInputActive => drifting || (choosing && !missed);
+        public bool ShowingTurn => drifting;
+        public string TurnHint { get; private set; }
+        public Color TurnColor { get; private set; }
+        internal float TrackZ => drifting ? centre-10 + 20*Mathf.Clamp01(turnClock/Bend)
+            + 14*Mathf.Clamp01((turnClock-Bend)/Runout) + 12*Mathf.Pow(Mathf.Clamp01((turnClock-Bend)/Runout),2)
+            : playerController.transform.position.z;
+        internal bool JunctionLive => turnSide!=0;
+        internal float Centre => centre;
+        internal int ExitSide => missed ? 0 : turnSide;
+        internal bool OnExitApproach(BaseVehicle car) => car == approachCar && JunctionLive && !missed;
+        internal bool HasControl(BaseVehicle car) => car==approachCar && TurnInputActive;
+        public bool Prompt => choosing && grade==0;
+        internal bool Reserved(float z) => JunctionLive && z>=centre-33 && z<=centre+46;
+
+        public bool TryTurn(float dx)
+        {
+            if (!TurnInputActive) return false;
+            if (drifting || grade!=0 || Time.timeScale<=0) return true;
+            if (Time.unscaledTime-lastInput>.16f || dx*steer<0) steer=0;
+            lastInput=Time.unscaledTime;
+            steer+=dx;
+            if (Mathf.Abs(steer)<.065f) return true;
+            bool correct=steer*turnSide>0;
+            steer=0;
+            if (!correct) { TurnColor=new Color(1,.32f,.26f); return true; }
+            if(!approachCar) return true;
+            commitX=approachCar.transform.position.x;
+            commitDistance=Mathf.Max(.01f,centre-10-approachCar.transform.position.z);
+            grade=commitDistance<=BrakeDistance*PerfectWindow/InputDuration ? 3 : 2;
+            TurnResolved?.Invoke(grade);
+            return true;
+        }
+
+        // The road stays fixed. Limit the approach speed, never move the checkpoint
+        // toward the driver when a powerup expires or the player changes cars.
+        internal float Step(BaseVehicle car,float dz)
+        {
+            if (car!=approachCar || missed || !JunctionLive) return dz;
+            if (drifting) return 0;
+            float remaining=Mathf.Max(0,centre-10-car.transform.position.z);
+            float speed=choosing ? BrakeDistance/InputDuration : approachSpeed;
+            if(choosing && grade!=0)
+            {
+                // Commit immediately. The front axle lines up with the exit as speed returns.
+                speed=grade==3 ? 34f : 30f;
+                var p=car.transform.position;
+                float f=1-Mathf.Clamp01(remaining/commitDistance);
+                float aim=Mathf.MoveTowards(commitX,turnSide*2.2f,Mathf.Min(2.4f,commitDistance*.15f));
+                p.x=Mathf.SmoothStep(commitX,aim,f);
+                car.transform.position=p;
+            }
+            float step=choosing ? speed*Time.deltaTime : Mathf.Min(dz,speed*Time.deltaTime);
+            // Keep the same intersection through a ramp launch. Touch down before the bend.
+            if(car.IsRampAirborne)
+                step=Mathf.Min(step,remaining*Time.deltaTime/Mathf.Max(.01f,car.RampTimeLeft));
+            return Mathf.Min(remaining,step);
+        }
+
+        private void MissExit(float z)
+        {
+            choosing=false;
+            missed=true;
+            TurnHint=null;
+            TurnResolved?.Invoke(0);
+            junction.OpenStraight(z-centre);
+            misses=Mathf.Min(3,misses+1);
+            pressure=Mathf.Min(1,pressure+.32f);
+            retryDelay=4;
+            ObjectiveText="MISSED EXIT / KEEP DRIVING";
+            OnActionBannerGlobal?.Invoke("NEXT EXIT AHEAD!",Color.yellow);
+        }
+
+        private bool TickBlock()
+        {
+            var session=GameSessionManager.Instance;
+            var score=ScoreManager.Instance;
+            if(session==null || score==null || playerController==null || session.CurrentState!=SessionState.Playing)
+            {
+                if(session==null || session.CurrentState!=SessionState.Paused)
+                {
+                    ClearBlock();
+                    if(pursuing || wanted>0 || cooldown>0) ResetChase();
+                }
+                return false;
+            }
+            if(Time.timeScale<=0) return true;
+            if(drifting)
+            {
+                if(approachCar==null || !approachCar.IsOperational || chase==null) { ClearBlock(); return true; }
+                DriveBend(score);
+                return true;
+            }
+            var current=playerController.CurrentVehicle;
+            bool riding=current!=null && current.IsOperational && current.IsPlayerHijacked &&
+                playerController.CurrentState==playerController.RidingState;
+            bool ready=riding && !current.IsRampAirborne;
+            ChaseStep(current,ready);
+            if(!pursuing) return false;
+            if(missed)
+            {
+                junction.OpenStraight(playerController.transform.position.z-centre);
+                if(playerController.transform.position.z>centre+38) ClearBlock();
+                return true;
+            }
+            if(playerController.Traffic?.ReservedRide == true && !JunctionLive) return true;
+            if(!EscapeOpen || retryDelay>0 || CameraController.Instance==null || !HighwayScenery.Available) return true;
+            // Ramp flight remains a ride. A manual jump keeps the route until the actual fork.
+            if(!riding)
+            {
+                if(JunctionLive && playerController.transform.position.z>=centre-10)
+                    MissExit(playerController.transform.position.z);
+                return true;
+            }
+            if(!JunctionLive && !ready) return true;
+            float z=current.transform.position.z;
+            if(!JunctionLive)
+            {
+                // Avoid announcing a long exit as a nearly empty vehicle is about to expire.
+                if(current.TryGetComponent<VehicleRageController>(out var fuel) &&
+                    fuel.FuelNormalized*fuel.EffectiveMaxFuel<2.5f)
+                {
+                    ObjectiveText="EXIT READY  /  HIJACK TO REFUEL";
+                    return true;
+                }
+                if(Time.timeScale<.9f) return true;
+                if(junction==null) junction=new PoliceJunction();
+                turnSide=Random.value<.5f ? -1 : 1;
+                float v=Mathf.Clamp(current.CurrentForwardSpeed,15,36);
+                float origin=score.DistanceOriginZ;
+                centre=origin+10+20*Mathf.Ceil((z+BrakeDistance+v*3.6f-origin)/20);
+                approachSpeed=(centre-10-BrakeDistance-z)/3.6f;
+                junction.Show(centre,turnSide,HighwayZoneDirector.ThemeAt(Mathf.FloorToInt((centre-origin)/HighwayZoneDirector.METERS_PER_ZONE)));
+                ObjectiveText="EXIT OPEN";
+            }
+            approachCar=current;
+            float remaining=centre-10-z;
+            if(!choosing && remaining<=BrakeDistance)
+            {
+                choosing=true;
+                TurnPrompted?.Invoke(turnSide);
+                current.GrantTemporaryInvulnerability(InputDuration);
+            }
+            approachClock=remaining>BrakeDistance ? InputDuration+(remaining-BrakeDistance)/
+                Mathf.Max(1,Mathf.Min(approachSpeed,current.CurrentForwardSpeed)) :
+                Mathf.Max(0,remaining*InputDuration/BrakeDistance);
+            bool right=turnSide>0;
+            if(grade!=0)
+            {
+                TurnHint=grade==3 ? "PERFECT!" : "EXIT LOCKED";
+                TurnColor=Color.cyan;
+            }
+            else if(!choosing)
+            {
+                TurnHint=right ? "EXIT RIGHT   >>" : "<<   EXIT LEFT";
+                TurnColor=new Color(1,.85f,.27f);
+            }
+            else
+            {
+                TurnHint=right ? "SWIPE RIGHT   /   D  >>" : "<<  A   /   SWIPE LEFT";
+                if(Time.unscaledTime-lastInput>.15f || TurnColor.g>.5f)
+                    TurnColor=approachClock<=PerfectWindow ? Color.cyan : new Color(.45f,1,.62f);
+            }
+            junction.Guide(current.transform.position,choosing,grade!=0);
+            if(remaining>.002f || current.IsRampAirborne) return true;
+            choosing=false;
+            TurnHint=null;
+            if(grade==0)
+            {
+                MissExit(z);
+                return true;
+            }
+            drifting=true;
+            startX=current.transform.position.x;
+            startHeight=current.transform.position.y;
+            chase=CameraController.Instance;
+            entryOffset=chase.transform.position-current.transform.position;
+            entryRotation=chase.transform.rotation;
+            patrolZ=z;
+            junction.Begin();
+            return true;
+        }
+
+        private void DriveBend(ScoreManager score)
+        {
+            turnClock+=Time.deltaTime;
+            float t=Mathf.Clamp01(turnClock/Bend);
+            float exit=Mathf.Clamp01((turnClock-Bend)/Runout);
+            float angle=t*Mathf.PI*.5f;
+            float slide=Mathf.Sin(angle*2);
+            float x=10-(10-startX*turnSide)*Mathf.Cos(angle)+exit*(14+12*exit);
+            Vector3 pos=new Vector3(turnSide*x,startHeight,centre-10+10*Mathf.Sin(angle));
+            var car=approachCar.transform;
+            car.SetPositionAndRotation(pos,Quaternion.Euler(0,turnSide*(90*t+(grade==3 ? 29 : 21)*slide),-3*turnSide*slide));
+            SyncRider();
+            junction.Drift(car,turnClock);
+            patrol.Overshoot(turnClock*(1.05f/Bend),patrolZ,centre);
+            float yaw=Mathf.SmoothStep(0,90,Mathf.Clamp01((turnClock-.09f)/(Bend+.16f)));
+            Quaternion rotation=Quaternion.Euler(0,turnSide*yaw,0);
+            chase.transform.SetPositionAndRotation(pos+rotation*entryOffset,
+                rotation*entryRotation*Quaternion.Euler(0,0,-turnSide*5*slide));
+            if(exit<1) return;
+
+            // Rebase the outgoing road and the camera together, once the junction
+            // is behind the camera. All endless-runner spawners keep their +Z axis.
+            int result=grade;
+            Rebase();
+            approachCar.GrantTemporaryInvulnerability(1.1f);
+            ClearBlock();
+            Escaped(score,result);
+        }
+
+        private void SyncRider()
+        {
+            playerController.transform.SetPositionAndRotation(approachCar.RiderPosition,approachCar.RoofPivot.rotation);
+        }
+
+        private void Rebase()
+        {
+            var pivot=Vector3.forward*centre;
+            var inverse=Quaternion.Euler(0,-90*turnSide,0);
+            if(chase!=null)
+            {
+                var view=chase.transform;
+                view.SetPositionAndRotation(pivot+inverse*(view.position-pivot),inverse*view.rotation);
+                chase.ResetTurnVelocity();
+            }
+            approachCar.transform.SetPositionAndRotation(pivot+Vector3.forward*36+Vector3.up*startHeight,Quaternion.identity);
+            SyncRider();
+            drifting=false;
+        }
+
+        private void ClearBlock()
+        {
+            choosing=false;
+            if(drifting && approachCar!=null && playerController!=null) Rebase();
+            if(JunctionLive) junction?.Hide();
+            drifting=missed=false;
+            approachCar=null;
+            turnSide=grade=0;
+            lastInput=-1;
+            steer=turnClock=0;
+            TurnHint=null;
+        }
+
+        private void OnDestroy()
+        {
+            if (warningLineMaterial != null) Destroy(warningLineMaterial);
+            if (rushVisual != null) Destroy(rushVisual);
+            DisposeFeatures();
+            patrol?.Dispose();
+            junction?.Dispose();
+            if(Instance==this) Instance=null;
+        }
+    }
+}
