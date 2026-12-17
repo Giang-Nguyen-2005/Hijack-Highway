@@ -46,3 +46,5 @@ Check that drive distance increased and DONE was logged. The runner creates isol
 
 
 [Follow-up measurements and rendering changes](FramePacing.md)
+
+[Package 42: draw calls, GC and memory targets](Perf42.md)
