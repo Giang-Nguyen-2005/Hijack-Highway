@@ -11,6 +11,7 @@ namespace HijackHighway.Systems.Save
     {
         public int highScoreDistance;
         public int rewardDay, dailyMask, medalMask;
+        public int lastLoginClaimDay, loginStep, jobRotation;
         public int[] dailyStats = new int[6], careerStats = new int[6];
         public int totalCoins = 50; // Small starter gift so new players feel welcomed
         public int completedMissionsCount;
@@ -47,6 +48,7 @@ namespace HijackHighway.Systems.Save
                 Array.Resize(ref cachedData.dailyStats,6);
             if (day<=cachedData.rewardDay) return;
             cachedData.rewardDay=day;
+            cachedData.jobRotation=1;
             cachedData.dailyMask=0;
             Array.Clear(cachedData.dailyStats,0,6);
             SaveAll();
@@ -56,31 +58,66 @@ namespace HijackHighway.Systems.Save
         internal static readonly string[] Art={"Road","Hijack","Dodge","Perfect","Wings","Smash"};
         static readonly int[] dailyTargets={800,8,6,2,6,4};
         static readonly int[] firstTier={2000,20,15,5,18,10};
-        internal int Metric(int slot) => slot<3 ? slot*2+((cachedData.rewardDay >> slot)&1) : (slot-3)%6;
-        internal int Target(int slot) => slot<3 ? dailyTargets[Metric(slot)] :
+        // A missed day never wipes progress. Day seven rolls over on the next claimable date.
+        internal const int LoginSlot = 22;
+        internal const int ScoutDistance = 1000;
+        internal static readonly int[] LoginCoins = { 25, 35, 40, 50, 60, 75, 125 };
+        internal int LoginIndex => cachedData.loginStep >= 7 && !Claimed(LoginSlot)
+            ? 0 : Mathf.Clamp(cachedData.loginStep, 0, 7);
+        internal bool UnlockScout()
+        {
+            if (cachedData.highScoreDistance < ScoutDistance || cachedData.ownedLooks.Contains("scout")) return false;
+            cachedData.ownedLooks.Add("scout");
+            return true;
+        }
+
+        internal int Metric(int slot)
+        {
+            if (slot >= 3) return (slot-3)%6;
+            int day = cachedData.rewardDay;
+            // Preserve today's jobs on existing installations until the next reset.
+            if (cachedData.jobRotation == 0) return slot*2+((day >> slot)&1);
+            return slot*2 + ((((day & 7) * 5) >> slot) & 1);
+        }
+        internal int Target(int slot) => slot<3 ? dailyTargets[Metric(slot)] *
+            (cachedData.jobRotation == 0 ? 4 : 3 + (cachedData.rewardDay + slot) % 3) / 4 :
             firstTier[Metric(slot)] * ((slot-3)/6==0 ? 1 : (slot-3)/6==1 ? 5 : 20);
-        internal int Prize(int slot) => slot==21 ? 100 : slot<3 ? 30 : 50*((slot-3)/6+1);
+        internal int Prize(int slot) => slot == LoginSlot ? LoginCoins[Mathf.Min(6, LoginIndex)] :
+            slot==21 ? 80 : slot<3 ? (cachedData.jobRotation == 0 ? 30 : 25 + 10 * ((cachedData.rewardDay + slot) % 3)) : 50*((slot-3)/6+1);
         internal int Progress(int slot)
         {
             int m=Metric(slot);
             int value=(slot<3 ? cachedData.dailyStats : cachedData.careerStats)[m];
             return m==4 ? value/1000 : value;
         }
-        internal bool Claimed(int slot) => slot==21 ? (cachedData.dailyMask&8)!=0 :
+        internal bool Claimed(int slot) => slot == LoginSlot ? cachedData.lastLoginClaimDay >= cachedData.rewardDay : slot==21 ? (cachedData.dailyMask&8)!=0 :
             slot<3 ? (cachedData.dailyMask&(1<<slot))!=0 : (cachedData.medalMask&(1<<(slot-3)))!=0;
-        internal bool Ready(int slot) => !Claimed(slot) && (slot==21 ?
+        internal bool Ready(int slot) => !readBlocked && !Claimed(slot) && (slot == LoginSlot || (slot==21 ?
             Progress(0)>=Target(0) && Progress(1)>=Target(1) && Progress(2)>=Target(2) :
-            Progress(slot)>=Target(slot));
+            Progress(slot)>=Target(slot)));
         internal bool Claim(int slot,int shownDay)
         {
             RefreshDay();
-            if(slot<0 || slot>21 || shownDay!=cachedData.rewardDay || !Ready(slot)) return false;
-            if(slot==21) cachedData.dailyMask|=8;
+            if(slot<0 || slot>LoginSlot || shownDay!=cachedData.rewardDay || !Ready(slot)) return false;
+            int prize=Prize(slot), daily=cachedData.dailyMask, medals=cachedData.medalMask;
+            int last=cachedData.lastLoginClaimDay, step=cachedData.loginStep;
+            if(slot==LoginSlot)
+            {
+                cachedData.loginStep=LoginIndex+1;
+                cachedData.lastLoginClaimDay=cachedData.rewardDay;
+            }
+            else if(slot==21) cachedData.dailyMask|=8;
             else if(slot<3) cachedData.dailyMask|=1<<slot;
             else cachedData.medalMask|=1<<(slot-3);
-            cachedData.totalCoins+=Prize(slot);
+            cachedData.totalCoins+=prize;
             SaveAll();
-            return true;
+            if(lastCommitted==JsonUtility.ToJson(cachedData,true)) return true;
+            cachedData.totalCoins-=prize;
+            cachedData.dailyMask=daily;
+            cachedData.medalMask=medals;
+            cachedData.lastLoginClaimDay=last;
+            cachedData.loginStep=step;
+            return false;
         }
 
         private const string SAVE_FILE_NAME = "save_data.json";
@@ -99,6 +136,7 @@ namespace HijackHighway.Systems.Save
             ServiceLocator.Register<ISaveService>(this);
             LoadSaveData();
             RefreshDay();
+            if (UnlockScout()) SaveAll();
             // Legacy Double Jump / Roof Bounce used the same key as Wingsuit.
             if (cachedData.doubleJump > 0)
             {
@@ -201,19 +239,47 @@ namespace HijackHighway.Systems.Save
             readBlocked=false;
         }
 
+        internal event Action VehicleEquipped;
+
         internal bool CommitLook(string id, int cost)
         {
-            if (readBlocked || cachedData == null || cost < 0 || string.IsNullOrEmpty(id)) return false;
-            var d = cachedData;
-            bool buy = !d.ownedLooks.Contains(id);
-            if (buy && (cost == 0 || d.totalCoins < cost)) return false;
-            string previous = d.equippedLook;
-            if (buy) { d.totalCoins -= cost; d.ownedLooks.Add(id); }
-            d.equippedLook = id;
+            if (cachedData == null) return false;
+            return CommitSelection(id, cost, cachedData.ownedLooks, ref cachedData.equippedLook);
+        }
+
+        internal bool CommitVehicle(string id, int price, bool purchase)
+        {
+            if (cachedData == null) return false;
+            bool owned = price == 0 || cachedData.unlockedVehicleIds.Contains(id);
+            // An equip click must never spend coins, even if the view is stale.
+            if (owned == purchase) return false;
+            if (!CommitSelection(id, price, cachedData.unlockedVehicleIds,
+                ref cachedData.equippedVehicleId, allowFree: true)) return false;
+            VehicleEquipped?.Invoke();
+            return true;
+        }
+
+        private bool CommitSelection(string id, int price, List<string> collection,
+            ref string equipped, bool allowFree = false)
+        {
+            if (readBlocked || price < 0 || string.IsNullOrWhiteSpace(id)) return false;
+            bool buying = !collection.Contains(id);
+            if (buying && ((!allowFree && price == 0) || cachedData.totalCoins < price)) return false;
+            string previous = equipped;
+            if (buying)
+            {
+                cachedData.totalCoins -= price;
+                collection.Add(id);
+            }
+            equipped = id;
             SaveAll();
-            if (lastCommitted == JsonUtility.ToJson(d, true)) return true;
-            d.equippedLook = previous;
-            if (buy) { d.totalCoins += cost; d.ownedLooks.Remove(id); }
+            if (lastCommitted == JsonUtility.ToJson(cachedData, true)) return true;
+            equipped = previous;
+            if (buying)
+            {
+                cachedData.totalCoins += price;
+                collection.Remove(id);
+            }
             return false;
         }
 

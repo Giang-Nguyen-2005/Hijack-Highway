@@ -99,7 +99,11 @@ namespace HijackHighway.Core
             BaseVehicle.GlobalSpeedScale = 1.0f;
             Time.timeScale = 1.0f;
             Time.fixedDeltaTime = GameConstants.DEFAULT_FIXED_DELTA_TIME;
-            ServiceLocator.Unregister<GameSessionManager>();
+            if (Instance == this)
+            {
+                Instance = null;
+                ServiceLocator.Unregister<GameSessionManager>();
+            }
         }
 
         private double impactEnd;
@@ -133,8 +137,51 @@ namespace HijackHighway.Core
                       + .22f * Mathf.InverseLerp(500f, 1000f, metres);
         }
 
+        #if DEVELOPMENT_BUILD && !UNITY_EDITOR
+        // Fixed-size frame histogram. A report is emitted every 10 seconds of foreground play.
+        private readonly int[] frameBins = new int[251];
+        private int samples, collections, over50;
+        private float sampleTime, maxMs;
+        private bool skipFrame = true;
+
+        private void SamplePerformance()
+        {
+            if (CurrentState != SessionState.Playing || backgrounded || lostFocus)
+            {
+                skipFrame = true;
+                return;
+            }
+            if (skipFrame)
+            {
+                skipFrame = false;
+                collections = System.GC.CollectionCount(0);
+                samples = over50 = 0;
+                sampleTime = maxMs = 0;
+                System.Array.Clear(frameBins, 0, frameBins.Length);
+                return;
+            }
+            float dt = Time.unscaledDeltaTime;
+            float ms = dt * 1000f;
+            sampleTime += dt;
+            maxMs = Mathf.Max(maxMs, ms);
+            if (ms > 50f) over50++;
+            frameBins[Mathf.Clamp(Mathf.CeilToInt(ms), 0, 250)]++;
+            samples++;
+            if (sampleTime < 10f) return;
+            int target = Mathf.CeilToInt(samples * .95f);
+            int p95 = 0;
+            while (p95 < 250 && (target -= frameBins[p95]) > 0) p95++;
+            long memory = UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong() / 1048576;
+            Debug.Log($"[HHPerf] {MobileGraphics.Label} FPS={samples/sampleTime:F1} p95_ms={p95} max_ms={maxMs:F1} over50ms={over50} unityMiB={memory} GC0={System.GC.CollectionCount(0)-collections}");
+            skipFrame = true;
+        }
+#endif
+
         private void Update()
         {
+#if DEVELOPMENT_BUILD && !UNITY_EDITOR
+            SamplePerformance();
+#endif
             if (impactEnd > 0 && Time.unscaledTimeAsDouble >= impactEnd) EndImpact();
             if (CurrentState == SessionState.Playing)
             {
@@ -263,10 +310,11 @@ namespace HijackHighway.Core
 
         public void PauseGame()
         {
-            if (CurrentState != SessionState.Playing) return;
+            if (CurrentState != SessionState.Playing || changingScene) return;
 
             SetGuideSpeed(1f);
             EndImpact();
+            if (playerController) playerController.RidingState?.CancelRelease();
             prePauseTimeScale = Time.timeScale > 0f ? Time.timeScale : 1f;
             prePauseFixedStep = Time.fixedDeltaTime;
             Time.timeScale = 0.0f;

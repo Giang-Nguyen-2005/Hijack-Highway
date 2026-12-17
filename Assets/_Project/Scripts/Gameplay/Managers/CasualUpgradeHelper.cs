@@ -11,7 +11,7 @@ namespace HijackHighway.Gameplay.Managers
     /// Provides instant stat multipliers from PlayerSaveData:
     /// 1. Fuel Tank Duration (+3% per level)
     /// 2. Coin Magnet Radius (+1.25m per level, minimum 16m during Magnet)
-    /// 3. Coin Value Multiplier (+20% per level)
+    /// 3. Coin bonus (+20% for the first three upgrades, then +10%)
     /// </summary>
     public static class CasualUpgradeHelper
     {
@@ -142,7 +142,7 @@ namespace HijackHighway.Gameplay.Managers
         public static int GetUpgradeCost(int currentLevel)
         {
             int rank = Mathf.Max(0, currentLevel - 1);
-            return 35 + rank * 25 + rank * rank * 8;
+            return 35 + rank * 30 + rank * rank * 14;
         }
 
         public static int FuelBonusPercent(int level) => (Mathf.Clamp(level, 1, 10) - 1) * 3;
@@ -162,10 +162,16 @@ namespace HijackHighway.Gameplay.Managers
             return upgraded;
         }
 
-        // Tenths avoid rounding away +20% on each single coin. Carry belongs to the run.
+        internal static int IncomePercent(int level)
+        {
+            int ranks = Mathf.Clamp(level - 1, 0, 9);
+            return 10 * (ranks + Mathf.Min(3, ranks));
+        }
+
+        // Tenths preserve fractional payouts on single coins.
         internal static int ApplyIncomeBonus(int rawCoins, bool golden, ref int carry)
         {
-            int tenths = rawCoins * (10 + (GetIncomeLevel() - 1) * 2);
+            int tenths = rawCoins * (10 + IncomePercent(GetIncomeLevel()) / 10);
             if (ActiveFeverPowerupTimer > 0f) tenths = tenths * 3 / 2;
             if (golden) tenths *= 2;
             tenths += carry;

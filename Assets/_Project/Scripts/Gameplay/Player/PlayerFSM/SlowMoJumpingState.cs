@@ -85,6 +85,8 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             if (t < 1f) return;
 
             var next = rushHits < 4 ? Controller.Traffic.NextStuntCar(roof,false) : null;
+            // Reward each automatic hop without feeding the manual combo counter.
+            if (ScoreManager.Instance) ScoreManager.Instance.AddCoins(rushHits + 1);
             RushImpact?.Invoke(roof,next == null);
             if (next == null)
             {
@@ -112,6 +114,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
         public float FlightLift => Mathf.Sin(Mathf.PI*Mathf.Clamp01(airTimer/Mathf.Max(.01f,glideDuration)))*(1-DiveProgress);
         public BaseVehicle CurrentCatchCandidate { get; private set; }
         public bool IsDivingToTarget => isDiving;
+        internal bool CatchArmed => !isDiving && !IsRush && airTimer >= TOUCH_ARM_DELAY;
         public float DiveProgress => isDiving ? Mathf.Clamp01(diveTimer / diveDuration) : 0.0f;
         public bool HadCatchOpportunity => isDiving || CurrentCatchCandidate != null ||
             (recentTarget != null && airTimer - lastLockTime <= 0.65f);
@@ -309,7 +312,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
 
         private void HandleCatchInput()
         {
-            if (Time.timeScale <= 0 || isDiving || airTimer < TOUCH_ARM_DELAY) return;
+            if (Time.timeScale <= 0 || !CatchArmed) return;
             CurrentCatchCandidate = FindVehicleInLandingRing(LandingRingCenter, LandingRingRadius + RING_EDGE_FORGIVENESS);
             if (CurrentCatchCandidate != null) BeginDiveOntoVehicle(CurrentCatchCandidate);
             else if (recentTarget != null && recentTarget.isActiveAndEnabled &&

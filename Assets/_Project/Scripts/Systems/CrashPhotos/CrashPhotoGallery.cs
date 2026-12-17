@@ -170,6 +170,12 @@ namespace HijackHighway.Systems.CrashPhotos
             UpdateResponsiveScale();
         }
 
+        internal void Back()
+        {
+            if (zoomOverlayObj && zoomOverlayObj.activeSelf) CloseZoom();
+            else Close();
+        }
+
         public void Close()
         {
             isOpen = false;

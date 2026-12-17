@@ -187,6 +187,14 @@ namespace HijackHighway.Systems.CrashPhotos
             gallery.Open(capture != null ? capture.Shots : null, activeContext);
         }
 
+        internal bool HandleBack()
+        {
+            if (IsGalleryOpen) { gallery.Back(); return true; }
+            if (!IsPresentationActive) return false;
+            presentation.SkipImmediately();
+            return true;
+        }
+
         public void CloseGallery()
         {
             gallery?.Close();
@@ -480,10 +488,11 @@ namespace HijackHighway.Systems.CrashPhotos
 
         private CrashPhotoCaptureSettings BuildCaptureSettings()
         {
+            int width = MobileGraphics.PhotoWidth(photoWidth);
             return new CrashPhotoCaptureSettings
             {
-                photoWidth = photoWidth,
-                photoHeight = photoHeight,
+                photoWidth = width,
+                photoHeight = Mathf.RoundToInt(photoHeight * (width / (float)Mathf.Max(1, photoWidth))),
                 fallbackWidth = fallbackWidth,
                 fallbackHeight = fallbackHeight,
                 preferCompactRgb565 = preferCompactRgb565,

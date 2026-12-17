@@ -19,7 +19,11 @@ namespace HijackHighway.Systems.Monetization
         private Image progressBarFill;
         private bool isShowingAd;
 
-        public bool IsRewardedAdReady => !isShowingAd;
+        // Only development builds may simulate a successful ad.
+        internal static bool Available => ServiceLocator.TryGet<RewardedAdService>(out var ads) &&
+            ads && ads.IsRewardedAdReady;
+        public bool IsRewardedAdReady => (Application.isEditor || Debug.isDebugBuild) && isActiveAndEnabled && !isShowingAd;
+        internal bool Showing => isShowingAd;
 
         private void Awake()
         {
@@ -33,7 +37,7 @@ namespace HijackHighway.Systems.Monetization
 
         public void ShowRewardedAd(string placementId, Action onRewardEarned, Action onAdClosedOrFailed = null)
         {
-            if (isShowingAd || !isActiveAndEnabled) { onAdClosedOrFailed?.Invoke(); return; }
+            if (!IsRewardedAdReady) { onAdClosedOrFailed?.Invoke(); return; }
 
             // NOTE FOR STORE LAUNCH:
             // Replace StartCoroutine(SimulateRewardedAdRoutine(...)) with AdMob / AppLovin MAX SDK call here.

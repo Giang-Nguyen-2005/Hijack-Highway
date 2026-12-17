@@ -36,8 +36,12 @@ namespace HijackHighway.Gameplay.Managers
         public int SmashedCount { get; private set; }
         public float AirSeconds { get; private set; }
         public bool NewRecord { get; private set; }
+        public int RecordBonus { get; private set; }
+        public bool ScoutUnlocked { get; private set; }
         public bool Doubled { get; private set; }
         private int paidCoins;
+        private float checkpointAge;
+        private readonly int[] checkpointTotals = new int[6];
         private bool countedRun;
         private readonly int[] committed=new int[6];
         internal void RecordSmash() { if(isTracking) SmashedCount++; }
@@ -50,6 +54,7 @@ namespace HijackHighway.Gameplay.Managers
         internal static bool LearningControls => DiscoveryMetres < 300;
         internal static bool LearningSkills => DiscoveryMetres < 600;
         internal static bool IntroRoute => DiscoveryMetres < HighwayZoneDirector.METERS_PER_ZONE;
+        internal HijackHighway.Systems.CrashPhotos.CrashFailureReason? FailureReason => playerController ? playerController.LastFailureReason : null;
         internal string RunEndReason => playerController != null ? playerController.RunEndReason : "RUN OVER";
         private int incomeCarry;
         public int HijackComboCount { get; private set; }
@@ -59,15 +64,14 @@ namespace HijackHighway.Gameplay.Managers
         public int TotalNearMissesThisRun { get; private set; }
         public float FeverChargeNormalized { get; private set; }
 
-        // Active Run Mission for Retention
-        public string ActiveMissionDescription { get; private set; }
-        public int MissionProgress { get; private set; }
-        public int MissionTarget { get; private set; }
-        public int MissionRewardCoins { get; private set; } = 50;
-        public bool IsMissionCompleted { get; private set; }
+        private RunMission mission;
+        public string ActiveMissionDescription => mission?.Description;
+        public int MissionProgress => mission?.Progress ?? 0;
+        public int MissionTarget => mission?.Target ?? 0;
+        public int MissionRewardCoins => mission?.Reward ?? 50;
+        public bool IsMissionCompleted => mission?.Complete == true;
 
         private PlayerController playerController;
-        private int missionType; // 0 = Hijacks, 1 = NearMisses, 2 = Distance
         private float startZ;
         public float DistanceOriginZ => startZ;
         private bool isTracking = true;
@@ -96,11 +100,11 @@ namespace HijackHighway.Gameplay.Managers
             if (ServiceLocator.TryGet<ISaveService>(out var saveService) && saveService is JsonSaveService jsonSave)
             {
                 PreviousBest = HighScore = jsonSave.Data.highScoreDistance;
-                SetupActiveMission(jsonSave.Data.completedMissionsCount);
+                mission = new RunMission(jsonSave.Data.completedMissionsCount);
             }
             else
             {
-                SetupActiveMission(0);
+                mission = new RunMission(0);
             }
 
             PlayerController.OnPlayerDiedGlobal += BreakHijackChain;
@@ -114,6 +118,7 @@ namespace HijackHighway.Gameplay.Managers
 
         private void OnDestroy()
         {
+            if (Instance == this) Instance = null;
             PlayerController.OnPlayerDiedGlobal -= BreakHijackChain;
             BaseVehicle.OnNearMissTriggered -= HandleNearMiss;
             BaseVehicle.OnAnyObstacleSmashed -= HandleObstacleSmashed;
@@ -123,38 +128,14 @@ namespace HijackHighway.Gameplay.Managers
             HighwayActionDirector.OnDeathDodgeRewardGlobal -= HandleDeathDodge;
         }
 
-        private void SetupActiveMission(int missionIndex)
-        {
-            missionType = missionIndex % 3;
-            int tier = 1 + (missionIndex / 3);
-            IsMissionCompleted = false;
-            MissionProgress = 0;
-
-            switch (missionType)
-            {
-                case 0:
-                    MissionTarget = 4 + tier * 2;
-                    MissionRewardCoins = 40 + tier * 15;
-                    ActiveMissionDescription = $"HIJACK {MissionTarget} CARS IN 1 RUN";
-                    break;
-                case 1:
-                    MissionTarget = 3 + tier * 2;
-                    MissionRewardCoins = 45 + tier * 15;
-                    ActiveMissionDescription = $"SCORE {MissionTarget} NEAR MISSES";
-                    break;
-                default:
-                    MissionTarget = 200 + tier * 100;
-                    MissionRewardCoins = 50 + tier * 20;
-                    ActiveMissionDescription = $"SURVIVE {MissionTarget}m";
-                    break;
-            }
-        }
-
         private void Update()
         {
             if (!isTracking || playerTransform == null || Time.timeScale<=0f ||
                 GameSessionManager.Instance?.CurrentState != SessionState.Playing) return;
 
+            // Persist deltas, never end the run or count a revive as a new run.
+            checkpointAge += Time.unscaledDeltaTime;
+            if (checkpointAge >= 30f && Time.timeScale >= .95f) Checkpoint();
             if (HijackComboCount > 0 && Time.time >= chainDeadline) BreakHijackChain();
             if (chainRemaining > 0f)
             {
@@ -180,11 +161,7 @@ namespace HijackHighway.Gameplay.Managers
                 if (onScoreChangedChannel != null) onScoreChangedChannel.RaiseEvent(CurrentDistanceScore);
                 OnScoreChangedGlobal?.Invoke(CurrentDistanceScore);
 
-                if (missionType == 2 && !IsMissionCompleted)
-                {
-                    MissionProgress = CurrentDistanceScore;
-                    CheckMissionCompletion();
-                }
+                ReportMission(MissionMetric.Distance, CurrentDistanceScore);
             }
         }
 
@@ -217,11 +194,10 @@ namespace HijackHighway.Gameplay.Managers
             OnBonusPopupGlobal?.Invoke(reward, $"{tag}{chain}{flight}  +{reward}");
             AddFeverCharge((safe ? .08f : red ? .48f : .34f) + links * .015f + (perfect ? .15f : 0f));
 
-            if (missionType == 0 && !IsMissionCompleted)
-            {
-                MissionProgress = TotalHijacksThisRun;
-                CheckMissionCompletion();
-            }
+            ReportMission(MissionMetric.Hijacks, TotalHijacksThisRun);
+            ReportMission(MissionMetric.PerfectCatches, PerfectCount);
+            ReportMission(MissionMetric.BestChain, BestChain);
+            ReportMission(MissionMetric.AirSeconds, Mathf.FloorToInt(AirSeconds));
         }
 
         private void HandleNearMiss(Vector3 worldPos)
@@ -241,11 +217,7 @@ namespace HijackHighway.Gameplay.Managers
             OnBonusPopupGlobal?.Invoke(reward, $"NEAR MISS x{NearMissChain} +{reward}{extra}");
             AddFeverCharge(.24f + .03f * tier);
 
-            if (missionType == 1 && !IsMissionCompleted)
-            {
-                MissionProgress = TotalNearMissesThisRun;
-                CheckMissionCompletion();
-            }
+            ReportMission(MissionMetric.NearMisses, TotalNearMissesThisRun);
         }
 
         private void HandleRampLaunched(BaseVehicle vehicle)
@@ -324,12 +296,12 @@ namespace HijackHighway.Gameplay.Managers
             }
         }
 
-        private void CheckMissionCompletion()
+        private void ReportMission(MissionMetric metric, int total)
         {
-            if (IsMissionCompleted || MissionProgress < MissionTarget) return;
-
-            IsMissionCompleted = true;
-            AddCoins(MissionRewardCoins);
+            if (mission == null || !mission.Report(metric, total)) return;
+            // Fixed contract payout matches the number shown before the run.
+            CurrentRunCoins += MissionRewardCoins;
+            OnCoinsChangedGlobal?.Invoke(CurrentRunCoins);
 
             if (ServiceLocator.TryGet<ISaveService>(out var save) && save is JsonSaveService jsonSave)
             {
@@ -389,10 +361,25 @@ namespace HijackHighway.Gameplay.Managers
                     NewRecord = true;
                 }
 
+                if (jsonSave.UnlockScout()) ScoutUnlocked = true;
+                // Use the pre-run best, even after a pause checkpoint. Never pay twice on revive.
+                if (hasSavedCurrentRun && RecordBonus == 0 && CurrentDistanceScore >= 100 &&
+                    CurrentDistanceScore > PreviousBest)
+                {
+                    RecordBonus = 25 + 5 * Mathf.Min(10, (CurrentDistanceScore - PreviousBest) / 100);
+                    CurrentRunCoins += RecordBonus;
+                    OnCoinsChangedGlobal?.Invoke(CurrentRunCoins);
+                }
                 // A revive continues this same run.
                 jsonSave.RefreshDay();
-                int[] totals={CurrentDistanceScore,TotalHijacksThisRun,TotalNearMissesThisRun,
-                    PerfectCount,Mathf.RoundToInt(AirSeconds*1000),SmashedCount};
+                checkpointAge=0;
+                var totals=checkpointTotals;
+                totals[0]=CurrentDistanceScore;
+                totals[1]=TotalHijacksThisRun;
+                totals[2]=TotalNearMissesThisRun;
+                totals[3]=PerfectCount;
+                totals[4]=Mathf.RoundToInt(AirSeconds*1000);
+                totals[5]=SmashedCount;
                 for(int i=0;i<totals.Length;i++)
                 {
                     int delta=Mathf.Max(0,totals[i]-committed[i]);

@@ -15,6 +15,28 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
         internal readonly RideSkill Skill = new RideSkill();
         private bool isSubscribed;
         private float rideElapsedUnscaled;
+        private const float ReleaseWindow = .12f;
+        private BaseVehicle pendingRide;
+        private int pendingVersion;
+
+        internal void CancelRelease() => pendingRide = null;
+
+        private void ConsumeRelease()
+        {
+            if (!pendingRide) return;
+            var input=Controller.InputService;
+            if (Controller.CurrentVehicle!=pendingRide || pendingVersion!=pendingRide.SpawnVersion ||
+                !pendingRide.IsOperational || !pendingRide.IsPlayerHijacked ||
+                input==null || !input.IsInputEnabled || input.IsHoldingTouch ||
+                HijackHighway.Gameplay.Environment.HighwayActionDirector.Instance?.TurnInputActive==true)
+            {
+                CancelRelease();
+                return;
+            }
+            if (!IsJumpReady) return;
+            CancelRelease();
+            HandleJumpRequested();
+        }
         private float lastHijackRemainingFuelRatio = 1.0f;
 
         public float LastHijackRemainingFuelRatio => lastHijackRemainingFuelRatio;
@@ -24,6 +46,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
 
         public override void Enter()
         {
+            CancelRelease();
             rideElapsedUnscaled = 0.0f;
             Skill.Reset(Controller.CurrentVehicle);
 
@@ -38,6 +61,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
 
         public override void Exit()
         {
+            CancelRelease();
             if (Controller.CurrentVehicle != null)
             {
                 var rage = Controller.CurrentVehicle.GetComponent<VehicleRageController>();
@@ -70,6 +94,8 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
                 Controller.transform.position = Controller.CurrentVehicle.RiderPosition;
                 Controller.transform.rotation = Controller.CurrentVehicle.RoofPivot.rotation;
             }
+            if (Time.timeScale > 0f && BaseVehicle.GlobalSpeedScale > .05f &&
+                Controller.CurrentState == this) ConsumeRelease();
         }
 
         private void SubscribeInput()
@@ -77,6 +103,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             if (isSubscribed || Controller.InputService == null) return;
 
             Controller.InputService.OnSteerInput += HandleSteerInput;
+            Controller.InputService.OnTouchStarted += CancelRelease;
             Controller.InputService.OnJumpRequested += HandleJumpRequested;
             Controller.InputService.OnVehicleClicked += HandleVehicleClicked;
             isSubscribed = true;
@@ -87,6 +114,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             if (!isSubscribed || Controller.InputService == null) return;
 
             Controller.InputService.OnSteerInput -= HandleSteerInput;
+            Controller.InputService.OnTouchStarted -= CancelRelease;
             Controller.InputService.OnJumpRequested -= HandleJumpRequested;
             Controller.InputService.OnVehicleClicked -= HandleVehicleClicked;
             isSubscribed = false;
@@ -114,7 +142,17 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
                 if (rage != null && rage.FuelNormalized <= 0.25f) emergencyFuel = true;
             }
 
-            if (!IsJumpReady && !emergencyFuel) return;
+            if (!IsJumpReady && !emergencyFuel)
+            {
+                // Preserve the cooldown. Remember only a release just before the grip ends.
+                if (GameConstants.POST_LANDING_JUMP_COOLDOWN - rideElapsedUnscaled <= ReleaseWindow &&
+                    Controller.CurrentVehicle)
+                {
+                    pendingRide = Controller.CurrentVehicle;
+                    pendingVersion = pendingRide.SpawnVersion;
+                }
+                return;
+            }
 
             Controller.TransitionToState(Controller.JumpingState);
         }
