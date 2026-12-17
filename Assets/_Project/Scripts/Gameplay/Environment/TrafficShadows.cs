@@ -7,6 +7,8 @@ using UnityEngine.Rendering;
 namespace HijackHighway.Gameplay.Environment
 {
     // One batch of soft grounding shadows, independent of mobile shadow-map quality.
+    // Every zone uses the same daytime contact shadow, so night districts no longer
+    // add rear lamp pools or headlight cones that read as extra shadows behind cars.
     internal sealed class TrafficShadows
     {
         private readonly TrafficSpawner traffic;
@@ -16,7 +18,6 @@ namespace HijackHighway.Gameplay.Environment
         private readonly List<Vector3> positions = new List<Vector3>(384);
         private readonly List<Vector3> uv = new List<Vector3>(384);
         private readonly List<int> triangles = new List<int>(576);
-        private float night;
 
         public TrafficShadows(GameObject root)
         {
@@ -37,7 +38,6 @@ namespace HijackHighway.Gameplay.Environment
         public void Update(float darkness,float flyX,float flyZ)
         {
             if (mesh == null || player == null) return;
-            night = .43f*darkness;
             positions.Clear(); uv.Clear(); triangles.Clear();
             if(Mathf.Abs(flyX)<17)
             {
@@ -95,18 +95,6 @@ namespace HijackHighway.Gameplay.Environment
             int start=positions.Count;
             Vector3 centre=p;
             Quad(p + Vector3.left*.14f,w*1.62f,l*1.22f,.69f*fade/(1f+Mathf.Max(0,bounds.min.y)));
-            if(night > 0 && !vehicle.IsRampAirborne)
-            {
-                if (!vehicle.IsOncomingTraffic)
-                {
-                    Vector3 rear = p - Vector3.forward*(l+.24f);
-                    for(int side=-1;side<=1;side+=2)
-                        Quad(rear + Vector3.right*(w*.68f*side),.65f,1.34f,1+night*fade);
-                }
-                p.z += (vehicle.IsOncomingTraffic ? -1f : 1f)*(l+1.18f);
-                for(int s=-1;s<=1;s+=2)
-                    Quad(p+Vector3.right*(w*.66f*s),1.13f,vehicle.IsOncomingTraffic ? -2.23f : 2.23f,-night*fade);
-            }
             if(yaw!=Quaternion.identity)
                 for(int i=start;i<positions.Count;i++) positions[i]=centre+yaw*(positions[i]-centre);
         }

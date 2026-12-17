@@ -15,7 +15,7 @@ MonoBehaviour:
   vehicleName: VIP Limo
   vehicleIcon: {fileID: 21300000, guid: 81a8e017ccefe054c9a9839eae91e6a5, type: 3}
   unlockTier: 3
-  unlockPriceCoins: 650
+  unlockPriceCoins: 1250
   captureHoldSeconds: 0
   baseSpeed: 19.5
   steerSensitivity: 12.5

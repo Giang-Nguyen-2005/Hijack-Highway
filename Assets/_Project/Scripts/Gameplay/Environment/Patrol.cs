@@ -51,17 +51,27 @@ namespace HijackHighway.Gameplay.Environment
                         new Vector3(.82f,.26f,.44f),k);
             }
             const int rate=22050;
-            var samples=new float[rate*2];
-            float phase=0;
-            for(int i=0;i<samples.Length;i++)
+            // Reuse a small buffer where partial writes are supported. SetData offsets are mono sample frames.
+            const int total = rate * 2;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            // Web audio needs a single complete buffer, with no partial writes.
+            var samples = new float[total];
+#else
+            var samples = new float[total / 10];
+#endif
+            siren = AudioClip.Create("Patrol yelp", total, 1, rate, false);
+            float phase = 0;
+            for (int offset = 0; offset < total; offset += samples.Length)
             {
-                float t=(float)i/rate;
-                phase+=Mathf.PI*2*(715-230*Mathf.Cos(2*Mathf.PI*t))/rate;
-                samples[i]=(.35f*Mathf.Sin(phase)+.065f*Mathf.Sin(phase*2))*
-                    Mathf.Clamp01(Mathf.Min(t,2-t)*8);
+                for (int i = 0; i < samples.Length; i++)
+                {
+                    float t = (float)(offset + i) / rate;
+                    phase += Mathf.PI * 2 * (715 - 230 * Mathf.Cos(2 * Mathf.PI * t)) / rate;
+                    samples[i] = (.35f * Mathf.Sin(phase) + .065f * Mathf.Sin(phase * 2)) *
+                        Mathf.Clamp01(Mathf.Min(t, 2 - t) * 8);
+                }
+                siren.SetData(samples, offset);
             }
-            siren=AudioClip.Create("Patrol yelp",samples.Length,1,rate,false);
-            siren.SetData(samples,0);
         }
 
         private Renderer Block(int i,Vector3 p,Vector3 scale,int color)

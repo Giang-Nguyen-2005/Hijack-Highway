@@ -15,7 +15,7 @@ MonoBehaviour:
   vehicleName: Hyper Bolid
   vehicleIcon: {fileID: 21300000, guid: 228398f75755b064f8d76a41ec0330b1, type: 3}
   unlockTier: 3
-  unlockPriceCoins: 500
+  unlockPriceCoins: 850
   captureHoldSeconds: 0
   baseSpeed: 24
   steerSensitivity: 15.5

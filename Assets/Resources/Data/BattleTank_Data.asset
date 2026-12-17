@@ -15,7 +15,7 @@ MonoBehaviour:
   vehicleName: Armored Military
   vehicleIcon: {fileID: 21300000, guid: 2349466305573cc408052abaa1d2c7ce, type: 3}
   unlockTier: 3
-  unlockPriceCoins: 800
+  unlockPriceCoins: 1800
   captureHoldSeconds: 0
   baseSpeed: 17
   steerSensitivity: 11.5

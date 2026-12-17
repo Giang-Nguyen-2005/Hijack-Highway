@@ -136,6 +136,54 @@ namespace HijackHighway.Gameplay.Vehicles
         internal bool HeavyTraffic => this is Subclasses.FireTruckVehicle || this is Subclasses.TankVehicle ||
             this is Subclasses.IceCreamTruck;
 
+        internal bool TrafficWreck { get; private set; }
+        internal bool Bypassing { get; private set; }
+        private float shoulderX, wreckAge, wreckSide;
+        private Vector3 wreckStart;
+
+        internal void PassOnShoulder(float side)
+        {
+            Bypassing=true;
+            shoulderX=side*8.45f;
+            shiftTime=shoveSpeed=0;
+        }
+
+        internal void StopInLane(float side)
+        {
+            // Keep the chassis in the normal player hit query, but never offer it as a landing.
+            SetRemoteWheels(false);
+            TrafficWreck=true;
+            IsOperational=false;
+            trafficCruiseSpeed=requestedCruise=shoveSpeed=shiftTime=0;
+            wreckStart=transform.position;
+            wreckAge=0;
+            wreckSide=side;
+        }
+
+        private void TickWreck()
+        {
+            wreckAge+=Time.deltaTime;
+            float t=Mathf.Clamp01(wreckAge/.48f);
+            float ease=1-(1-t)*(1-t);
+            Vector3 pos=wreckStart+new Vector3(wreckSide*.45f,.18f*Mathf.Sin(t*Mathf.PI),IsOncomingTraffic ? .65f : -.65f)*ease;
+            // Clear a lingering obstruction towards the outside, never across another lane.
+            if(wreckAge>2.8f)
+            {
+                float clear=Mathf.SmoothStep(0,1,(wreckAge-2.8f)/.65f);
+                pos.x=Mathf.Lerp(pos.x,wreckSide*8.9f,clear);
+                if(clear>=1 && mainCollider) mainCollider.enabled=false;
+            }
+            transform.SetPositionAndRotation(pos,Quaternion.Euler(6f*Mathf.Sin(t*Mathf.PI),
+                (IsOncomingTraffic ? 180f : 0f)-wreckSide*19f*ease,0));
+        }
+
+        internal void SpinToShoulder(float side,bool flip)
+        {
+            BreakAway(transform.position - Vector3.right*side,false);
+            smashFlyVelocity=new Vector3(side*(flip?5f:3.3f),flip?6f:3.5f,IsOncomingTraffic ? 2.8f : -2.8f);
+            smashAngularVelocity=new Vector3(flip?75f:12f,side*235f,side*(flip?475f:42f));
+        }
+
         internal void ChangeLane(float x)
         {
             shiftStart=transform.position.x;
@@ -346,9 +394,12 @@ namespace HijackHighway.Gameplay.Vehicles
 
         public virtual void OnSpawn()
         {
+            wheelObserver = null;
+            SetRemoteWheels(false);
             ResetDamage?.Invoke(this);
             FuelFailure = false;
             SpawnVersion++;
+            TrafficWreck=Bypassing=false;
             armorHits = StartingArmor;
             singleShield = false;
             wheelTravel = 0;
@@ -398,6 +449,8 @@ namespace HijackHighway.Gameplay.Vehicles
 
         public virtual void OnDespawn()
         {
+            wheelObserver = null;
+            SetRemoteWheels(false);
             ResetDamage?.Invoke(this);
             FuelFailure = false;
             StopAllCoroutines();
@@ -442,6 +495,7 @@ namespace HijackHighway.Gameplay.Vehicles
                 return;
             }
 
+            if (TrafficWreck) { TickWreck(); return; }
             if (!IsOperational) return;
 
             if (invulnerableTimer > 0.0f) invulnerableTimer -= Time.deltaTime;
@@ -456,6 +510,14 @@ namespace HijackHighway.Gameplay.Vehicles
             }
             float previousZ = transform.position.z;
             MoveForward();
+            if (Bypassing)
+            {
+                var p=transform.position;
+                float step=Mathf.MoveTowards(p.x,shoulderX,11f*Time.deltaTime);
+                float yaw=Mathf.Clamp((shoulderX-p.x)*10f,-24f,24f);
+                p.x=step;
+                transform.SetPositionAndRotation(p,Quaternion.Euler(0,180-yaw,0));
+            }
             if (!IsPlayerHijacked && shoveSpeed != 0f)
             {
                 var pos = transform.position;
@@ -488,9 +550,59 @@ namespace HijackHighway.Gameplay.Vehicles
             currentSteerVelocity *= Mathf.Exp(-Time.deltaTime * Mathf.Lerp(5.8f,9f,Agility));
         }
 
+        // Only civilian traffic prefabs have baked wheels. The player and wrecks
+        // retain the original renderers and wheel transforms.
+        private Transform wheelObserver;
+        private MeshRenderer remoteWheels;
+        private MeshRenderer[] individualWheels;
+        private bool checkedWheelMesh;
+
+        internal void BindTrafficWheels(GameObject prefab, Transform observer)
+        {
+            wheelObserver = observer;
+            if (checkedWheelMesh) return;
+            checkedWheelMesh = true;
+            string key = prefab.name;
+            if (!key.StartsWith("Traffic_", StringComparison.Ordinal) || wheelTransforms.Count < 4) return;
+            var mesh = Resources.Load<Mesh>("TrafficWheels/" + key);
+            if (!mesh || mesh.subMeshCount != 2) return;
+
+            individualWheels = new MeshRenderer[wheelTransforms.Count];
+            for (int i = 0; i < wheelTransforms.Count; i++)
+            {
+                var wheel = wheelTransforms[i];
+                if (wheel.parent != visualModelTransform ||
+                    !wheel.TryGetComponent(out individualWheels[i])) return;
+            }
+            var group = new GameObject("Distant tyres") { layer = individualWheels[0].gameObject.layer };
+            group.transform.SetParent(visualModelTransform, false);
+            group.AddComponent<MeshFilter>().sharedMesh = mesh;
+            remoteWheels = group.AddComponent<MeshRenderer>();
+            remoteWheels.enabled = false;
+            remoteWheels.sharedMaterials = individualWheels[0].sharedMaterials;
+            remoteWheels.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+
+        private void SetRemoteWheels(bool distant)
+        {
+            if (!remoteWheels || remoteWheels.enabled == distant) return;
+            remoteWheels.enabled = distant;
+            foreach (var part in individualWheels) part.forceRenderingOff = distant;
+        }
+
+
         private void RotateWheels(float distance)
         {
             wheelTravel += distance;
+            if (remoteWheels)
+            {
+                // Hysteresis prevents flicker when matching an NPC's speed.
+                float limit = remoteWheels.enabled ? 20f : 25f;
+                bool distant = !IsPlayerHijacked && wheelObserver &&
+                    transform.position.z - wheelObserver.position.z > limit;
+                SetRemoteWheels(distant);
+                if (distant) return;
+            }
             for (int i = 0; i < wheelTransforms.Count; i++)
             {
                 var wheel = wheelTransforms[i];
@@ -538,7 +650,7 @@ namespace HijackHighway.Gameplay.Vehicles
 
                 // Check other vehicles
                 var otherVehicle = col.GetComponentInParent<BaseVehicle>();
-                if (otherVehicle != null && otherVehicle != this && otherVehicle.IsOperational && !otherVehicle.isSmashedAway)
+                if (otherVehicle != null && otherVehicle != this && (otherVehicle.IsOperational || otherVehicle.TrafficWreck) && !otherVehicle.isSmashedAway)
                 {
                     if(otherVehicle.Passing || otherVehicle.RampLift>1.65f) continue;
                     ImpactForce = Mathf.InverseLerp(2f, 32f, (Velocity - otherVehicle.Velocity).magnitude);
@@ -630,7 +742,9 @@ namespace HijackHighway.Gameplay.Vehicles
 
         private void BreakAway(Vector3 impactOrigin,bool credited)
         {
+            SetRemoteWheels(false);
             if (isSmashedAway) return;
+            TrafficWreck=false;
             if(credited)
             {
                 ScoreManager.Instance?.RecordSmash();
@@ -725,6 +839,14 @@ namespace HijackHighway.Gameplay.Vehicles
         }
 
         private float shoveSpeed;
+
+        internal void PushFromPickup(float originX)
+        {
+            if (!IsOperational || IsPlayerHijacked || IsRampAirborne || Shifting || Passing) return;
+            float dx = transform.position.x - originX;
+            float side = Mathf.Abs(dx) < .15f ? (originX > 0 ? -1f : 1f) : Mathf.Sign(dx);
+            shoveSpeed = side * 18f;
+        }
         private MeshRenderer[] goldMeshes;
         private MaterialPropertyBlock[] oldPaint;
         private static readonly int BaseTint = Shader.PropertyToID("_BaseColor");
@@ -794,6 +916,7 @@ namespace HijackHighway.Gameplay.Vehicles
                 visualModelTransform.localRotation = initialVisualLocalRot;
             Passing=false;
             shiftTime=yieldUntil=0;
+            SetRemoteWheels(false);
             IsPlayerHijacked = true;
             burnoutMultiplier = 1f;
             IsOncomingTraffic = false;
@@ -855,6 +978,7 @@ namespace HijackHighway.Gameplay.Vehicles
             catchBoostRemaining = 0f;
             IsOperational = true;
             isSmashedAway = false;
+            SetRemoteWheels(false);
             IsPlayerHijacked = true;
             speedMultiplier = 1.0f;
             if (mainCollider != null) mainCollider.enabled = true;

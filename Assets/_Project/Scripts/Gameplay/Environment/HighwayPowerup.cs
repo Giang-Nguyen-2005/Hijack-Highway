@@ -11,14 +11,13 @@ namespace HijackHighway.Gameplay.Environment
     {
         CoinMagnet = 0,
         FeverNitro = 1,
-        FuelAndShield = 2
+        FuelAndShield = 2,
+        Shield = 3,
+        Shockwave = 4
     }
 
     /// <summary>
-    /// Fun, instant-gratification Casual Power-up Orb spawned on the highway:
-    /// - Coin Magnet (8s): Sucks in all coins across all 4 lanes!
-    /// - Fever Nitro (5s): Boosts speed, 1.5x coins, and smashes through any car/barrier!
-    /// - Fuel + Shield: Restores 25% of tank capacity and grants one shield.
+    /// Pooled road and ramp pickups. Legacy fuel and nitro IDs remain compatible.
     /// </summary>
     public class HighwayPowerup : MonoBehaviour, IPoolable
     {
@@ -26,15 +25,19 @@ namespace HijackHighway.Gameplay.Environment
 
         private CasualPowerupType powerupType;
         private PlayerController playerController;
-        private MeshRenderer coreRenderer;
-        private MeshRenderer ringRenderer;
-        private bool isCollected;
+        private bool isCollected, rampOnly;
+        private MeshFilter model;
+        internal const float ShockRadius = 9f;
 
-        public void Setup(CasualPowerupType type, PlayerController controller)
+        internal void Setup(CasualPowerupType type, PlayerController controller, bool rampOnly, Mesh mesh)
         {
+            this.rampOnly = rampOnly;
             powerupType = type;
             playerController = controller;
-            ApplyVisualColor();
+            if (!model) model = GetComponent<MeshFilter>();
+            model.sharedMesh = mesh;
+            isCollected = false;
+            AnimatePickup();
         }
 
         public void OnSpawn()
@@ -47,8 +50,6 @@ namespace HijackHighway.Gameplay.Environment
             isCollected = false;
         }
 
-        private bool renderersCached;
-        private MaterialPropertyBlock tint;
         internal static void ApplyTint(Renderer target, ref MaterialPropertyBlock block, Color color)
         {
             if (block == null) block = new MaterialPropertyBlock();
@@ -58,52 +59,23 @@ namespace HijackHighway.Gameplay.Environment
             target.SetPropertyBlock(block);
         }
 
-        private void EnsureRenderers()
+        private void AnimatePickup()
         {
-            if (renderersCached) return;
-            renderersCached = true;
-            var renderers = GetComponentsInChildren<MeshRenderer>(true);
-            if (renderers.Length > 0) coreRenderer = renderers[0];
-            if (renderers.Length > 1) ringRenderer = renderers[1];
-        }
-
-        private void ApplyVisualColor()
-        {
-            EnsureRenderers();
-
-            Color col;
-            switch (powerupType)
-            {
-                case CasualPowerupType.CoinMagnet:
-                    col = new Color(0.15f, 0.88f, 1.0f); // Electric Cyan
-                    break;
-                case CasualPowerupType.FeverNitro:
-                    col = new Color(1.0f, 0.25f, 0.78f); // Hot Magenta
-                    break;
-                default:
-                    col = new Color(0.22f, 1.0f, 0.45f); // Emerald Green
-                    break;
-            }
-
-            if (coreRenderer != null)
-            {
-                ApplyTint(coreRenderer, ref tint, col);
-            }
-            if (ringRenderer != null)
-            {
-                Color ringCol = Color.Lerp(col, Color.white, 0.45f);
-                ApplyTint(ringRenderer, ref tint, ringCol);
-            }
+            // Keep the wide face legible from above, including when the junction projects the road.
+            float t = Time.time;
+            float tilt = powerupType == CasualPowerupType.CoinMagnet ? -14f : 0f;
+            Vector3 pos = transform.position;
+            pos.y = (rampOnly ? 5.5f : 1.65f) + Mathf.Sin(t * 3.8f) * .16f;
+            var facing = Quaternion.Euler(29f + 4f*Mathf.Sin(t*2f), 28f*Mathf.Sin(t*2.6f),
+                tilt + 6f*Mathf.Sin(t*3.1f));
+            transform.SetPositionAndRotation(pos, facing);
         }
 
         private void Update()
         {
-            if (isCollected || Time.timeScale <= 0f || HijackHighway.Gameplay.Vehicles.BaseVehicle.GlobalSpeedScale <= 0.05f) return;
-
-            transform.Rotate(new Vector3(25f, 140f, 35f) * Time.deltaTime, Space.Self);
+            if (isCollected || Time.deltaTime <= 0f || BaseVehicle.GlobalSpeedScale <= .05f) return;
+            AnimatePickup();
             Vector3 pos = transform.position;
-            pos.y = 1.35f + Mathf.Sin(Time.time * 5.0f) * 0.20f;
-            transform.position = pos;
 
             if (playerController == null)
             {
@@ -111,11 +83,14 @@ namespace HijackHighway.Gameplay.Environment
                 if (playerController == null) return;
             }
 
-            Vector3 pPos = playerController.transform.position;
+            var car = playerController.CurrentVehicle;
+            if (!car || !car.IsOperational || !car.IsPlayerHijacked ||
+                car.IsRampAirborne != rampOnly || playerController.CurrentState != playerController.RidingState) return;
+            Vector3 pPos = car.transform.position;
             float dx = Mathf.Abs(pPos.x - pos.x);
             float dz = Mathf.Abs(pPos.z - pos.z);
 
-            if (dx < 2.2f && dz < 2.4f)
+            if (dx < 1.85f && dz < 2.4f)
             {
                 Collect();
             }
@@ -129,13 +104,36 @@ namespace HijackHighway.Gameplay.Environment
             switch (powerupType)
             {
                 case CasualPowerupType.CoinMagnet:
-                    CasualUpgradeHelper.ActiveMagnetPowerupTimer = 8.5f;
+                    CasualUpgradeHelper.ActiveMagnetPowerupTimer = Mathf.Max(8f, CasualUpgradeHelper.ActiveMagnetPowerupTimer);
                     OnPowerupCollectedGlobal?.Invoke(powerupType, "COIN MAGNET! (8s)");
                     break;
 
                 case CasualPowerupType.FeverNitro:
                     CasualUpgradeHelper.StartFever(5.5f, 1.55f);
                     OnPowerupCollectedGlobal?.Invoke(powerupType, "FEVER SMASH MODE!");
+                    break;
+
+                case CasualPowerupType.Shield:
+                    currentCar.GrantShield();
+                    OnPowerupCollectedGlobal?.Invoke(powerupType, "SHIELD / 1 HIT");
+                    break;
+
+                case CasualPowerupType.Shockwave:
+                    var traffic = playerController.Traffic;
+                    if (traffic)
+                    {
+                        Vector3 origin = currentCar.transform.position;
+                        var cars = traffic.Vehicles;
+                        for (int i = 0; i < cars.Count; i++)
+                        {
+                            var other = cars[i];
+                            if (!other || !other.isActiveAndEnabled || other == currentCar ||
+                                other == traffic.MarkedRide || !other.CanBeHijacked) continue;
+                            if ((other.transform.position - origin).sqrMagnitude <= ShockRadius * ShockRadius)
+                                other.PushFromPickup(origin.x);
+                        }
+                    }
+                    OnPowerupCollectedGlobal?.Invoke(powerupType, "SHOCKWAVE!");
                     break;
 
                 case CasualPowerupType.FuelAndShield:

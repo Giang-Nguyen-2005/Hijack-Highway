@@ -36,8 +36,8 @@ namespace HijackHighway.Gameplay.Environment
         [SerializeField] private Transform playerTransform;
 
         internal IReadOnlyList<BaseVehicle> Vehicles => activeVehicles;
-        private readonly List<BaseVehicle> activeVehicles = new List<BaseVehicle>();
-        private readonly Dictionary<GameObject, GameObject> instanceToPrefabMap = new Dictionary<GameObject, GameObject>();
+        private readonly List<BaseVehicle> activeVehicles = new List<BaseVehicle>(32);
+        private readonly Dictionary<GameObject, GameObject> instanceToPrefabMap = new Dictionary<GameObject, GameObject>(32);
         private readonly Dictionary<string, GameObject> vehicleByNameLookup = new Dictionary<string, GameObject>();
 
         private readonly List<GameObject> civilianTrafficPrefabs = new List<GameObject>();
@@ -54,10 +54,13 @@ namespace HijackHighway.Gameplay.Environment
         private void LateUpdate() => exitCrash?.Tick();
         private void OnDestroy()
         {
-            HijackHighway.UI.ShopView.OnVehicleEquippedChanged -= OnGarageEquipped;
+            if (saveService != null) saveService.VehicleEquipped -= OnGarageEquipped;
             exitCrash?.Dispose();
-            PlayerController.OnCatchLanded -= CheckRareRide;
-            PlayerController.OnPlayerDiedGlobal -= ClearRareRide;
+            if (rareRides != null)
+            {
+                PlayerController.OnCatchLanded -= rareRides.OnCatch;
+                PlayerController.OnPlayerDiedGlobal -= rareRides.Reset;
+            }
         }
 
         private void Start()
@@ -76,8 +79,10 @@ namespace HijackHighway.Gameplay.Environment
 
             BuildCompleteVehicleRoster();
             ApplyEquippedStartingVehicleIfNeeded();
-            HijackHighway.UI.ShopView.OnVehicleEquippedChanged += OnGarageEquipped;
+            if (saveService != null) saveService.VehicleEquipped += OnGarageEquipped;
             props=FindFirstObjectByType<HighwayPropSpawner>();
+            rareRides = new RareRideController(playerController, playerTransform, activeVehicles);
+            avoidance = new TrafficAvoidance(activeVehicles, props, playerController, playerTransform, rareRides, HasGap);
             InitialTrafficSpawn();
             // Seed before the first rendered frame, including the far stretch on portrait cameras.
             if(playerTransform && civilianTrafficPrefabs.Count>0)
@@ -90,8 +95,8 @@ namespace HijackHighway.Gameplay.Environment
             if (playerController != null)
             {
                 playerController.Traffic = this;
-                PlayerController.OnCatchLanded += CheckRareRide;
-                PlayerController.OnPlayerDiedGlobal += ClearRareRide;
+                PlayerController.OnCatchLanded += rareRides.OnCatch;
+                PlayerController.OnPlayerDiedGlobal += rareRides.Reset;
             }
             if(playerController!=null) exitCrash=new ExitCrash(this,playerController);
         }
@@ -149,7 +154,7 @@ namespace HijackHighway.Gameplay.Environment
         }
 
         private GameObject garageStart;
-        private void OnGarageEquipped(string id)
+        private void OnGarageEquipped()
         {
             if(GameSessionManager.Instance!=null && GameSessionManager.Instance.CurrentState==SessionState.WaitingToStart)
                 ApplyEquippedStartingVehicleIfNeeded();
@@ -191,61 +196,16 @@ namespace HijackHighway.Gameplay.Environment
         }
 
         private HighwayPropSpawner props;
-        private float nextAvoid;
+        private TrafficAvoidance avoidance;
+        private RareRideController rareRides;
         internal void LaunchTraffic(Vector3 point)
         {
             for(int i=0;i<activeVehicles.Count;i++)
             {
                 var v=activeVehicles[i];
-                if(!v || !v.isActiveAndEnabled || v.IsPlayerHijacked || v.IsRampAirborne) continue;
+                if(!v || !v.isActiveAndEnabled || v.IsPlayerHijacked || v.IsRampAirborne || v.Bypassing) continue;
                 Vector3 delta=point-v.transform.position;
                 if(Mathf.Abs(delta.x)<1.8f) v.TrafficRamp(v.IsOncomingTraffic ? -delta.z : delta.z);
-            }
-        }
-
-        private bool ShiftClear(BaseVehicle v,Vector3 p)
-        {
-            foreach(float x in GameConstants.LANE_X_POSITIONS)
-            {
-                float dx=Mathf.Abs(x-p.x);
-                if(dx<3 || dx>4.2f || !HasGap(x,p.z,v) || !props.ClearForTruck(x,p.z)) continue;
-                if(HighwayActionDirector.Instance?.FeatureLane(x,p.z)==true) continue;
-                bool clear=true;
-                foreach(var other in activeVehicles)
-                {
-                    if(!other || other==v || !other.isActiveAndEnabled) continue;
-                    var gap=other.transform.position-p;
-                    if(Mathf.Abs(gap.z)<18 && (other.Shifting ||
-                        (Mathf.Abs(other.transform.position.x-x)<2.6f && other.IsOncomingTraffic)))
-                    { clear=false; break; }
-                }
-                if(clear) { v.ChangeLane(x); return true; }
-            }
-            return false;
-        }
-
-        private void AvoidObstacles(float playerZ)
-        {
-            if(!props || Time.time<nextAvoid || BaseVehicle.GlobalSpeedScale<=.05f) return;
-            nextAvoid=Time.time+.12f;
-            foreach(var v in activeVehicles)
-            {
-                if(!v || !v.isActiveAndEnabled || !v.CanBeHijacked || v.IsPlayerHijacked ||
-                    v.Shifting || v.Passing || v.IsRampAirborne || v==MarkedRide) continue;
-                var p=v.transform.position;
-                if(p.z<playerZ+9 || p.z>playerZ+95) continue;
-                bool blocked=props.TrafficObstacle(p,v.HeavyTraffic,out float gap);
-                foreach(var other in activeVehicles)
-                {
-                    if(!other || other==v || !other.isActiveAndEnabled || other.IsOncomingTraffic ||
-                        other.IsRampAirborne || other.IsPlayerHijacked) continue;
-                    var delta=other.transform.position-p;
-                    if(delta.z>0 && delta.z<gap && Mathf.Abs(delta.x)<2 && delta.z<9)
-                    { blocked=true; gap=delta.z; }
-                }
-                if(!blocked) continue;
-                if((gap>=9 || v.CurrentForwardSpeed<3) && ShiftClear(v,p)) continue;
-                if(gap<8 && !v.HeavyTraffic) v.YieldTraffic();
             }
         }
 
@@ -292,14 +252,14 @@ namespace HijackHighway.Gameplay.Environment
             if (playerTransform == null || civilianTrafficPrefabs.Count == 0 || Time.timeScale <= 0f) return;
 
             RecyclePassedVehicles();
-            UpdateRareRide();
+            rareRides.Tick();
 
             float playerZ = playerTransform.position.z;
             var junction=HighwayActionDirector.Instance;
             if(junction!=null && junction.ShowingTurn) playerZ=junction.TrackZ;
             float metres = ScoreManager.Instance != null ? ScoreManager.Instance.CurrentDistanceScore : 0f;
             if(junction!=null && junction.ShowingTurn) return;
-            AvoidObstacles(playerZ);
+            avoidance.Tick(playerZ);
             float entry=EntryZ;
             // Advance the queue with traffic, so row spacing depends on closing speed.
             float cruise=9f;
@@ -326,110 +286,13 @@ namespace HijackHighway.Gameplay.Environment
             }
         }
 
-        private enum Reward { None, Wings, Rush }
-        private Reward reward;
-        private BaseVehicle marked;
-        private int version, perfectRow;
-        private float cooldownUntil, announceAt, wingsUntil, rushAt;
-        internal bool WingsActive => Time.time < wingsUntil;
-        internal bool RushOffer => reward == Reward.Rush;
-        internal BaseVehicle MarkedRide => marked != null && marked.isActiveAndEnabled &&
-            marked.SpawnVersion == version && marked.CanBeHijacked ? marked : null;
-        internal bool ReservedRide => marked != null || rushAt > 0 || (playerController != null && playerController.JumpingState.IsRush);
-
-        private void ClearRareRide()
-        {
-            reward = Reward.None;
-            marked = null;
-            perfectRow = 0;
-            wingsUntil = rushAt = cooldownUntil = 0;
-        }
-
-        private bool CanOffer => !ScoreManager.IntroRoute && reward == Reward.None && Time.time >= cooldownUntil && rushAt <= 0;
-        internal void PerfectEscapeReward()
-        {
-            if (CanOffer) Offer(Reward.Rush);
-        }
-
-        private void Offer(Reward kind)
-        {
-            reward = kind;
-            perfectRow = 0;
-            announceAt = Time.time + 1.2f;
-        }
-
-        private void CheckRareRide(CatchFeedback result)
-        {
-            if (result.Vehicle == MarkedRide && result.Vehicle != null)
-            {
-                bool wings = reward == Reward.Wings;
-                marked = null;
-                reward = Reward.None;
-                cooldownUntil = Time.time + 35f;
-                if (wings) wingsUntil = Time.time + 8f;
-                else rushAt = Time.time + .22f;
-                HighwayActionDirector.RareMessage(wings ? "WINGSUIT 8s / DRAG & RELEASE" : "BOUNCE RUSH!",wings ? Color.cyan : Color.yellow);
-                return;
-            }
-            if (!CanOffer) { perfectRow = 0; return; }
-            perfectRow = result.Perfect ? perfectRow+1 : 0;
-            if (result.Combo == 8) Offer(Reward.Rush);
-            else if (perfectRow >= 3) Offer(Reward.Wings);
-        }
-
-        private void UpdateRareRide()
-        {
-            if (playerController == null || Time.deltaTime <= 0 || GameSessionManager.Instance == null ||
-                GameSessionManager.Instance.CurrentState != SessionState.Playing) return;
-            var road = HighwayActionDirector.Instance;
-            bool riding = playerController.CurrentState == playerController.RidingState &&
-                playerController.CurrentVehicle != null && !playerController.CurrentVehicle.IsRampAirborne;
-            if (rushAt > 0 && Time.time >= rushAt && riding && road?.TurnInputActive != true)
-            {
-                var first = NextStuntCar(playerTransform.position,false);
-                if (first == null) return;
-                rushAt = 0;
-                playerController.JumpingState.StartRush(first);
-                return;
-            }
-            if (reward == Reward.None || Time.time < announceAt) return;
-            if (marked != null)
-            {
-                if (MarkedRide == null || marked.transform.position.z < playerTransform.position.z - 5f)
-                {
-                    marked = null;
-                    reward = Reward.None;
-                    cooldownUntil = Time.time + 35f;
-                }
-                return;
-            }
-            if (!riding || road?.RareRoadBusy == true) return;
-            marked = NextStuntCar(playerTransform.position,true);
-            if (marked == null) { announceAt = Time.time + .3f; return; }
-            version = marked.SpawnVersion;
-            HighwayActionDirector.RareMessage(RushOffer ? "CATCH THE GOLD BOLT!" : "CATCH THE BLUE WINGS!", RushOffer ? Color.yellow : Color.cyan);
-        }
-
-        // Only target visible, existing traffic. Never materialize a car under a jump.
-        internal BaseVehicle NextStuntCar(Vector3 from, bool offer)
-        {
-            BaseVehicle best = null;
-            float cost = float.MaxValue;
-            float goal = offer ? 25f : 12f;
-            var road = HighwayActionDirector.Instance;
-            foreach (var v in activeVehicles)
-            {
-                if (v == null || !v.isActiveAndEnabled || !v.CanBeHijacked || v.IsPlayerHijacked ||
-                    v == playerController.CurrentVehicle || road?.Reserved(v.transform.position.z) == true) continue;
-                Vector3 delta = v.transform.position - from;
-                if (delta.z < (offer ? 19 : 6) || delta.z > (offer ? 34 : 28)) continue;
-                if (v.TryGetComponent<RodeoCaptureTag>(out var tag) && tag.IsActiveCaptureTarget) continue;
-                if(offer && RushOffer && NextStuntCar(v.transform.position,false)==null) continue;
-                float weight = Mathf.Abs(delta.z-goal) + Mathf.Abs(delta.x)*1.25f;
-                if (weight < cost) { best = v; cost = weight; }
-            }
-            return best;
-        }
+        // Other systems query offers through the spawner even before Start has run.
+        internal bool WingsActive => rareRides?.WingsActive == true;
+        internal bool RushOffer => rareRides?.RushOffer == true;
+        internal BaseVehicle MarkedRide => rareRides?.MarkedRide;
+        internal bool ReservedRide => rareRides?.ReservedRide == true;
+        internal void PerfectEscapeReward() => rareRides?.PerfectEscapeReward();
+        internal BaseVehicle NextStuntCar(Vector3 from, bool offer) => rareRides?.NextStuntCar(from, offer);
 
         private void InitialTrafficSpawn()
         {
@@ -582,27 +445,7 @@ namespace HijackHighway.Gameplay.Environment
             return count;
         }
 
-        internal bool Scatter(float z)
-        {
-            if(!props) return false;
-            foreach(var v in activeVehicles)
-            {
-                if(!v || !v.isActiveAndEnabled || !v.CanBeHijacked || v.IsPlayerHijacked || v.IsRampAirborne ||
-                    v.Shifting || v==MarkedRide || v.Passing) continue;
-                var p=v.transform.position;
-                if(p.z-z<38 || p.z-z>60 || Mathf.Abs(p.x)<3) continue;
-                v.RoadAccident();
-                foreach(var nearby in activeVehicles)
-                {
-                    if(!nearby || nearby==v || !nearby.CanBeHijacked || nearby.IsPlayerHijacked ||
-                        nearby.IsRampAirborne || nearby.Shifting || nearby==MarkedRide) continue;
-                    var q=nearby.transform.position;
-                    if(q.z-z>22 && Mathf.Abs(q.z-p.z)<19 && !ShiftClear(nearby,q)) nearby.YieldTraffic();
-                }
-                return true;
-            }
-            return false;
-        }
+        internal bool Scatter(float z) => avoidance?.Scatter(z) == true;
 
         internal bool TryConvoy(GameObject model,float firstZ,BaseVehicle[] output)
         {
@@ -632,7 +475,7 @@ namespace HijackHighway.Gameplay.Environment
                 if(car==null) return false;
                 output[i]=car;
                 car.ConfigureAsTraffic(9f,false);
-                var paint=car.GetComponent<ConvoyPaint>();
+                car.TryGetComponent<ConvoyPaint>(out var paint);
                 if(paint==null) paint=car.gameObject.AddComponent<ConvoyPaint>();
                 paint.Apply(i);
             }
@@ -646,8 +489,9 @@ namespace HijackHighway.Gameplay.Environment
                 var existing = activeVehicles[i];
                 if (existing == null || existing==ignore || !existing.gameObject.activeSelf) continue;
 
-                float dx = Mathf.Abs(existing.transform.position.x - laneX);
-                float dz = Mathf.Abs(existing.transform.position.z - spawnZ);
+                var position = existing.transform.position;
+                float dx = Mathf.Abs(position.x - laneX);
+                float dz = Mathf.Abs(position.z - spawnZ);
 
                 if (dx < 1.5f && dz < 20.0f) return false;
                 if (dx < 4.2f && dz < 9.0f) return false;
@@ -675,10 +519,11 @@ namespace HijackHighway.Gameplay.Environment
                 float cruiseSpeed = oncoming
                     ? Random.Range(9.5f, 12.5f)
                     : Random.Range(8.5f, 9.5f);
+                vehicle.BindTrafficWheels(selectedPrefab, playerTransform);
                 vehicle.ConfigureAsTraffic(cruiseSpeed, oncoming);
 
                 // Attach / clear Rodeo "NEW!" capture tag
-                RodeoCaptureTag existingTag = vehicleObj.GetComponent<RodeoCaptureTag>();
+                vehicleObj.TryGetComponent<RodeoCaptureTag>(out var existingTag);
                 if (rodeoCaptureData != null)
                 {
                     if (existingTag == null) existingTag = vehicleObj.AddComponent<RodeoCaptureTag>();
@@ -775,7 +620,7 @@ namespace HijackHighway.Gameplay.Environment
             {
                 var v = activeVehicles[i];
                 if (v == null || !v.gameObject.activeSelf) continue;
-                var tag = v.GetComponent<RodeoCaptureTag>();
+                v.TryGetComponent<RodeoCaptureTag>(out var tag);
                 if (tag != null && tag.IsActiveCaptureTarget) return true;
             }
             return false;
@@ -839,6 +684,7 @@ namespace HijackHighway.Gameplay.Environment
                 else Destroy(obj);
                 return null;
             }
+            vehicle.BindTrafficWheels(prefab, playerTransform);
             vehicle.ConfigureAsTraffic(14f,false);
             if (obj.TryGetComponent<RodeoCaptureTag>(out var tag)) tag.ClearTag();
             activeVehicles.Add(vehicle);
@@ -860,11 +706,12 @@ namespace HijackHighway.Gameplay.Environment
                     continue;
                 }
 
-                bool farBehind = playerZ - vehicle.transform.position.z > recycleBehindDistance;
-                bool fellBelowWorld = vehicle.transform.position.y < -12.0f;
+                var position = vehicle.transform.position;
+                bool farBehind = playerZ - position.z > recycleBehindDistance;
+                bool fellBelowWorld = position.y < -12.0f;
 
                 if (!vehicle.IsPlayerHijacked && (farBehind || fellBelowWorld ||
-                    HighwayActionDirector.Instance?.Reserved(vehicle.transform.position.z)==true))
+                    HighwayActionDirector.Instance?.Reserved(position.z)==true))
                 {
                     activeVehicles.RemoveAt(i);
                     GameObject vehicleObj = vehicle.gameObject;
