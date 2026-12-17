@@ -581,13 +581,64 @@ namespace HijackHighway.Gameplay.Vehicles
             remoteWheels.enabled = false;
             remoteWheels.sharedMaterials = individualWheels[0].sharedMaterials;
             remoteWheels.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            BindDistantBody(key, group.transform);
+        }
+
+        // A baked single-draw copy of body and wheels (Hijack Highway > Bake distant traffic bodies).
+        // Used only while the body keeps its prefab paint and has no property block (wreck, gold).
+        private MeshRenderer remoteBody;
+        private MeshRenderer nearBody;
+        private Material[] nearBodyPaint;
+        private static readonly List<Material> paintProbe = new List<Material>(8);
+
+        private void BindDistantBody(string key, Transform tyres)
+        {
+            var mesh = Resources.Load<Mesh>("TrafficFar/" + key);
+            var paint = Resources.Load<Material>("TrafficFar/Paint");
+            if (!mesh || !paint) return;
+            foreach (var part in visualModelTransform.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                if (part.transform == tyres || Array.IndexOf(individualWheels, part) >= 0) continue;
+                if (nearBody) return;
+                nearBody = part;
+            }
+            if (!nearBody) return;
+            nearBodyPaint = nearBody.sharedMaterials;
+            var group = new GameObject("Distant body") { layer = nearBody.gameObject.layer };
+            group.transform.SetParent(visualModelTransform, false);
+            group.AddComponent<MeshFilter>().sharedMesh = mesh;
+            remoteBody = group.AddComponent<MeshRenderer>();
+            remoteBody.enabled = false;
+            remoteBody.sharedMaterial = paint;
+            remoteBody.shadowCastingMode = nearBody.shadowCastingMode;
+            remoteBody.receiveShadows = nearBody.receiveShadows;
+            remoteBody.lightProbeUsage = nearBody.lightProbeUsage;
+            remoteBody.reflectionProbeUsage = nearBody.reflectionProbeUsage;
+        }
+
+        private bool BodyKeepsPrefabPaint()
+        {
+            if (nearBody.HasPropertyBlock()) return false;
+            nearBody.GetSharedMaterials(paintProbe);
+            if (paintProbe.Count != nearBodyPaint.Length) return false;
+            for (int i = 0; i < nearBodyPaint.Length; i++)
+                if (paintProbe[i] != nearBodyPaint[i]) return false;
+            return true;
         }
 
         private void SetRemoteWheels(bool distant)
         {
-            if (!remoteWheels || remoteWheels.enabled == distant) return;
-            remoteWheels.enabled = distant;
-            foreach (var part in individualWheels) part.forceRenderingOff = distant;
+            if (!remoteWheels) return;
+            bool whole = distant && remoteBody && (remoteBody.enabled ? !nearBody.HasPropertyBlock() : BodyKeepsPrefabPaint());
+            if (remoteBody && remoteBody.enabled != whole)
+            {
+                remoteBody.enabled = whole;
+                nearBody.forceRenderingOff = whole;
+            }
+            bool tyres = distant && !whole;
+            if (remoteWheels.enabled != tyres) remoteWheels.enabled = tyres;
+            if (individualWheels[0].forceRenderingOff != distant)
+                foreach (var part in individualWheels) part.forceRenderingOff = distant;
         }
 
 
@@ -597,7 +648,7 @@ namespace HijackHighway.Gameplay.Vehicles
             if (remoteWheels)
             {
                 // Hysteresis prevents flicker when matching an NPC's speed.
-                float limit = remoteWheels.enabled ? 20f : 25f;
+                float limit = individualWheels[0].forceRenderingOff ? 20f : 25f;
                 bool distant = !IsPlayerHijacked && wheelObserver &&
                     transform.position.z - wheelObserver.position.z > limit;
                 SetRemoteWheels(distant);
