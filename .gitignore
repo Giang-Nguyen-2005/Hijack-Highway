@@ -40,3 +40,8 @@ Thumbs.db
 # Personal notes
 /INTERVIEW_PREP_*.md
 /LO_TRINH_*.md
+
+# Standalone mission checks
+!/Tests/MissionChecks/MissionChecks.csproj
+/Tests/MissionChecks/bin/
+/Tests/MissionChecks/obj/
