@@ -30,6 +30,7 @@ namespace HijackHighway.Systems.Effects
             private readonly List<Vector2> uv = new List<Vector2>(128);
             private readonly List<Color32> colors = new List<Color32>(128);
             private readonly List<int> triangles = new List<int>(192);
+            private readonly MeshIndexCache topology = new MeshIndexCache(192);
             private readonly Mesh mesh;
             private readonly MeshRenderer renderer;
             private readonly Material material;
@@ -154,9 +155,15 @@ namespace HijackHighway.Systems.Effects
             public void Flush()
             {
                 if (points.Count == 0) { if (renderer.enabled) renderer.enabled = false; return; }
-                mesh.Clear();
+                bool same = topology.Matches(points.Count, triangles);
+                if (!same) mesh.Clear();
                 mesh.SetVertices(points); mesh.SetUVs(0,uv); mesh.SetColors(colors);
-                mesh.SetTriangles(triangles,0);
+                if (same) mesh.RecalculateBounds();
+                else
+                {
+                    mesh.SetTriangles(triangles,0);
+                    topology.Remember(points.Count, triangles);
+                }
                 renderer.enabled = true;
                 points.Clear(); uv.Clear(); colors.Clear(); triangles.Clear();
             }
@@ -233,6 +240,7 @@ namespace HijackHighway.Systems.Effects
             private readonly List<Vector3> points = new List<Vector3>(256);
             private readonly List<Color32> colors = new List<Color32>(256);
             private readonly List<int> indices = new List<int>(576);
+            private readonly MeshIndexCache topology = new MeshIndexCache(576);
             private readonly Vector3[] path = new Vector3[10];
             private readonly Vector3[] axes = new Vector3[10];
             private int samples, version;
@@ -378,10 +386,16 @@ namespace HijackHighway.Systems.Effects
                         Triangle(n,n+1,n+2);
                     }
                 }
-                mesh.Clear(false);
+                bool same = topology.Matches(points.Count, indices);
+                if (!same) mesh.Clear(false);
                 mesh.SetVertices(points);
                 mesh.SetColors(colors);
-                mesh.SetTriangles(indices, 0, true);
+                if (same) mesh.RecalculateBounds();
+                else
+                {
+                    mesh.SetTriangles(indices, 0, true);
+                    topology.Remember(points.Count, indices);
+                }
                 renderer.enabled = true;
             }
 

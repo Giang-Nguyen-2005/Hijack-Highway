@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using HijackHighway.Systems.Effects;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -11,6 +12,7 @@ namespace HijackHighway.Gameplay.Mechanics
         private readonly List<Color32> colors = new List<Color32>(2048);
         private readonly List<Vector2> edges = new List<Vector2>(2048);
         private readonly List<int> indices = new List<int>(6144);
+        private readonly MeshIndexCache topology = new MeshIndexCache(6144);
         private readonly Mesh mesh;
         private readonly Material material;
         private readonly MeshRenderer renderer;
@@ -56,11 +58,17 @@ namespace HijackHighway.Gameplay.Mechanics
         public void Flush()
         {
             if (indices.Count == 0) { Hide(); return; }
-            mesh.Clear(false);
+            bool same = topology.Matches(points.Count, indices);
+            if (!same) mesh.Clear(false);
             mesh.SetVertices(points);
             mesh.SetColors(colors);
             mesh.SetUVs(0, edges);
-            mesh.SetTriangles(indices, 0, true);
+            if (same) mesh.RecalculateBounds();
+            else
+            {
+                mesh.SetTriangles(indices, 0, true);
+                topology.Remember(points.Count, indices);
+            }
             renderer.enabled = true;
         }
 

@@ -64,7 +64,7 @@ namespace HijackHighway.Gameplay.Environment
             motionRenderer.sharedMaterial=paint;
             motionRenderer.shadowCastingMode=ShadowCastingMode.Off;
             motionRenderer.receiveShadows=false;
-            for (int i = 0; i < Count; i++)
+            for (int i = 0; i < Count + groups.Length; i++)
             {
                 var go = new GameObject("Street " + i, typeof(MeshFilter), typeof(MeshRenderer));
                 go.transform.SetParent(root.transform, false);
@@ -73,9 +73,69 @@ namespace HijackHighway.Gameplay.Environment
                 renderer.shadowCastingMode = ShadowCastingMode.Off;
                 renderer.lightProbeUsage = LightProbeUsage.Off;
                 renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
-                sections[i] = go.GetComponent<MeshFilter>();
-                sections[i].sharedMesh = new Mesh { name = "Street block " + i };
+                if (i < Count)
+                {
+                    singles[i] = renderer;
+                    sections[i] = go.GetComponent<MeshFilter>();
+                    sections[i].sharedMesh = new Mesh { name = "Street block " + i };
+                }
+                else
+                {
+                    int id = i - Count;
+                    groups[id] = renderer;
+                    renderer.enabled = false;
+                    joined[id] = new Mesh { name = "Street block group " + id };
+                    go.GetComponent<MeshFilter>().sharedMesh = joined[id];
+                }
             }
+        }
+
+        // Keep the nine original blocks for exact corner replacement and near-camera
+        // culling. Each forward batch covers three complete, aligned straight blocks.
+        private const int BatchSize = 3;
+        private readonly MeshRenderer[] singles = new MeshRenderer[Count];
+        private readonly MeshRenderer[] groups = new MeshRenderer[2];
+        private readonly Mesh[] joined = new Mesh[2];
+        private readonly int[] cachedStart = { int.MinValue, int.MinValue };
+        private readonly CombineInstance[] inputs = new CombineInstance[BatchSize];
+
+        private void SetStraightBatches(int first, bool crossing)
+        {
+            int useGroups = 0, useSingles = (1 << Count) - 1;
+            if (!crossing)
+            {
+                // The first two slots trail the rider. Leave incomplete groups alone.
+                int ahead = first + 2;
+                int aligned = ((ahead + BatchSize - 1) / BatchSize) * BatchSize;
+                for (int start = aligned; start + BatchSize <= first + Count; start += BatchSize)
+                {
+                    int id = (start / BatchSize) % groups.Length;
+                    if (cachedStart[id] != start)
+                    {
+                        int vertices = 0;
+                        for (int k = 0; k < BatchSize; k++)
+                        {
+                            var mesh = sections[(start + k) % Count].sharedMesh;
+                            vertices += mesh.vertexCount;
+                            inputs[k] = new CombineInstance { mesh = mesh,
+                                transform = Matrix4x4.Translate(Vector3.forward * (k * Length)) };
+                        }
+                        if (vertices > 65535) continue;
+                        joined[id].Clear();
+                        joined[id].CombineMeshes(inputs, true, true);
+                        var bounds = joined[id].bounds;
+                        bounds.Expand(.35f);
+                        joined[id].bounds = bounds;
+                        groups[id].transform.position = Vector3.forward * starts[start % Count];
+                        cachedStart[id] = start;
+                    }
+                    useGroups |= 1 << id;
+                    for (int k = 0; k < BatchSize; k++)
+                        useSingles &= ~(1 << ((start + k) % Count));
+                }
+            }
+            for (int i = 0; i < groups.Length; i++) groups[i].enabled = (useGroups & (1 << i)) != 0;
+            for (int i = 0; i < Count; i++) singles[i].enabled = (useSingles & (1 << i)) != 0;
         }
 
         private void Ambient(float origin,int distance,int best,bool crossing)
@@ -136,6 +196,7 @@ namespace HijackHighway.Gameplay.Environment
             }
             if (origin != lastOrigin)
             {
+                for (int i = 0; i < cachedStart.Length; i++) cachedStart[i] = int.MinValue;
                 lastOrigin = origin;
                 last = int.MinValue;
             }
@@ -174,6 +235,7 @@ namespace HijackHighway.Gameplay.Environment
                         outgoing ? yaw : Quaternion.identity);
                 }
             }
+            if (!crossing || !wasJunction) SetStraightBatches(first, crossing);
             wasJunction=crossing;
             last = first;
         }
@@ -182,6 +244,7 @@ namespace HijackHighway.Gameplay.Environment
         {
             foreach (var section in sections)
                 if (section != null) Object.Destroy(section.sharedMesh);
+            foreach (var mesh in joined) Object.Destroy(mesh);
             Object.Destroy(motion);
             shadows.Dispose();
             Object.Destroy(paint);

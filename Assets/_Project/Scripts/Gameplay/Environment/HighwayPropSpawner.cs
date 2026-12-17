@@ -55,6 +55,9 @@ namespace HijackHighway.Gameplay.Environment
             propLib = Resources.Load<MapPropLibrarySO>(MAP_PROP_LIBRARY_PATH);
 
             BuildRuntimeTemplates();
+#if UNITY_WEBGL && !UNITY_EDITOR
+            PrimeRoadLighting();
+#endif
             // Prepare the common coin rows before the first driving frame.
             if (pooler != null) pooler.CreatePool(coinTemplatePrefab, 24);
 
@@ -123,6 +126,8 @@ namespace HijackHighway.Gameplay.Environment
             {
                 float rampLaneX = lanes[primaryLane];
                 SpawnRampWithSkyCoinArc(rampLaneX, baseZ + 6f);
+                if (segmentCounter % 12 == 9)
+                    SpawnPowerupOrb(rampLaneX, baseZ + 13f, CasualPowerupType.CoinMagnet, true);
             }
             else if (pattern == 2)
             {
@@ -136,7 +141,10 @@ namespace HijackHighway.Gameplay.Environment
             else if (pattern == 3)
             {
                 int powerLane = (primaryLane + 1) % lanes.Length;
-                SpawnPowerupOrb(lanes[powerLane], baseZ + 12f, (CasualPowerupType)((segmentCounter / 4) % 3));
+                // Alternate a road pickup and a ramp reward every six eligible segments.
+                if (segmentCounter % 12 == 3)
+                    SpawnPowerupOrb(lanes[powerLane], baseZ + 12f,
+                        segmentCounter % 24 == 3 ? CasualPowerupType.Shield : CasualPowerupType.Shockwave);
                 for (int i = 0; i < 5; i++)
                 {
                     SpawnSingleCoin(new Vector3(lanes[primaryLane], 1.05f, baseZ + i * 2.8f));
@@ -189,6 +197,7 @@ namespace HijackHighway.Gameplay.Environment
             {
                 float t = (i + 1) / 8.0f;
                 float arcY = 1.4f + 4.0f * 5.2f * t * (1.0f - t);
+                if (segmentCounter % 12 == 9 && i < 3) continue;
                 float coinZ = rampZ + 4.0f + i * 3.8f;
                 SpawnSingleCoin(new Vector3(laneX, arcY, coinZ));
             }
@@ -207,7 +216,7 @@ namespace HijackHighway.Gameplay.Environment
             activeBoostPads.Add(padObj);
         }
 
-        private void SpawnPowerupOrb(float laneX, float zPos, CasualPowerupType type)
+        private void SpawnPowerupOrb(float laneX, float zPos, CasualPowerupType type, bool rampOnly = false)
         {
             Vector3 pPos = new Vector3(laneX, 1.25f, zPos);
             GameObject pObj = pooler != null
@@ -216,7 +225,7 @@ namespace HijackHighway.Gameplay.Environment
 
             if (pObj != null && pObj.TryGetComponent<HighwayPowerup>(out var powerup))
             {
-                powerup.Setup(type, playerController);
+                powerup.Setup(type, playerController, rampOnly, pickupModels.For(type));
             }
             activePowerups.Add(pObj);
         }
@@ -254,6 +263,12 @@ namespace HijackHighway.Gameplay.Environment
                 if(Mathf.Abs(x-p.x)<2.8f && p.z>z-23 && p.z<z+19) return true;
             }
             return false;
+        }
+
+        internal void SpillTrafficCoins(float x,float z)
+        {
+            for(int i=-1;i<=1;i++)
+                SpawnSingleCoin(new Vector3(x,1.05f,z+i*2.7f));
         }
 
         internal void RainWave(float z, int side)
@@ -357,11 +372,84 @@ namespace HijackHighway.Gameplay.Environment
             }
         }
 
+        // One dynamic mesh for the procedural coins. Custom prefabs keep their own renderers.
+        private Mesh trailMesh;
+        private MeshRenderer trailRenderer;
+        private Vector3[] coinPositions, coinNormals;
+        private int[] coinIndices;
+        private readonly List<Vector3> trailPositions = new(2080), trailNormals = new(2080);
+        private readonly List<int> trailIndices = new(11520);
+
+        private void CreateTrail()
+        {
+            coinPositions = coinMesh.vertices;
+            coinNormals = coinMesh.normals;
+            coinIndices = coinMesh.triangles;
+            var root = new GameObject("Coin trails", typeof(MeshFilter), typeof(MeshRenderer));
+            root.transform.SetParent(transform, false);
+            trailMesh = new Mesh { name = "Pooled gold" };
+            trailMesh.MarkDynamic();
+            root.GetComponent<MeshFilter>().sharedMesh = trailMesh;
+            trailRenderer = root.GetComponent<MeshRenderer>();
+            trailRenderer.sharedMaterial = coinGold;
+            trailRenderer.shadowCastingMode = ShadowCastingMode.Off;
+            trailRenderer.enabled = false;
+        }
+
+        private void LateUpdate()
+        {
+            if (!trailRenderer) return;
+            trailPositions.Clear();
+            trailNormals.Clear();
+            trailIndices.Clear();
+            var inverse = trailRenderer.transform.worldToLocalMatrix;
+            foreach (var obj in activeCoins)
+            {
+                if (!obj || !obj.activeInHierarchy) continue;
+                var matrix = inverse * obj.transform.localToWorldMatrix;
+                int offset = trailPositions.Count;
+                for (int i = 0; i < coinPositions.Length; i++)
+                {
+                    trailPositions.Add(matrix.MultiplyPoint3x4(coinPositions[i]));
+                    trailNormals.Add(matrix.MultiplyVector(coinNormals[i]).normalized);
+                }
+                foreach (int index in coinIndices) trailIndices.Add(offset + index);
+            }
+            trailRenderer.enabled = trailPositions.Count != 0;
+            if (!trailRenderer.enabled) return;
+            trailMesh.Clear();
+            trailMesh.SetVertices(trailPositions);
+            trailMesh.SetNormals(trailNormals);
+            trailMesh.SetTriangles(trailIndices, 0);
+        }
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+        // Submit a zero-area triangle to compile the lit forward pass before traffic appears.
+        private static void PrimeRoadLighting()
+        {
+            var camera = Camera.main;
+            var shader = Shader.Find("Universal Render Pipeline/Lit");
+            if (!camera || !shader || !shader.isSupported) return;
+            var mesh = new Mesh { vertices = new Vector3[3], triangles = new[] { 0, 1, 2 } };
+            mesh.bounds = new Bounds(Vector3.zero, Vector3.one);
+            var material = new Material(shader);
+            var pos = camera.transform.position + camera.transform.forward * (camera.nearClipPlane + 1);
+            Graphics.RenderMesh(new RenderParams(material) { camera = camera,
+                shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true },
+                mesh, 0, Matrix4x4.Translate(pos));
+            Destroy(mesh, 1f);
+            Destroy(material, 1f);
+        }
+#endif
+
         private Material propLines, coinGold;
         private Mesh coinMesh;
+        private PickupModels pickupModels;
 
         private void OnDestroy()
         {
+            if (trailMesh) Destroy(trailMesh);
+            pickupModels?.Release();
             if (propLines != null) Destroy(propLines);
             if (coinGold != null) Destroy(coinGold);
             if (coinMesh != null) Destroy(coinMesh);
@@ -388,16 +476,10 @@ namespace HijackHighway.Gameplay.Environment
             }
             else
             {
-                GameObject coinMeshObj = new GameObject("CoinMesh");
-                coinMeshObj.transform.SetParent(coinTemplatePrefab.transform, false);
-                MeshFilter mf = coinMeshObj.AddComponent<MeshFilter>();
-                mf.sharedMesh = coinMesh = BuildLowPolyCoinMesh(0.46f, 0.12f, 12);
-                MeshRenderer mr = coinMeshObj.AddComponent<MeshRenderer>();
+                coinMesh = BuildLowPolyCoinMesh(0.46f, 0.12f, 12);
                 Material goldMat = coinGold = CreateMat(simpleLit, new Color(1.0f, 0.84f, 0.14f));
                 if (goldMat.HasProperty("_Smoothness")) goldMat.SetFloat("_Smoothness", 0.65f);
-                goldMat.enableInstancing = true;
-                mr.sharedMaterial = goldMat;
-                mr.shadowCastingMode = ShadowCastingMode.Off;
+                CreateTrail();
             }
             coinTemplatePrefab.AddComponent<HighwayCoin>();
 
@@ -415,22 +497,14 @@ namespace HijackHighway.Gameplay.Environment
             }
             hazardTemplatePrefab.AddComponent<RoadHazard>();
 
-            // 3. Casual Power-up Pickup (Custom Prefab OR sleek floating glowing ring + real Fireflies VFX!)
-            powerupTemplatePrefab = new GameObject("PowerupOrb_Template");
-            powerupTemplatePrefab.transform.SetParent(templateRoot);
-            if (propLib != null && propLib.powerupPrefab != null)
-            {
-                AttachCleanPrefab(propLib.powerupPrefab, powerupTemplatePrefab.transform, Vector3.zero, Quaternion.identity, 1f);
-            }
-            else
-            {
-                BuildGlowCircle(powerupTemplatePrefab.transform, "PowerupRingOuter", 0.85f, 0.14f, new Color(0.22f, 0.92f, 1.0f, 0.95f));
-                BuildGlowCircle(powerupTemplatePrefab.transform, "PowerupRingInner", 0.50f, 0.10f, new Color(1.0f, 0.92f, 0.35f, 0.95f));
-                if (propLib != null && propLib.powerupAuraVfxPrefab != null)
-                {
-                    AttachCleanPrefab(propLib.powerupAuraVfxPrefab, powerupTemplatePrefab.transform, Vector3.zero, Quaternion.identity, 0.45f);
-                }
-            }
+            // Shared pickup geometry, independent of the pool size.
+            pickupModels = new PickupModels();
+            powerupTemplatePrefab = new GameObject("RoadPickup", typeof(MeshFilter), typeof(MeshRenderer));
+            powerupTemplatePrefab.transform.SetParent(templateRoot, false);
+            var pickupRenderer = powerupTemplatePrefab.GetComponent<MeshRenderer>();
+            pickupRenderer.sharedMaterial = pickupModels.Paint;
+            pickupRenderer.shadowCastingMode = ShadowCastingMode.Off;
+            pickupRenderer.receiveShadows = false;
             powerupTemplatePrefab.AddComponent<HighwayPowerup>();
 
             // 4. Highway Launch Ramp (Custom Prefab OR tilted real Road Concrete Tile + Traffic Cones + glowing arrow!)
@@ -506,30 +580,6 @@ namespace HijackHighway.Gameplay.Environment
                 lr.SetPosition(0, new Vector3(-1.15f, yOffset, z - 0.55f));
                 lr.SetPosition(1, new Vector3(0.0f, yOffset, z + 0.55f));
                 lr.SetPosition(2, new Vector3(1.15f, yOffset, z - 0.55f));
-            }
-        }
-
-        private void BuildGlowCircle(Transform parent, string objName, float radius, float width, Color col)
-        {
-            GameObject go = new GameObject(objName);
-            go.transform.SetParent(parent, false);
-            LineRenderer lr = go.AddComponent<LineRenderer>();
-            if (propLines != null) lr.sharedMaterial = propLines;
-            lr.useWorldSpace = false;
-            lr.loop = true;
-            const int segs = 24;
-            lr.positionCount = segs;
-            lr.startWidth = width;
-            lr.endWidth = width;
-            lr.startColor = col;
-            lr.endColor = col;
-            lr.shadowCastingMode = ShadowCastingMode.Off;
-
-            float step = (Mathf.PI * 2f) / segs;
-            for (int i = 0; i < segs; i++)
-            {
-                float a = i * step;
-                lr.SetPosition(i, new Vector3(Mathf.Cos(a) * radius, Mathf.Sin(a) * radius, 0f));
             }
         }
 

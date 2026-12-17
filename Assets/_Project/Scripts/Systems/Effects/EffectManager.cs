@@ -55,6 +55,8 @@ namespace HijackHighway.Systems.Effects
             playerController = FindFirstObjectByType<PlayerController>();
 
             ExitCrash.Blast += ExitBlast;
+            TrafficAvoidance.TrafficImpact += TrafficImpact;
+            TrafficAvoidance.TrafficBraking += BrakeLights;
             PlayerController.OnPlayerJumpedGlobal += Takeoff;
             PlayerController.OnCatchLanded += HandleCatchLanded;
             SlowMoJumpingState.RushImpact += PlayRushImpact;
@@ -72,6 +74,8 @@ namespace HijackHighway.Systems.Effects
         {
             wheels?.Dispose();
             ExitCrash.Blast -= ExitBlast;
+            TrafficAvoidance.TrafficImpact -= TrafficImpact;
+            TrafficAvoidance.TrafficBraking -= BrakeLights;
             PlayerController.OnPlayerJumpedGlobal -= Takeoff;
             PlayerController.OnCatchLanded -= HandleCatchLanded;
             SlowMoJumpingState.RushImpact -= PlayRushImpact;
@@ -258,6 +262,27 @@ namespace HijackHighway.Systems.Effects
             SpawnEjectedDriver(vehicle.transform.position, vehicle.CurrentForwardSpeed);
         }
 
+        private void BrakeLights(BaseVehicle car)
+        {
+            car.ExhaustPose(out var rear,out var rotation,out float halfWidth);
+            rear+=Vector3.up*.42f-rotation*Vector3.forward*.09f;
+            Vector3 offset=rotation*Vector3.right*(halfWidth*.77f);
+            var red=new Color32(255,40,26,230);
+            artwork.Play(RoadFx.ImpactBurst,rear+offset,.62f,tint:red);
+            artwork.Play(RoadFx.ImpactBurst,rear-offset,.62f,tint:red);
+        }
+
+        private void TrafficImpact(BaseVehicle stopped, BaseVehicle incoming,Vector3 point,bool major)
+        {
+            // No camera kick, hit stop, player haptics or smash credit for an NPC accident.
+            artwork.Play(RoadFx.ImpactBurst,point,major ? 3.6f : 1.5f);
+            artwork.Play(RoadFx.DriftSmoke,point,major ? 3.4f : 1.2f);
+            if (!major) return;
+            wheels.Emit(stopped);
+            wheels.Emit(incoming);
+            artwork.Play(RoadFx.EngineSmoke,point+Vector3.up*.45f,2.4f);
+        }
+
         private void ExitBlast(BaseVehicle vehicle,Vector3 position,bool primary)
         {
             position.y=.92f;
@@ -333,7 +358,16 @@ namespace HijackHighway.Systems.Effects
         private void HandlePowerupCollected(CasualPowerupType type, string msg)
         {
             if (playerController == null || type == CasualPowerupType.FeverNitro) return;
-            artwork.Play(RoadFx.CoinSparkle, playerController.transform.position, 3.4f);
+            var car = playerController.CurrentVehicle;
+            Vector3 point = car ? car.transform.position : playerController.transform.position;
+            if (type == CasualPowerupType.Shockwave)
+                artwork.Play(RoadFx.Shockwave, point + Vector3.up * .12f, 2f * HighwayPowerup.ShockRadius, tint:new Color32(255,104,217,255));
+            else
+            {
+                var tint = type == CasualPowerupType.Shield ? new Color32(87,255,158,255) : new Color32(79,232,255,255);
+                artwork.Play(RoadFx.Shockwave, point + Vector3.up * .14f, 4.2f, tint:tint);
+                artwork.Play(RoadFx.CoinSparkle, point + Vector3.up * 1.4f, 3.4f);
+            }
         }
 
         private void HandleNearMiss(Vector3 worldPos)
