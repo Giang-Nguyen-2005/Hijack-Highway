@@ -57,7 +57,7 @@ namespace HijackHighway.UI
             level=Mathf.Clamp(level,1,10);
             bool max=level==10;
             string Bonus(int r) => index==1 ? $"+{1.25f*(r-1):0.##} m" :
-                $"+{(index==0?CasualUpgradeHelper.FuelBonusPercent(r):(r-1)*20)}%";
+                $"+{(index==0?CasualUpgradeHelper.FuelBonusPercent(r):CasualUpgradeHelper.IncomePercent(r))}%";
             row.rank.text=$"LV {level} / 10";
             row.bonus.text=max ? Bonus(level) : $"{Bonus(level)}  >  {Bonus(level+1)}";
             for(int i=0;i<10;i++) row.cells[i].color=i<level ? row.accent : Ink;

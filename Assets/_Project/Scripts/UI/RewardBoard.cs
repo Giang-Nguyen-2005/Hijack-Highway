@@ -16,14 +16,16 @@ namespace HijackHighway.UI
         readonly RawImage[] icons=new RawImage[3],coins=new RawImage[12];
         readonly Image[] fills=new Image[3];
         readonly Button[] actions=new Button[3];
-        readonly Button chest,prev,next,dailyTab,medalTab;
+        readonly Button chest,prev,next,dailyTab,medalTab,login;
+        readonly TextMeshProUGUI[] stamps=new TextMeshProUGUI[7];
+        readonly Image[] days=new Image[7];
 
         internal static string ButtonText()
         {
             if(ServiceLocator.TryGet<ISaveService>(out var service) && service is JsonSaveService data && data.Data!=null)
             {
                 data.RefreshDay();
-                int available=0;
+                int available=data.Ready(JsonSaveService.LoginSlot)?1:0;
                 for(int i=0;i<=21;i++) if(data.Ready(i)) available++;
                 if(available>0) return $"REWARDS   ({available} READY)";
             }
@@ -88,7 +90,15 @@ namespace HijackHighway.UI
             chest=Btn("OPEN",301,-404,236,UIButtonColor.Yellow,()=>Claim(21,chest));
             prev=Btn("<",-329,-404,148,UIButtonColor.Blue,()=>Show(page==1?6:page-1));
             next=Btn(">",329,-404,148,UIButtonColor.Blue,()=>Show(page==6?1:page+1));
-            Btn("BACK",0,-610,390,UIButtonColor.Grey,()=>{panel.SetActive(false);closed();});
+            for (int i=0; i<7; i++)
+            {
+                float x=-409+i*94;
+                days[i]=Rect("Day "+(i+1),x,-544,86,100).gameObject.AddComponent<Image>();
+                days[i].raycastTarget=false;
+                stamps[i]=ui.Copy(body,"",x,-544,85,94,25,Color.white,true);
+            }
+            login=Btn("CLAIM",332,-544,246,UIButtonColor.Yellow,()=>Claim(JsonSaveService.LoginSlot,login));
+            Btn("BACK",0,-670,390,UIButtonColor.Grey,Close);
             for(int i=0;i<coins.Length;i++)
             {
                 coins[i]=Art(i%3==0?"Spark":"Coin",0,0,54);
@@ -122,6 +132,7 @@ namespace HijackHighway.UI
             return ui.Key(body,text,x,y,w,103,fill,fn,null,34);
         }
         int Slot(int row)=>page*3+row;
+        internal void Close() { panel.SetActive(false); closed(); }
         internal bool Visible => panel.activeInHierarchy;
         internal void Open(bool medals=false)
         {
@@ -149,7 +160,7 @@ namespace HijackHighway.UI
             day=save.Data.rewardDay;
             wallet.text=save.Data.totalCoins.ToString();
             bool daily=page==0;
-            int dailyReady=0,medalReady=0;
+            int dailyReady=save.Ready(JsonSaveService.LoginSlot)?1:0,medalReady=0;
             for(int id=0;id<=21;id++)
             {
                 if(!save.Ready(id)) continue;
@@ -180,6 +191,22 @@ namespace HijackHighway.UI
             footer.text=daily?$"DAILY CHEST   {complete}/3":$"PAGE   {page} / 6";
             box.texture=Resources.Load<Texture2D>(save.Claimed(21)?"Rewards/Open":"Rewards/Chest");
             ActionState(chest,21);
+            login.gameObject.SetActive(daily);
+            int step=save.LoginIndex;
+            bool ready=save.Ready(JsonSaveService.LoginSlot);
+            for(int i=0;i<7;i++)
+            {
+                days[i].gameObject.SetActive(daily);
+                stamps[i].gameObject.SetActive(daily);
+                if (!daily) continue;
+                bool active=i==step && ready;
+                days[i].color=active?Gold:Slate;
+                stamps[i].color=active?UIManager.Ink:i<step?Mint:Color.white;
+                stamps[i].text=$"DAY {i+1}\n"+(i<step?"OK":"+"+JsonSaveService.LoginCoins[i]);
+            }
+            login.interactable=ready;
+            login.GetComponentInChildren<TextMeshProUGUI>(true).text=ready ?
+                "CLAIM +"+save.Prize(JsonSaveService.LoginSlot) : "CLAIMED";
         }
         void Claim(int id,Button sender)
         {

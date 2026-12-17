@@ -17,8 +17,6 @@ namespace HijackHighway.UI
     /// </summary>
     public class ShopView : MonoBehaviour, IDragHandler, IBeginDragHandler, IEndDragHandler, IPointerClickHandler
     {
-        public static event Action<string> OnVehicleEquippedChanged;
-
         [Header("Vehicle Catalog")]
         [SerializeField] private List<VehicleDataSO> vehicleCatalog = new List<VehicleDataSO>();
 
@@ -291,11 +289,13 @@ namespace HijackHighway.UI
             equipButton=ui.Key(layout,"EQUIP",0,-665,862,140,UIManager.Ice,null,null,49);
             equipButtonText=equipButton.GetComponentInChildren<TextMeshProUGUI>();
             freeCoinsAdButton=ui.Key(layout,"WATCH AD   /   +100 COINS",0,-809,614,77,UIManager.Panel,OnFreeCoinsAdClicked,"Coin",30);
+            freeCoinsAdButton.gameObject.SetActive(RewardedAdService.Available);
         }
 
         private void OnEnable()
         {
             EnsureUiAndCatalog();
+            if (freeCoinsAdButton) freeCoinsAdButton.gameObject.SetActive(RewardedAdService.Available);
             openedAt = Time.unscaledTime;
             if (garageGroup != null) UIStyleHelper.RevealPanel(layout, garageGroup, openedAt);
 
@@ -510,7 +510,7 @@ namespace HijackHighway.UI
                 if(item.UnlockPriceCoins<=0 || (saveService!=null && saveService.Data.unlockedVehicleIds.Contains(item.VehicleName))) owned++;
             collection.text=$"COLLECTION  {owned}/{vehicleCatalog.Count}      /      BAY  {currentIndex+1:00}";
             bool capture=currentVehicle.UnlockTier==VehicleUnlockTier.RodeoCapture;
-            int tier=currentVehicle.UnlockPriceCoins<=0 ? 0 : capture ? 1 : currentVehicle.UnlockPriceCoins>=600 ? 3 : 2;
+            int tier=currentVehicle.UnlockPriceCoins<=0 ? 0 : capture ? 1 : currentVehicle.UnlockPriceCoins>=1000 ? 3 : 2;
             string tierName=tier==0 ? "COMMON" : tier==1 ? "RARE" : tier==2 ? "EPIC" : "LEGENDARY";
             rarity.color=UIManager.Ink;
             string state=isEquipped ? "EQUIPPED" : isUnlocked ? "OWNED" :
@@ -541,43 +541,19 @@ namespace HijackHighway.UI
             RefreshDisplay();
         }
 
-        private void OnBuyClicked()
+        private void OnBuyClicked() => SelectVehicle(true);
+        private void OnEquipClicked() => SelectVehicle(false);
+
+        private void SelectVehicle(bool purchase)
         {
-            if (saveService == null || vehicleCatalog.Count == 0) return;
+            if (!saveService || vehicleCatalog.Count == 0) return;
             PlayClick();
-
-            VehicleDataSO targetVehicle = vehicleCatalog[currentIndex];
-            var data = saveService.Data;
-
-            if (targetVehicle.UnlockPriceCoins>0 && !data.unlockedVehicleIds.Contains(targetVehicle.VehicleName)
-                && data.totalCoins >= targetVehicle.UnlockPriceCoins)
-            {
-                data.totalCoins -= targetVehicle.UnlockPriceCoins;
-                if (!data.unlockedVehicleIds.Contains(targetVehicle.VehicleName))
-                {
-                    data.unlockedVehicleIds.Add(targetVehicle.VehicleName);
-                }
-                data.equippedVehicleId = targetVehicle.VehicleName;
-                saveService.SaveAll();
-                OnVehicleEquippedChanged?.Invoke(targetVehicle.VehicleName);
-                RefreshDisplay();
-                BeginReveal(false);
-            }
-        }
-
-        private void OnEquipClicked()
-        {
-            if (saveService == null || vehicleCatalog.Count == 0) return;
-            PlayClick();
-
-            VehicleDataSO targetVehicle = vehicleCatalog[currentIndex];
-            if(targetVehicle.UnlockPriceCoins>0 && !saveService.Data.unlockedVehicleIds.Contains(targetVehicle.VehicleName)) return;
-            saveService.Data.equippedVehicleId = targetVehicle.VehicleName;
-            saveService.SaveAll();
-            OnVehicleEquippedChanged?.Invoke(targetVehicle.VehicleName);
+            var vehicle = vehicleCatalog[currentIndex];
+            bool saved = saveService.CommitVehicle(vehicle.VehicleName, vehicle.UnlockPriceCoins, purchase);
             RefreshDisplay();
-
-            gameObject.SetActive(false);
+            if (!saved) return;
+            if (purchase) BeginReveal(false);
+            else gameObject.SetActive(false);
         }
 
         private void OnFreeCoinsAdClicked()
@@ -594,12 +570,7 @@ namespace HijackHighway.UI
                     RefreshDisplay();
                 });
             }
-            else
-            {
-                saveService.Data.totalCoins += 100;
-                saveService.SaveAll();
-                RefreshDisplay();
-            }
+
         }
 
         private void PlayClick()

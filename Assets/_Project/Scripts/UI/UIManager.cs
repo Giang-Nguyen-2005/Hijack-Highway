@@ -1,6 +1,7 @@
 using HijackHighway.Core;
 using HijackHighway.Data;
 using HijackHighway.Gameplay.Managers;
+using HijackHighway.Gameplay.Environment;
 using HijackHighway.Systems.Audio;
 using HijackHighway.Systems.CrashPhotos;
 using HijackHighway.Systems.Save;
@@ -46,6 +47,45 @@ namespace HijackHighway.UI
 
 
         private GameObject pauseSettingsModal;
+        private TextMeshProUGUI graphicsLabel;
+
+        private void HandleBack()
+        {
+            if (resumeOverlay && resumeOverlay.activeSelf) { CancelResume(); return; }
+            var session = GameSessionManager.Instance;
+            if (!session) return;
+            if (ServiceLocator.TryGet<HijackHighway.Systems.Monetization.RewardedAdService>(out var ad)
+                && ad && ad.Showing) return;
+            if (CrashPhotoDirector.Instance && CrashPhotoDirector.Instance.HandleBack()) return;
+            if (pauseSettingsModal && pauseSettingsModal.activeSelf)
+            {
+                if (session.CurrentState == SessionState.Paused) BeginResume();
+                else pauseSettingsModal.SetActive(false);
+                return;
+            }
+            if (rewards != null && rewards.Visible) { rewards.Close(); return; }
+            if (shopView && shopView.gameObject.activeInHierarchy) { shopView.gameObject.SetActive(false); return; }
+            if (stuntPanel && stuntPanel.activeInHierarchy) { stuntPanel.SetActive(false); return; }
+            if ((wardrobe && wardrobe.activeInHierarchy) || (tuning && tuning.activeInHierarchy)) { Home(); return; }
+            switch (session.CurrentState)
+            {
+                case SessionState.Playing: session.PauseGame(); break;
+                case SessionState.Paused: BeginResume(); break;
+                case SessionState.GameOver:
+                    if (gameOverView && gameOverView.gameObject.activeInHierarchy) session.ReturnToMainMenu();
+                    break;
+#if UNITY_ANDROID && !UNITY_EDITOR
+                case SessionState.WaitingToStart:
+                    if (!leaving)
+                    {
+                        using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                        using (var activity = player.GetStatic<AndroidJavaObject>("currentActivity"))
+                            activity.Call<bool>("moveTaskToBack", true);
+                    }
+                    break;
+#endif
+            }
+        }
         private RectTransform settingsSafe, settingsCard, stuntCard;
         private CanvasGroup settingsGroup, stuntGroup;
         private TextMeshProUGUI settingsHeader;
@@ -139,7 +179,7 @@ namespace HijackHighway.UI
             if(rewardLabel==null || medalLabel==null ||
                 !ServiceLocator.TryGet<ISaveService>(out var service) || !(service is JsonSaveService save) || save.Data==null) return;
             save.RefreshDay();
-            int daily=0,medals=0;
+            int daily=save.Ready(JsonSaveService.LoginSlot)?1:0,medals=0;
             for(int i=0;i<22;i++)
             {
                 if(!save.Ready(i)) continue;
@@ -267,6 +307,12 @@ namespace HijackHighway.UI
 
         private void Update()
         {
+            #if ENABLE_INPUT_SYSTEM
+            if (UnityEngine.InputSystem.Keyboard.current?.escapeKey.wasPressedThisFrame == true) HandleBack();
+#elif ENABLE_LEGACY_INPUT_MANAGER
+            if (Input.GetKeyDown(KeyCode.Escape)) HandleBack();
+#endif
+            if (resumeOverlay && resumeOverlay.activeSelf) TickResume();
             rewards?.Tick();
             if(pagePanel)
             {
@@ -277,13 +323,13 @@ namespace HijackHighway.UI
             if (pauseSettingsModal != null && pauseSettingsModal.activeSelf)
             {
                 var size = settingsSafe.rect.size;
-                settingsCard.localScale = Vector3.one * Mathf.Min(1f, size.x/800f, size.y/960f);
+                settingsCard.localScale = Vector3.one * Mathf.Min(1f, Mathf.Min(size.x/800f, size.y/960f));
                 if (settingsGroup.alpha < 1f) UIStyleHelper.RevealPanel(settingsCard, settingsGroup, settingsOpened);
             }
             if (stuntPanel != null && stuntPanel.activeInHierarchy)
             {
                 var size = titleSafe.rect.size;
-                stuntCard.localScale = Vector3.one * Mathf.Min(1f, size.x/1030f, size.y/1710f);
+                stuntCard.localScale = Vector3.one * Mathf.Min(1f, Mathf.Min(size.x/1030f, size.y/1710f));
                 if (stuntGroup.alpha < 1f) UIStyleHelper.RevealPanel(stuntCard, stuntGroup, stuntsOpened);
                 for(int i=0;i<4;i++)
                 {
@@ -306,6 +352,7 @@ namespace HijackHighway.UI
 
         private void HandleSessionStateChanged(SessionState state)
         {
+            if (resumeOverlay) resumeOverlay.SetActive(false);
             switch (state)
             {
                 case SessionState.WaitingToStart:
@@ -525,9 +572,9 @@ namespace HijackHighway.UI
             Print(body,"Wingsuit",-367,-671,164,142);
             Print(body,"BounceRush",84,-671,134,137);
             Copy(body,"WINGSUIT",-139,-634,289,62,42,Ink,true);
-            Copy(body,"3 perfect in a row",-139,-695,286,56,31,Ink);
+            Copy(body,$"{RareRideController.PerfectStreak} perfect in a row",-139,-695,286,56,31,Ink);
             Copy(body,"BOUNCE RUSH",311,-634,287,62,41,Ink,true);
-            Copy(body,"8 chain or perfect escape",311,-695,286,56,29,Ink);
+            Copy(body,$"{RareRideController.RushChain} CHAIN OR PERFECT ESCAPE",311,-695,286,56,29,Ink);
         }
 
         private static string StuntBenefit(Stunt id, int rank) => id switch
@@ -623,8 +670,6 @@ namespace HijackHighway.UI
         // =========================================================================
         private void BuildPauseAndSettingsModal()
         {
-            var theme = UIStyleHelper.Theme;
-
             pauseSettingsModal = new GameObject("PauseSettingsModal");
             pauseSettingsModal.transform.SetParent(transform, false);
             var rect = pauseSettingsModal.AddComponent<RectTransform>();
@@ -675,7 +720,18 @@ namespace HijackHighway.UI
                 RefreshSettingsLabels();
             });
 
-            var hapBtn=Key(mRect,"VIBRATION",0,-50,580,102,Panel,null,null,41);
+            bool quality = MobileGraphics.Supported;
+            var hapBtn=Key(mRect,"VIBRATION",quality ? -148 : 0,-50,quality ? 282 : 580,102,Panel,null,null,quality ? 29 : 41);
+            if (quality)
+            {
+                var graphics = Key(mRect, MobileGraphics.Label,148,-50,282,102,Panel,() =>
+                {
+                    PlayClick();
+                    MobileGraphics.Cycle();
+                    graphicsLabel.text=MobileGraphics.Label;
+                },null,29);
+                graphicsLabel=graphics.GetComponentInChildren<TextMeshProUGUI>(true);
+            }
             hapticToggleText = hapBtn.GetComponentInChildren<TextMeshProUGUI>();
             hapBtn.onClick.AddListener(() =>
             {
@@ -693,7 +749,7 @@ namespace HijackHighway.UI
             {
                 PlayClick();
                 if (GameSessionManager.Instance != null && GameSessionManager.Instance.CurrentState == SessionState.Paused)
-                    GameSessionManager.Instance.ResumeGame();
+                    BeginResume();
                 else pauseSettingsModal.SetActive(false);
             });
 
@@ -716,6 +772,7 @@ namespace HijackHighway.UI
             });
 
             pauseSettingsModal.SetActive(false);
+            BuildResumeOverlay();
         }
 
         private static void ToggleLabel(TextMeshProUGUI label,string title,bool enabled)

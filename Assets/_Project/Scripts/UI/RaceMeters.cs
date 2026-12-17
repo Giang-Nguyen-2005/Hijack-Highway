@@ -10,12 +10,14 @@ namespace HijackHighway.UI
         private readonly RectTransform root, parent;
         private readonly TMP_FontAsset font;
         private readonly UIManager ui;
-        private readonly RawImage fuel, heat, pump, ring, flame, sweep, glint;
+        private readonly RawImage fuel, pump, ring, sweep, glint;
         private readonly Texture2D mint, amber, red, normalIcon, alertIcon;
-        private readonly TextMeshProUGUI percent, warning, heatTitle, heatValue;
+        private readonly TextMeshProUGUI percent, warning;
         private float lastFuel = 1f, refill = 1f, phase;
-        private int shownFuel = -1, shownBonus = -1, shownChain = -2, shownHeat = -1;
-        private bool showingTimer;
+        private int shownFuel = -1, shownBonus = -1;
+        private readonly RawImage magnetIcon;
+        private readonly TextMeshProUGUI magnetTime;
+        private int magnetSeconds = -1;
         private readonly GameObject alertPlate;
 
         public RaceMeters(RectTransform container, TMP_FontAsset sharedFont,UIManager style)
@@ -29,13 +31,13 @@ namespace HijackHighway.UI
             root.sizeDelta = new Vector2(656, 118);
             root.anchoredPosition = new Vector2(19, -18);
 
-            Art("Dashboard", 0, 0, 656, 118);
+            // Only the fuel row of the dashboard art. The lower Fever/Rush tab is left out.
+            var dash = Art("Dashboard", 0, 0, 656, 70);
+            dash.uvRect = new Rect(0, 1f - 140f / 236f, 1, 140f / 236f);
             fuel = Art("FuelMint", 71, 18, 460, 36, true);
             mint = (Texture2D)fuel.texture;
             amber = Load("FuelAmber");
             red = Load("FuelRed");
-            heat = Art("Heat", 221, 76, 287, 18, true);
-            flame = Art("Flame", 82, 61, 44, 48);
             pump = Art("Pump", 0, 0, 80, 80);
             normalIcon = (Texture2D)pump.texture;
             alertIcon = Load("Alert");
@@ -51,17 +53,17 @@ namespace HijackHighway.UI
                 alertPlate=backing.gameObject;
             }
             warning = Label("FuelWarning", 353, 36, 205, 34, 28);
-            heatTitle = Label("FeverTitle", 171, 85, 94, 34, 28);
-            heatValue = Label("FeverValue", 548, 85, 76, 34, 29);
+            magnetIcon = Art("AutoSkills/VIP_GoldMagnet_Icon", 2, 85, 51, 51, false, "VFX/");
+            magnetTime = Label("MagnetTime", 27, 152, 76, 37, 32);
             Tick(1f, null, false);
         }
 
         private static Texture2D Load(string key) => Resources.Load<Texture2D>("UI/RaceMeters/" + key);
 
-        private RawImage Art(string key, float x, float y, float w, float h, bool fill = false)
+        private RawImage Art(string key, float x, float y, float w, float h, bool fill = false, string folder = null)
         {
             var image = new GameObject(key, typeof(RectTransform), typeof(RawImage)).GetComponent<RawImage>();
-            image.texture = Load(key);
+            image.texture = folder == null ? Load(key) : Resources.Load<Texture2D>(folder + key);
             image.raycastTarget = false;
             var r = image.rectTransform;
             r.SetParent(root, false);
@@ -100,6 +102,15 @@ namespace HijackHighway.UI
         {
             root.localScale = Vector3.one * Mathf.Min(.774f, parent.rect.width * .47f / 656f);
             float dt = Time.timeScale > 0 ? Time.unscaledDeltaTime : 0f;
+            int remaining = Mathf.Max(0, Mathf.CeilToInt(CasualUpgradeHelper.ActiveMagnetPowerupTimer));
+            if (remaining != magnetSeconds)
+            {
+                magnetSeconds = remaining;
+                magnetIcon.enabled = magnetTime.enabled = remaining > 0;
+                if (remaining > 0) magnetTime.SetText("{0}s", remaining);
+            }
+            if (remaining > 0)
+                magnetIcon.rectTransform.localScale = Vector3.one * (1f + .18f * Mathf.Clamp01((CasualUpgradeHelper.ActiveMagnetPowerupTimer - 7.6f) / .4f));
             bool protectedFuel = driving && CasualUpgradeHelper.ActiveFeverPowerupTimer > 0f;
             bool low = driving && !protectedFuel && value <= .3f;
             phase += dt * (value <= .03f ? 13f : 7f);
@@ -152,31 +163,6 @@ namespace HijackHighway.UI
                 sweep.color = new Color(1, 1, 1, flash);
                 glint.rectTransform.localScale = Vector3.one * flash;
                 glint.rectTransform.localRotation = Quaternion.Euler(0, 0, 90 * refill);
-            }
-
-            float seconds = CasualUpgradeHelper.ActiveFeverPowerupTimer;
-            bool active = seconds > 0;
-            heatTitle.color=active ? UIManager.Gold : Color.white;
-            heatValue.color=active ? UIManager.Gold : Color.white;
-
-            float charge = active ? seconds / CasualUpgradeHelper.FeverDuration :
-                score != null ? score.FeverChargeNormalized : 0f;
-            Fill(heat, Mathf.Clamp01(charge), 287);
-            flame.rectTransform.localScale = Vector3.one * (active ? 1 + .15f * pulse : 1);
-            int chain = active ? -1 : score != null ? score.NearMissChain : 0;
-            if (chain != shownChain)
-            {
-                shownChain = chain;
-                if (chain > 0) heatTitle.SetText("FEVER x{0}", chain);
-                else heatTitle.text = active ? "RUSH" : "FEVER";
-            }
-            int units = Mathf.RoundToInt(active ? seconds * 10 : charge * 100);
-            if (showingTimer != active || shownHeat != units)
-            {
-                showingTimer = active;
-                shownHeat = units;
-                if (active) heatValue.SetText("{0:1}s", units * .1f);
-                else heatValue.SetText("{0}%", units);
             }
         }
     }

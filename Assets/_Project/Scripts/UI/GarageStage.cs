@@ -196,7 +196,9 @@ namespace HijackHighway.UI
             if(rooftop) room.name="Lobby | Skyline";
             room.layer=Layer;
             room.transform.position=Vector3.down*350;
-            frame=new RenderTexture(rooftop?768:880,rooftop?1152:500,24,RenderTextureFormat.ARGB32){name="Hideout preview"};
+            int profile=HijackHighway.Core.MobileGraphics.Level;
+            float scale=profile==0 ? .625f : profile==1 ? .8f : 1f;
+            frame=new RenderTexture(Mathf.RoundToInt((rooftop?768:880)*scale),Mathf.RoundToInt((rooftop?1152:500)*scale),24,RenderTextureFormat.ARGB32){name="Hideout preview"};
             lens=Node("Garage camera").gameObject.AddComponent<Camera>();
             lens.targetTexture=frame;
             output.texture=frame;

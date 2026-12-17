@@ -89,7 +89,7 @@ namespace HijackHighway.UI
             printFrame.GetComponent<Button>().interactable=snapshot.enabled;
         }
         private Image goalFill;
-        private TextMeshProUGUI rewardLabel;
+        private TextMeshProUGUI rewardLabel, retryTip;
         private VehicleDataSO[] catalog;
         private readonly RectTransform[] stars=new RectTransform[14];
 
@@ -118,7 +118,8 @@ namespace HijackHighway.UI
                 if(next==null || v.UnlockPriceCoins<next.UnlockPriceCoins) next=v;
             }
             float fraction=1;
-            if(next==null) garageGoal.text="GARAGE COMPLETE!";
+            if(scoreManager && scoreManager.ScoutUnlocked) garageGoal.text="STREET THIEF   /   SKIN UNLOCKED!";
+            else if(next==null) garageGoal.text="GARAGE COMPLETE!";
             else
             {
                 fraction=Mathf.Clamp01((float)data.totalCoins/next.UnlockPriceCoins);
@@ -199,6 +200,7 @@ namespace HijackHighway.UI
             uiManager.Print(layout,"SpecSheet",0,303,960,759,true);
             uiManager.Print(layout,"MissionTicket",0,738,888,118,true);
             heading=uiManager.Copy(layout,"",0,739,711,84,63,UIManager.Ink,true);
+            retryTip=uiManager.Copy(layout,"",0,-710,890,65,34,UIManager.Ice,true);
             heading.transform.localRotation=Quaternion.Euler(0,0,1.5f);
             printFrame=uiManager.Art(layout,"Crash print",-277,480,251,304,UIManager.Ink,null).rectTransform;
             printFrame.localRotation=Quaternion.Euler(0,0,5);
@@ -295,6 +297,13 @@ namespace HijackHighway.UI
                 }
                 BindPhoto();
                 heading.text=scoreManager.RunEndReason;
+                retryTip.text=scoreManager.FailureReason switch
+                {
+                    CrashFailureReason.MissedCatch => "TAP WHEN THE LANDING RING TURNS GREEN",
+                    CrashFailureReason.FailedJump => "LINE UP WITH A CAR BEFORE YOU JUMP",
+                    CrashFailureReason.OutOfFuel => "SWITCH CARS BEFORE THE TANK RUNS DRY",
+                    _ => "JUMP EARLY TO CLEAR BLOCKED LANES"
+                };
                 metrics[0].text=scoreManager.TotalHijacksThisRun.ToString();
                 metrics[1].text=scoreManager.SmashedCount.ToString();
                 metrics[2].text=scoreManager.TotalNearMissesThisRun.ToString();
@@ -307,8 +316,8 @@ namespace HijackHighway.UI
                 if (highScoreText != null)
                 {
                     highScoreText.text = isNewBest
-                        ? $"NEW BEST: {scoreManager.HighScore}m!"
-                        : $"BEST   {scoreManager.PreviousBest:N0} m";
+                        ? (scoreManager.RecordBonus > 0 ? $"NEW BEST   +{scoreManager.RecordBonus} COINS" : $"NEW BEST: {scoreManager.HighScore}m!")
+                        : $"BEST {scoreManager.PreviousBest:N0} m   /   {Mathf.Max(1,scoreManager.PreviousBest-scoreManager.CurrentDistanceScore+1):N0} m TO BEAT";
                     highScoreText.color = UIManager.Panel;
                 }
 
@@ -319,7 +328,7 @@ namespace HijackHighway.UI
 
                 if (doubleCoinsAdButton != null)
                 {
-                    doubleCoinsAdButton.gameObject.SetActive(scoreManager.CurrentRunCoins > 0 && !hasClaimedDoubleCoins);
+                    doubleCoinsAdButton.gameObject.SetActive(RewardedAdService.Available && scoreManager.CurrentRunCoins > 0 && !hasClaimedDoubleCoins);
                     doubleCoinsAdButton.interactable = true;
                     var lbl = doubleCoinsAdButton.GetComponentInChildren<TextMeshProUGUI>();
                     if (lbl != null) lbl.text = "2X COINS (AD)";
@@ -328,7 +337,8 @@ namespace HijackHighway.UI
 
             if (reviveAdButton != null)
             {
-                bool canRevive = GameSessionManager.Instance == null || !GameSessionManager.Instance.HasUsedReviveThisRun;
+                bool canRevive = (reviveEarned || RewardedAdService.Available) &&
+                    GameSessionManager.Instance && !GameSessionManager.Instance.HasUsedReviveThisRun;
                 reviveAdButton.gameObject.SetActive(canRevive);
                 reviveAdButton.GetComponentInChildren<TextMeshProUGUI>(true).text=reviveEarned ? "RETRY REVIVE (FREE)" : "REVIVE + SHIELD (AD)";
                 reviveAdButton.interactable = canRevive;
@@ -337,6 +347,7 @@ namespace HijackHighway.UI
             bool revive=reviveAdButton.gameObject.activeSelf;
             bool bonus=doubleCoinsAdButton.gameObject.activeSelf;
             float row=revive || bonus ? 463 : 334;
+            retryTip.rectTransform.anchoredPosition = new Vector2(0, -row-257);
             ((RectTransform)reviveAdButton.transform).anchoredPosition=new Vector2(revive && bonus?-229:0,-329);
             ((RectTransform)doubleCoinsAdButton.transform).anchoredPosition=new Vector2(revive && bonus?229:0,-329);
             ((RectTransform)rewards.transform).anchoredPosition=new Vector2(-229,-row);
@@ -359,7 +370,7 @@ namespace HijackHighway.UI
             if(reviveEarned) { ApplyRevive(); return; }
             if(ServiceLocator.TryGet<RewardedAdService>(out var ads))
                 ads.ShowRewardedAd("SECOND_CHANCE_REVIVE",ApplyRevive,()=>reviveAdButton.interactable=true);
-            else ApplyRevive();
+            else reviveAdButton.interactable=true;
         }
 
         private void ApplyRevive()
@@ -384,7 +395,7 @@ namespace HijackHighway.UI
             doubleCoinsAdButton.interactable=false;
             if(ServiceLocator.TryGet<RewardedAdService>(out var ads))
                 ads.ShowRewardedAd("DOUBLE_COINS",ApplyDoubleCoinsReward,()=>doubleCoinsAdButton.interactable=true);
-            else ApplyDoubleCoinsReward();
+            else doubleCoinsAdButton.interactable=true;
         }
 
         private void ApplyDoubleCoinsReward()

@@ -384,6 +384,7 @@ namespace HijackHighway.UI
             price.text=!available ? "UNAVAILABLE" : equipped ? "EQUIPPED" : owned ? "EQUIP" :
                 confirmed==preview ? $"CONFIRM   /   {item.price:N0} COINS" : $"BUY   /   {item.price:N0} COINS";
             status.text=!available ? "Preview unavailable" : owned ? "In your collection" :
+                item.id=="scout" && confirmed!=preview ? "FREE AT 1,000 M BEST   /   OR BUY NOW" :
                 missing>0 ? $"Earn {missing:N0} more coins" : confirmed==preview ? "Tap again to buy and equip" : "Cosmetic only";
         }
 
