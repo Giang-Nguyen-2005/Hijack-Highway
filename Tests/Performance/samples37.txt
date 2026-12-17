@@ -1,0 +1,40 @@
+fast1
+[HH36] 6000.3.10f1 WebGLPlayer ANGLE (NVIDIA, NVIDIA GeForce RTX 3050 6GB Laptop GPU (0x000025EC) Direct3D11 vs_5_0 ps_5_0, D3D11) OpenGLES3 target=60
+[HH36] lobby size=720x1280 frames=307 sec=6.013 fps=51.06 p50=20.00 p95=22.00 p99=27.00 max=29.00 over50=0 dist=0 gc0=0 draws=-1 batches=-1 tris=-1 renderSamples=0 gcBytes=-1 gcPeak=0 allocatedMiB=87
+[HH36] drive size=720x1280 frames=1517 sec=30.003 fps=50.56 p50=20.00 p95=23.00 p99=28.00 max=47.00 over50=0 dist=737 gc0=0 draws=-1 batches=-1 tris=-1 renderSamples=0 gcBytes=-1 gcPeak=0 allocatedMiB=87
+[HH36] DONE
+fast2
+[HH36] 6000.3.10f1 WebGLPlayer ANGLE (NVIDIA, NVIDIA GeForce RTX 3050 6GB Laptop GPU (0x000025EC) Direct3D11 vs_5_0 ps_5_0, D3D11) OpenGLES3 target=60
+[HH36] lobby size=720x1280 frames=305 sec=6.017 fps=50.69 p50=20.00 p95=23.00 p99=27.00 max=35.00 over50=0 dist=0 gc0=0 draws=-1 batches=-1 tris=-1 renderSamples=0 gcBytes=-1 gcPeak=0 allocatedMiB=87
+[HH36] drive size=720x1280 frames=1521 sec=30.000 fps=50.70 p50=20.00 p95=23.00 p99=28.00 max=47.00 over50=0 dist=785 gc0=0 draws=-1 batches=-1 tris=-1 renderSamples=0 gcBytes=-1 gcPeak=0 allocatedMiB=87
+[HH36] DONE
+control37
+[HH36] 6000.3.10f1 WebGLPlayer ANGLE (NVIDIA, NVIDIA GeForce RTX 3050 6GB Laptop GPU (0x000025EC) Direct3D11 vs_5_0 ps_5_0, D3D11) OpenGLES3 target=60
+[HH36] lobby size=720x1280 frames=307 sec=6.005 fps=51.12 p50=20.00 p95=23.00 p99=25.00 max=28.00 over50=0 dist=0 gc0=0 draws=-1 batches=-1 tris=-1 renderSamples=0 gcBytes=-1 gcPeak=0 allocatedMiB=87
+stall 265.79999999701977 at 17526.09999999404
+[HH36] drive size=720x1280 frames=1505 sec=30.007 fps=50.15 p50=20.00 p95=23.00 p99=28.00 max=270.00 over50=1 dist=773 gc0=0 draws=-1 batches=-1 tris=-1 renderSamples=0 gcBytes=-1 gcPeak=0 allocatedMiB=87
+[HH36] DONE
+trace37
+[HH36] 6000.3.10f1 WebGLPlayer ANGLE (NVIDIA, NVIDIA GeForce RTX 3050 6GB Laptop GPU (0x000025EC) Direct3D11 vs_5_0 ps_5_0, D3D11) OpenGLES3 target=60
+ GLdraws=3 sampledFrames=283
+[HH36] lobby size=720x1280 frames=311 sec=6.013 fps=51.72 p50=20.00 p95=22.00 p99=23.00 max=27.00 over50=0 dist=0 gc0=0 draws=-1 batches=-1 tris=-1 renderSamples=0 gcBytes=-1 gcPeak=0 allocatedMiB=87
+ GLdraws=141 sampledFrames=523
+stall 189.20000000298023 at 17478
+[HH36] drive size=720x1280 frames=1515 sec=30.015 fps=50.47 p50=20.00 p95=23.00 p99=27.00 max=194.00 over50=1 dist=753 gc0=0 draws=-1 batches=-1 tris=-1 renderSamples=0 gcBytes=-1 gcPeak=0 allocatedMiB=87
+ GLdraws=202 sampledFrames=1717
+[HH36] DONE
+ GLdraws=0 sampledFrames=0
+calls37
+[HH36] 6000.3.10f1 WebGLPlayer ANGLE (NVIDIA, NVIDIA GeForce RTX 3050 6GB Laptop GPU (0x000025EC) Direct3D11 vs_5_0 ps_5_0, D3D11) OpenGLES3 target=60
+ GLdraws=3 sampledFrames=284
+[HH36] lobby size=720x1280 frames=306 sec=6.014 fps=50.88 p50=20.00 p95=23.00 p99=28.00 max=29.00 over50=0 dist=0 gc0=0 draws=-1 batches=-1 tris=-1 renderSamples=0 gcBytes=-1 gcPeak=0 allocatedMiB=87
+ GLdraws=134 sampledFrames=507
+[HH36] drive size=720x1280 frames=1515 sec=30.006 fps=50.49 p50=20.00 p95=23.00 p99=28.00 max=44.00 over50=0 dist=786 gc0=0 draws=-1 batches=-1 tris=-1 renderSamples=0 gcBytes=-1 gcPeak=0 allocatedMiB=87
+ GLdraws=189 sampledFrames=1716
+[HH36] DONE
+ GLdraws=0 sampledFrames=0
+final37
+[HH36] 6000.3.10f1 WindowsEditor NVIDIA GeForce RTX 3050 6GB Laptop GPU Direct3D12 target=60
+[HH36] lobby size=1076x605 frames=361 sec=6.016 fps=60.01 p50=16.69 p95=17.88 p99=18.31 max=26.00 over50=0 dist=0 gc0=1 draws=223 batches=223 tris=124620 renderSamples=360 gcBytes=229408 gcPeak=312557 allocatedMiB=726
+[HH36] drive size=1076x605 frames=1799 sec=30.018 fps=59.93 p50=16.67 p95=17.96 p99=21.59 max=42.34 over50=0 dist=808 gc0=4 draws=350 batches=348 tris=76539 renderSamples=1786 gcBytes=230078 gcPeak=333465 allocatedMiB=723
+[HH36] DONE
