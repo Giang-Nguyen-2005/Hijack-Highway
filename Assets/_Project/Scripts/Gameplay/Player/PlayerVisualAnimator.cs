@@ -1,4 +1,5 @@
 using HijackHighway.Core;
+using HijackHighway.Gameplay.Environment;
 using HijackHighway.Gameplay.Player.PlayerFSM;
 using HijackHighway.Gameplay.Vehicles;
 using UnityEngine;
@@ -25,6 +26,40 @@ namespace HijackHighway.Gameplay.Player
 
         private static readonly int DiveState = Animator.StringToHash("Base Layer.AirDive");
         private bool diving;
+
+        // Gameplay clips added by GameplayMotionsSetup. Each falls back to the old behaviour when missing.
+        private static readonly int WingState = Animator.StringToHash("Base Layer.Wingsuit");
+        private static readonly int FlipState = Animator.StringToHash("Base Layer.RushFlip");
+        private static readonly int HijackState = Animator.StringToHash("Base Layer.Hijack");
+        private static readonly int DodgeState = Animator.StringToHash("Reactions.NearMiss");
+        private static readonly int LookState = Animator.StringToHash("Reactions.LookBack");
+        private static readonly int HashActionRate = Animator.StringToHash("ActionRate");
+        private static readonly int HashReactMirror = Animator.StringToHash("ReactMirror");
+        private const float FlipSeconds = .5f;
+        private int rushHop = -1;
+        private float dodgeReady;
+
+        private bool Has(int state) =>
+            HasAnimatedVisual && animator.isActiveAndEnabled && animator.HasState(0,state);
+
+        private void React(int state, bool mirror)
+        {
+            if (!HasAnimatedVisual || !animator.isActiveAndEnabled) return;
+            if (playerController.CurrentState != playerController.RidingState || playerController.CurrentVehicle == null) return;
+            int layer = animator.GetLayerIndex("Reactions");
+            if (layer < 0 || !animator.HasState(layer,state)) return;
+            var now = animator.GetCurrentAnimatorStateInfo(layer);
+            // A passing car never cuts a look-back short.
+            if (state == DodgeState && (Time.unscaledTime < dodgeReady ||
+                now.fullPathHash == LookState && now.normalizedTime < .8f)) return;
+            dodgeReady = Time.unscaledTime + .45f;
+            animator.SetBool(HashReactMirror, mirror);
+            animator.CrossFadeInFixedTime(state,.06f,layer,0f);
+        }
+
+        // The flinch is authored away from a car on the right.
+        private void Flinch(Vector3 car) => React(DodgeState, car.x < transform.position.x);
+        private void LookBack() => React(LookState, Random.value < .5f);
 
         internal void BeginAirDive()
         {
@@ -172,6 +207,9 @@ namespace HijackHighway.Gameplay.Player
             {
                 playerController.OnStateChanged += HandleStateChanged;
             }
+            BaseVehicle.OnNearMissTriggered += Flinch;
+            HighwayActionDirector.ChaseStarted += LookBack;
+            HighwayActionDirector.AirStarted += LookBack;
         }
 
         private void OnDisable()
@@ -180,6 +218,9 @@ namespace HijackHighway.Gameplay.Player
             {
                 playerController.OnStateChanged -= HandleStateChanged;
             }
+            BaseVehicle.OnNearMissTriggered -= Flinch;
+            HighwayActionDirector.ChaseStarted -= LookBack;
+            HighwayActionDirector.AirStarted -= LookBack;
         }
 
         private void Start()
@@ -317,7 +358,8 @@ namespace HijackHighway.Gameplay.Player
 
             if (hasBounds && bounds.size.y > 0.05f)
             {
-                float heightRatio = targetWorldHeight / bounds.size.y;
+                float fit = RunnerLooks.RideFit(worn);
+                float heightRatio = targetWorldHeight * fit / bounds.size.y;
                 targetRoot.localScale *= heightRatio;
 
                 // Re-align feet directly onto RoofPivot with slight clearance above roof accessories
@@ -375,6 +417,15 @@ namespace HijackHighway.Gameplay.Player
                 ridePitch = Mathf.Lerp(ridePitch,targetPitch,ease);
                 // Move the model only. A quick tuck and extension never delay a tap.
                 float pitch = ridePitch;
+                // Rush: one front flip per hop, timed to land on each roof.
+                if (playerController != null && playerController.CurrentState is SlowMoJumpingState rush &&
+                    rush.IsRush && rush.RushHops != rushHop && Has(FlipState))
+                {
+                    animator.SetFloat(HashActionRate, FlipSeconds / rush.RushHopSeconds);
+                    if (rushHop < 0) animator.CrossFadeInFixedTime(FlipState,.06f,0,0f);
+                    else animator.Play(FlipState,0,0f);
+                    rushHop = rush.RushHops;
+                }
                 if (playerController != null && playerController.CurrentState is SlowMoJumpingState flight &&
                     !flight.HasWings && !flight.IsRush)
                 {
@@ -408,19 +459,33 @@ namespace HijackHighway.Gameplay.Player
                 {
                     settleTime = 0.26f;
                     animator.ResetTrigger(HashJumpTrigger);
-                    animator.SetTrigger(HashLandTrigger);
+                    // Hijack: slam onto the roof with one palm down, then rise into the ride.
+                    if (Has(HijackState))
+                    {
+                        animator.ResetTrigger(HashLandTrigger);
+                        animator.CrossFadeInFixedTime(HijackState,.05f,0,0f);
+                    }
+                    else animator.SetTrigger(HashLandTrigger);
                 }
                 wasInJumpState = false;
             }
-            else if (newState is SlowMoJumpingState)
+            else if (newState is SlowMoJumpingState flight)
             {
                 settleTime = 0f;
                 wasOnRamp = false;
                 wasInJumpState = true;
+                rushHop = -1;
                 animator.SetBool(HashIsFalling, false);
                 animator.SetBool(HashIsRiding, false);
                 animator.ResetTrigger(HashLandTrigger);
-                if (!diving) animator.SetTrigger(HashJumpTrigger);
+                // Rush flips start in Update, one per hop.
+                if (flight.IsRush && Has(FlipState)) animator.ResetTrigger(HashJumpTrigger);
+                else if (flight.HasWings && Has(WingState))
+                {
+                    animator.ResetTrigger(HashJumpTrigger);
+                    animator.CrossFadeInFixedTime(WingState,.22f,0,0f);
+                }
+                else if (!diving) animator.SetTrigger(HashJumpTrigger);
             }
             else if (newState is FallingState || newState is DeadState)
             {

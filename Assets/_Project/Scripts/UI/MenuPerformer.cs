@@ -1,3 +1,4 @@
+using System.Linq;
 using UnityEngine;
 using UnityEngine.Animations;
 using UnityEngine.Playables;
@@ -9,9 +10,14 @@ namespace HijackHighway.UI
     // Presentation only. The run prefab, controller and time scale are never modified.
     internal sealed class MenuPerformer
     {
-        internal const string Idle = "Long_Breathe_and_Look_Around", Toss = "Lobby_MoneyBag",
+        internal const string Idle = "Long_Breathe_and_Look_Around", Toss = "Lobby_Toss",
             Taunt = "Lobby_Taunt", Cheer = "Cheer_with_Both_Hands", Agree = "Agree_Gesture",
-            Dance = "Hip_Hop_Dance_2", Groove = "OMG_Groove", Cardio = "Cardio_Dance";
+            Dance = "Hip_Hop_Dance_2", Groove = "OMG_Groove_Smooth", Cardio = "Cardio_Dance_Smooth";
+        // Keyed on the Thief rig in Blender (Tools/Blender/shop_clips.py): clean stance, feet planted.
+        internal const string ShopIdle = "Shop_Idle", Equip = "Shop_Equip", Swap = "Shop_Swap", Shrug = "Shop_Shrug", Look = "Lobby_Look",
+            Unlock = "Garage_Unlock", Approve = "Garage_Approve";
+        // Mixamo menu clips, the Blender-polished dances, then the Skin Shop clips.
+        static readonly string[] ClipSets = { "Characters/ScoutMenu", "Characters/ScoutMenuDance", "Characters/ShopMotions", "Characters/RabbitShop", "Characters/RogueShop" };
         readonly Transform actor, left, right, hand, head;
         readonly AnimationClip[] clips;
         readonly AnimationClipPlayable[] motions;
@@ -20,8 +26,12 @@ namespace HijackHighway.UI
         readonly int idle;
         int action = -1;
         float elapsed, duration, idleTime, blend;
+        bool leadIn;
         Vector3 floor;
-        bool onRoof;
+        bool onRoof, holding;
+        Vector3 held;
+        float settling;
+        const float SettleTime = .3f;
         readonly Sole leftSole, rightSole;
 
         // Measure the rendered shoes once. A rig's Foot joint is at the ankle,
@@ -29,15 +39,10 @@ namespace HijackHighway.UI
         readonly struct Sole
         {
             readonly Vector3 heel, toe;
-            readonly Quaternion restFoot, restToe;
-            readonly Transform toeJoint;
             readonly bool valid;
-            public Sole(Transform foot, Transform other, Transform skin, Vector3[] vertices, Transform root, Transform toes)
+            public Sole(Transform foot, Transform other, Transform skin, Vector3[] vertices, Transform root)
             {
                 var forward = root.forward;
-                restFoot = Quaternion.Inverse(root.rotation) * foot.rotation;
-                toeJoint = toes;
-                restToe = toes != null ? toes.localRotation : Quaternion.identity;
                 float low = float.PositiveInfinity;
                 Vector3 front = foot.position, back = foot.position;
                 foreach (var vertex in vertices)
@@ -60,17 +65,6 @@ namespace HijackHighway.UI
                 front.y = back.y = valid ? low : foot.position.y;
                 heel = foot.InverseTransformPoint(back);
                 toe = foot.InverseTransformPoint(front);
-            }
-
-            public void Stabilize(Transform foot, Quaternion facing, float movement)
-            {
-                if (!valid) return;
-                // Clamp twist as well as tilt. Keep the shoe rigid while the ankle
-                // follows the leg, allowing more bend for a moving foot.
-                var neutral = facing * restFoot;
-                foot.rotation = Quaternion.RotateTowards(neutral, foot.rotation, Mathf.Lerp(0f, 42f, movement));
-                if (toeJoint != null)
-                    toeJoint.localRotation = Quaternion.RotateTowards(restToe, toeJoint.localRotation, 5f * movement);
             }
 
             public Vector3 Contact(Transform foot)
@@ -113,32 +107,11 @@ namespace HijackHighway.UI
             return true;
         }
 
-        readonly Transform placement, hips, spine;
+        readonly Transform placement;
         readonly Quaternion facingAtRest;
         readonly bool showroom;
-        readonly Transform[] legs;
-        readonly Quaternion[] standingLegs;
-        readonly Quaternion standingHips;
-        bool calibrated;
 
-        // Only constrain the stationary preview. Blend back to the authored pose for actions.
-        void SettleIdle()
-        {
-            if(!showroom) return;
-            actor.rotation=facingAtRest;
-            float weight=Busy ? 1f-blend : 1f;
-            if(weight<=0 || !calibrated) return;
-            hips.rotation=Quaternion.Slerp(hips.rotation,actor.rotation*standingHips,.72f*weight);
-            for(int i=0;i<legs.Length;i++)
-                legs[i].localRotation=Quaternion.Slerp(legs[i].localRotation,standingLegs[i],weight*.76f);
-            if(spine)
-            {
-                var axis=head.position-hips.position;
-                var up=Quaternion.FromToRotation(axis,Vector3.up);
-                spine.rotation=Quaternion.Slerp(Quaternion.identity,up,.66f*weight)*spine.rotation;
-            }
-        }
-        internal MenuPerformer(GameObject model, Transform anchor = null)
+        internal MenuPerformer(GameObject model, Transform anchor = null, string idleKey = Idle)
         {
             actor = model.transform;
             showroom=anchor!=null;
@@ -147,15 +120,10 @@ namespace HijackHighway.UI
             floor = actor.position;
             var animator = model.GetComponentInChildren<Animator>();
             if (animator == null || !animator.isHuman) return;
-            clips = Resources.LoadAll<AnimationClip>("Characters/ScoutMenu");
-            idle = Index(Idle);
+            clips = ClipSets.SelectMany(path => Resources.LoadAll<AnimationClip>(path)).ToArray();
+            idle = Index(idleKey);
+            if (idle < 0) idle = Index(Idle);
             if (idle < 0) return;
-            hips=animator.GetBoneTransform(HumanBodyBones.Hips);
-            spine=animator.GetBoneTransform(HumanBodyBones.Spine);
-            legs=new[]{animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg),
-                animator.GetBoneTransform(HumanBodyBones.RightUpperLeg),
-                animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg),
-                animator.GetBoneTransform(HumanBodyBones.RightLowerLeg)};
             left = animator.GetBoneTransform(HumanBodyBones.LeftFoot);
             right = animator.GetBoneTransform(HumanBodyBones.RightFoot);
             hand = animator.GetBoneTransform(HumanBodyBones.RightHand);
@@ -165,23 +133,13 @@ namespace HijackHighway.UI
             var skin = model.GetComponentInChildren<SkinnedMeshRenderer>();
             if (skin != null && skin.sharedMesh != null && SetReferencePose(skin,left,right))
             {
-                if(showroom && hips && System.Array.TrueForAll(legs,bone=>bone!=null))
-                {
-                    standingHips=Quaternion.Inverse(actor.rotation)*hips.rotation;
-                    standingLegs=System.Array.ConvertAll(legs,bone=>bone.localRotation);
-                    calibrated=true;
-                }
                 if (left.name == "LeftFoot")
                     restHeight = head.position.y - Mathf.Min(left.position.y,right.position.y);
                 var snapshot = new Mesh();
                 skin.BakeMesh(snapshot, false);
                 var vertices = snapshot.vertices;
-                var leftToe = animator.GetBoneTransform(HumanBodyBones.LeftToes);
-                var rightToe = animator.GetBoneTransform(HumanBodyBones.RightToes);
-                leftSole = new Sole(left,right,skin.transform,vertices,actor,
-                    leftToe != null ? leftToe : left.Find("mixamorig:LeftToeBase"));
-                rightSole = new Sole(right,left,skin.transform,vertices,actor,
-                    rightToe != null ? rightToe : right.Find("mixamorig:RightToeBase"));
+                leftSole = new Sole(left,right,skin.transform,vertices,actor);
+                rightSole = new Sole(right,left,skin.transform,vertices,actor);
                 Object.Destroy(snapshot);
             }
             animator.runtimeAnimatorController = null;
@@ -195,7 +153,8 @@ namespace HijackHighway.UI
             {
                 if (clips[i].legacy) continue;
                 motions[i] = AnimationClipPlayable.Create(graph, clips[i]);
-                motions[i].SetApplyFootIK(false);
+                // Humanoid retargeting only keeps the knee hinge; Foot IK puts the feet back where the clip planted them.
+                motions[i].SetApplyFootIK(true);
                 graph.Connect(motions[i],0,mixer,i);
             }
             AnimationPlayableOutput.Create(graph,"Scout",animator).SetSourcePlayable(mixer);
@@ -206,7 +165,8 @@ namespace HijackHighway.UI
                 head.position.y - Mathf.Min(left.position.y,right.position.y);
             if (body > .01f)
             {
-                actor.localScale *= 1.47f/body;
+                float fit = Gameplay.Player.RunnerLooks.IsChicken(model) ? Gameplay.Player.RunnerLooks.ChickenMenuFit : 1f;
+                actor.localScale *= 1.47f*fit/body;
             }
             Place(floor);
         }
@@ -236,9 +196,16 @@ namespace HijackHighway.UI
                 placement.position += floor + Vector3.up*.13f - feet;
                 return;
             }
-            float movement = Busy ? blend : 0f;
-            leftSole.Stabilize(left, actor.rotation, movement);
-            rightSole.Stabilize(right, actor.rotation, movement);
+            // Only translate the actor: rewriting leg or foot bones after the clip tilted the feet.
+            // During an action keep the idle placement, so steps and hops move the body instead of
+            // the whole actor snapping to whichever shoe is lowest; ease back once it ends.
+            if (Busy)
+            {
+                if (!holding) { holding = true; held = placement.position - floor; }
+                placement.position = floor + held;
+                return;
+            }
+            if (holding) { holding = false; settling = SettleTime; }
             var a = leftSole.Contact(left);
             var b = rightSole.Contact(right);
             var support = (a+b)*.5f;
@@ -247,7 +214,8 @@ namespace HijackHighway.UI
             ankles.y = Mathf.Min(left.position.y,right.position.y);
             if ((support - ankles).sqrMagnitude > .35f * .35f)
                 support = ankles - Vector3.up * .1f;
-            placement.position += floor - support;
+            var correction = floor - support;
+            placement.position += settling > 0 ? correction * .18f : correction;
         }
 
         internal void AttachBag(Transform grip)
@@ -267,6 +235,9 @@ namespace HijackHighway.UI
             duration = clips[next].length;
             if (limit > 0) duration = Mathf.Min(duration,limit);
             motions[next].SetTime(0);
+            // A lead-in clip ends on the idle's first frame: start it at full weight and time the idle to begin as it ends.
+            leadIn = key.EndsWith("_SelectIntro");
+            if (leadIn) idleTime = Mathf.Repeat(-duration, Mathf.Max(.01f,clips[idle].length));
             mixer.SetInputWeight(idle,1f);
             released = false;
             if (bag != null) bag.gameObject.SetActive(key == Toss && hand != null);
@@ -275,12 +246,13 @@ namespace HijackHighway.UI
         internal void Tick(float dt)
         {
             if (!Ready || !actor.gameObject.activeInHierarchy) return;
+            settling = Mathf.Max(0f, settling - dt);
             idleTime = Mathf.Repeat(idleTime + dt, Mathf.Max(.01f,clips[idle].length));
             motions[idle].SetTime(idleTime);
             if (Busy)
             {
                 elapsed += dt;
-                blend = Mathf.SmoothStep(0,1,Mathf.Min(elapsed,duration-elapsed)/.22f);
+                blend = Mathf.SmoothStep(0,1,(leadIn ? duration-elapsed : Mathf.Min(elapsed,duration-elapsed))/.22f);
                 mixer.SetInputWeight(idle,1f-blend);
                 mixer.SetInputWeight(action,blend);
                 motions[action].SetTime(Mathf.Min(duration,elapsed));
@@ -292,11 +264,7 @@ namespace HijackHighway.UI
             }
             var facing=actor.rotation;
             graph.Evaluate(0f);
-            if(showroom)
-            {
-                SettleIdle();
-                if(onRoof) actor.rotation=facing;
-            }
+            if(showroom) actor.rotation = onRoof ? facing : facingAtRest;
             Place(floor);
             if (Busy && bag != null && bag.gameObject.activeSelf) TossBag(elapsed/duration);
         }

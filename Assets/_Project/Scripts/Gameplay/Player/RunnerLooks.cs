@@ -23,10 +23,18 @@ namespace HijackHighway.Gameplay.Player
             new("frost","Frostbyte","RARE",3500,0x58ddff),
             new("pulse","Night Pulse","EPIC",7500,0xff5496),
             new("gold","Gold Rush","LEGENDARY",15000,0xffc12a),
-            new("chicken","Chicken Champion","MYTHIC",20000,0xff4b2b)
+            new("chicken","Chicken Champion","MYTHIC",20000,0xff4b2b),
+            new("rabbit","Rabbit Runner","MYTHIC",25000,0xd6213f),
+            new("rogue","Pixel Rogue","EPIC",9000,0x1fa3a0)
         };
         // Recolours of the Street Dive rig; other looks keep their own textures.
-        internal static bool Dyed(int i) => i>=2 && All[i].id!="chicken";
+        internal static bool Dyed(int i) => i>=2 && All[i].id!="chicken" && All[i].id!="rabbit" && All[i].id!="rogue";
+        // Shop clip played when the look is previewed or bought (Resources/Characters/RabbitShop.fbx, RogueShop.fbx).
+        internal static string ShopCheer(int i) => i<0 || i>=All.Length ? null :
+            All[i].id=="rabbit" ? "Rabbit_Victory" : All[i].id=="rogue" ? "Rogue_Victory" : null;
+        // Character-select pair: the intro plays once and ends on the first frame of the looping idle.
+        internal static string ShopIntro(int i) => i>=0 && i<All.Length && All[i].id=="rogue" ? "Rogue_SelectIntro" : null;
+        internal static string ShopIdle(int i) => i>=0 && i<All.Length && All[i].id=="rogue" ? "Rogue_SelectIdle" : null;
         internal static JsonSaveService Save => ServiceLocator.TryGet<ISaveService>(out var save) ? save as JsonSaveService : null;
         internal static int Selected
         {
@@ -38,9 +46,28 @@ namespace HijackHighway.Gameplay.Player
                 return 0;
             }
         }
+        // Menus size runners by head height. The chicken's head bone sits low under a tall comb,
+        // so it came out ~16% taller than Street Dive. Bind-pose mesh height over head-to-ankle is
+        // 1.52 for the chicken and 1.31 for Street Dive, hence .86 brings the full heights level.
+        internal const float ChickenMenuFit = .86f;
+        // In a run every non-Street Dive look is sized by its full mesh, which left the chicken
+        // ~6% shorter than Street Dive. 1.08 levels it and adds a touch for readability.
+        internal const float ChickenRideFit = 1.08f;
+        internal static bool IsChicken(GameObject model) => model && model.name.StartsWith("Chicken_Visual");
+        // The rabbit's mask ears add ~.13 m above the hair (1.70 m mesh, ~1.57 m body), so a
+        // full-mesh fit left the body ~8% smaller than the other runners.
+        internal const float RabbitRideFit = 1.08f;
+        // Pixel Rogue's ponytail rises ~.1 m over the head (1.70 m mesh), same full-mesh shrink.
+        internal const float RogueRideFit = 1.05f;
+        internal static float RideFit(int i) =>
+            All[i].id=="chicken" ? ChickenRideFit : All[i].id=="rabbit" ? RabbitRideFit :
+            All[i].id=="rogue" ? RogueRideFit : 1f;
+
         internal static GameObject Prefab(int i) =>
             Resources.Load<GameObject>(i==1 ? "Characters/Thief_Visual" :
-                All[i].id=="chicken" ? "Characters/Chicken_Visual" : "Characters/StreetDive");
+                All[i].id=="chicken" ? "Characters/Chicken_Visual" :
+                All[i].id=="rabbit" ? "Characters/Rabbit_Visual" :
+                All[i].id=="rogue" ? "Characters/Rogue_Visual" : "Characters/StreetDive");
 
         internal static void Style(GameObject actor,int index)
         {

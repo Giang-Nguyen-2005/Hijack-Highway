@@ -39,6 +39,8 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
         private float rangeScale, gloveBonus, desiredX, glideDuration;
         private int wingRank, targetVersion;
         public bool IsRush { get; private set; }
+        internal int RushHops => rushHits;
+        internal float RushHopSeconds => .48f - .042f*rushHits;
         private int rushHits;
         private float hopAge;
         internal static event System.Action<Vector3,bool> RushImpact;
@@ -75,7 +77,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
                 return;
             }
             hopAge += Time.deltaTime;
-            float t = Mathf.Clamp01(hopAge / (.48f - .042f*rushHits));
+            float t = Mathf.Clamp01(hopAge / RushHopSeconds);
             Vector3 roof = car.RoofPivot.position;
             Vector3 pos = Vector3.Lerp(startJumpPos,roof,t);
             pos.y += 4f*t*(1-t)*(rushHits == 4 ? 5.2f : 3.4f);

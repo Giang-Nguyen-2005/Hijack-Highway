@@ -91,7 +91,7 @@ namespace HijackHighway.UI
         MenuPerformer performer;
         Transform anchor, bagGrip;
         int look = -1;
-        bool fitting;
+        bool fitting, shopPose;
         float spin;
         internal void RotateLook(float degrees) => spin += degrees;
         internal void PreviewLook(int index, bool preview)
@@ -100,9 +100,10 @@ namespace HijackHighway.UI
             spin = 0;
             if (preview && bagGrip) bagGrip.gameObject.SetActive(false);
             turn.gameObject.SetActive(!preview);
-            if (look == index && anchor) return;
+            if (look == index && anchor && shopPose == preview) return;
             if (!Gameplay.Player.RunnerLooks.Prefab(index)) return;
             look = index;
+            shopPose = preview;
             performer?.Dispose();
             performer = null;
             if (anchor) { anchor.gameObject.SetActive(false); Object.Destroy(anchor.gameObject); }
@@ -117,8 +118,10 @@ namespace HijackHighway.UI
                 Dress(actor,true);
                 actor.transform.localRotation=Quaternion.Euler(0,rooftop ? 167f : 202f,0);
                 actor.transform.localPosition=rooftop ? Vector3.zero : new Vector3(3.04f,.008f,-.4f);
-                performer=new MenuPerformer(actor,anchor);
+                // The keyed idle stands cleanly on its own; the Mixamo idle needed SettleIdle, which bent the legs.
+                performer=new MenuPerformer(actor,anchor,Gameplay.Player.RunnerLooks.ShopIdle(index) ?? MenuPerformer.ShopIdle);
                 if (bagGrip) performer.AttachBag(bagGrip);
+                if (preview) performer.Play(Gameplay.Player.RunnerLooks.ShopIntro(index) ?? Gameplay.Player.RunnerLooks.ShopCheer(index) ?? MenuPerformer.Swap);
                 if (!performer.Ready)
                 {
                     var animator=actor.GetComponentInChildren<Animator>();
@@ -141,7 +144,7 @@ namespace HijackHighway.UI
         Vector3 roofContact;
         bool narrowCab;
         int previousAct = -1;
-        bool inspected, queuedTap;
+        bool queuedTap;
 
         internal Vector2 ActorUV => performer != null && performer.Ready
             ? (Vector2)lens.WorldToViewportPoint(performer.Center) : new Vector2(.5f,.52f);
@@ -150,9 +153,12 @@ namespace HijackHighway.UI
             if (performer == null || !performer.Ready) return;
             if (performer.Busy) { queuedTap = true; return; }
             nextAction = 7f;
-            performer.Play(MenuPerformer.Taunt);
+            performer.Play(MenuPerformer.Look);
         }
-        internal void Cheer() => performer?.Play(MenuPerformer.Cheer);
+        // Looks with their own select idle (Pixel Rogue) stay in that idle when bought or equipped.
+        internal void Cheer() { if (Gameplay.Player.RunnerLooks.ShopIdle(look) == null) performer?.Play(Gameplay.Player.RunnerLooks.ShopCheer(look) ??
+            (fitting ? MenuPerformer.Equip : MenuPerformer.Unlock)); }
+        internal void Shrug() { if (fitting) performer?.Play(MenuPerformer.Shrug); }
 
         internal RenderTexture Output => frame;
         internal void SetVisible(bool visible)
@@ -178,8 +184,8 @@ namespace HijackHighway.UI
             previousAct = act;
             nextAction = choices.Next(6,11);
             if (act == 0) performer.Play(MenuPerformer.Toss);
-            else if (act == 1) performer.Play(MenuPerformer.Taunt);
-            else performer.Play(choices.Next(2)==0 ? MenuPerformer.Cardio : MenuPerformer.Groove,3.2f);
+            else if (act == 1) performer.Play(MenuPerformer.Look);
+            else performer.Play(choices.Next(2)==0 ? MenuPerformer.Cardio : MenuPerformer.Groove);
         }
 
         Transform Node(string name)
@@ -329,8 +335,7 @@ namespace HijackHighway.UI
             }
             else if (performer != null)
             {
-                if (inspected) performer.Play(MenuPerformer.Agree,2.2f);
-                inspected = true;
+                performer.Play(MenuPerformer.Approve);
             }
             angle=125; velocity=flash=zoom=0; idle=2;
             pitch=targetPitch=15f;

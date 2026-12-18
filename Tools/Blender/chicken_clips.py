@@ -48,12 +48,13 @@ def jumping():
 
 
 # ---------- Landing: impact squash, wings out, settle into Riding (45f) ----------
+# Shallow on purpose: the game adds its own landing crouch while RoofBalanceIK pins the feet.
 def landing():
-    impact = P_(RIDE, hips=(0.03, -0.22), pitch=34, flap=75, fore=35, hand=20, sweep=-5, head=(-32, 0, 0),
+    impact = P_(RIDE, hips=(0.02, -0.13), pitch=26, flap=75, fore=35, hand=20, sweep=-5, head=(-32, 0, 0),
                 neck=(-2, 0, 0), chest=(10, 0, 0), feet={'Left': (-0.20, 0.13), 'Right': (0.06, 0.13)})
     bounce = P_(RIDE, hips=(0.0, -0.06), pitch=14, flap=30, fore=0, head=(-8, 0, 0))
     keys = [(1, P_(RIDE, hips=(0, -0.02), flap=60, feet={'Left': (-0.22, 0.13), 'Right': (0.04, 0.13)})),
-            (5, impact), (10, P_(impact, hips=(0.03, -0.20), flap=55)), (18, bounce),
+            (5, impact), (10, P_(impact, hips=(0.02, -0.12), flap=55)), (18, bounce),
             (26, P_(RIDE, flapL=55, flapR=55, fore=25)), (34, P_(RIDE, flap=38)), (46, RIDE)]
     return build('Landing', keys)
 

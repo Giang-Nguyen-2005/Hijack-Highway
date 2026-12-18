@@ -19,6 +19,8 @@ namespace HijackHighway.Gameplay.Player
             rig.SetLookAtWeight(0f);
             Clear(AvatarIKGoal.LeftFoot);
             Clear(AvatarIKGoal.RightFoot);
+            rig.SetIKHintPositionWeight(AvatarIKHint.LeftKnee,0);
+            rig.SetIKHintPositionWeight(AvatarIKHint.RightKnee,0);
             var state = GameSessionManager.Instance?.CurrentState;
             if (state != SessionState.Playing && state != SessionState.Paused) return;
             var car = Rider.CurrentVehicle;
@@ -36,9 +38,22 @@ namespace HijackHighway.Gameplay.Player
             rig.bodyPosition += shift + Vector3.up * (height - Compression);
             Plant(AvatarIKGoal.LeftFoot,left+shift,leftY);
             Plant(AvatarIKGoal.RightFoot,right+shift,rightY);
+            // Pull the knees forward: with foot IK, Unity picks the knee bend from the bind pose,
+            // and Meshy rigs with near-straight bind legs folded backward on landing.
+            Hint(AvatarIKHint.LeftKnee,HumanBodyBones.LeftLowerLeg,shift);
+            Hint(AvatarIKHint.RightKnee,HumanBodyBones.RightLowerLeg,shift);
             float steer = Mathf.Clamp(car.Velocity.x / 12f,-1f,1f);
             rig.SetLookAtWeight(.54f,.16f,.65f,0f,.68f);
             rig.SetLookAtPosition(roof + new Vector3(steer*3f,1.55f,8f));
+        }
+
+        private void Hint(AvatarIKHint hint,HumanBodyBones knee,Vector3 shift)
+        {
+            var bone = rig.GetBoneTransform(knee);
+            if (bone == null) return;
+            var forward = Vector3.ProjectOnPlane(rig.bodyRotation * Vector3.forward,Vector3.up).normalized;
+            rig.SetIKHintPositionWeight(hint,.85f);
+            rig.SetIKHintPosition(hint,bone.position + shift + forward * .45f);
         }
 
         private void Clear(AvatarIKGoal goal)
