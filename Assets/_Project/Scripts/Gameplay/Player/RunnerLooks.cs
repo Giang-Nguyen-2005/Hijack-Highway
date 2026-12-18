@@ -22,8 +22,11 @@ namespace HijackHighway.Gameplay.Player
             new("scout","Street Thief","CLASSIC",1500,0xffb13b),
             new("frost","Frostbyte","RARE",3500,0x58ddff),
             new("pulse","Night Pulse","EPIC",7500,0xff5496),
-            new("gold","Gold Rush","LEGENDARY",15000,0xffc12a)
+            new("gold","Gold Rush","LEGENDARY",15000,0xffc12a),
+            new("chicken","Chicken Champion","MYTHIC",20000,0xff4b2b)
         };
+        // Recolours of the Street Dive rig; other looks keep their own textures.
+        internal static bool Dyed(int i) => i>=2 && All[i].id!="chicken";
         internal static JsonSaveService Save => ServiceLocator.TryGet<ISaveService>(out var save) ? save as JsonSaveService : null;
         internal static int Selected
         {
@@ -36,11 +39,12 @@ namespace HijackHighway.Gameplay.Player
             }
         }
         internal static GameObject Prefab(int i) =>
-            Resources.Load<GameObject>(i==1 ? "Characters/Thief_Visual" : "Characters/StreetDive");
+            Resources.Load<GameObject>(i==1 ? "Characters/Thief_Visual" :
+                All[i].id=="chicken" ? "Characters/Chicken_Visual" : "Characters/StreetDive");
 
         internal static void Style(GameObject actor,int index)
         {
-            if(index<2) return;
+            if(!Dyed(index)) return;
             var shader=Resources.Load<Shader>("HighwayUI/Duotone");
             if(!shader || !shader.isSupported) return;
             var lifetime=actor.AddComponent<LookMaterials>();

@@ -336,8 +336,9 @@ namespace HijackHighway.UI
             for(int i=0;i<samples.Length;i++)
             {
                 int j=i;
-                float x=(i-2)*190;
-                var slot=Key(w,"0"+(i+1),x,-486,163,114,Panel,()=>SelectLook(j),"Hood",35);
+                float step=Mathf.Min(190f,1010f/samples.Length);
+                float x=(i-(samples.Length-1)*.5f)*step;
+                var slot=Key(w,"0"+(i+1),x,-486,Mathf.Min(163f,step-18f),114,Panel,()=>SelectLook(j),"Hood",35);
                 slot.transform.Find("Hood").GetComponent<Image>().color=RunnerLooks.All[i].accent;
                 samples[i]=Art(w,"Selected",x,-559,120,7,Ice,null);
             }
@@ -373,9 +374,9 @@ namespace HijackHighway.UI
             tier.text=item.tier;
             tier.color=item.accent;
             for(int i=0;i<samples.Length;i++) samples[i].enabled=i==preview;
-            var dye=preview>=2 ? Resources.Load<Shader>("HighwayUI/Duotone") : null;
+            var dye=RunnerLooks.Dyed(preview) ? Resources.Load<Shader>("HighwayUI/Duotone") : null;
             bool available=data!=null && lobby!=null && rooftop.enabled && rooftop.texture==lobby.Output &&
-                RunnerLooks.Prefab(preview) && (preview<2 || (dye && dye.isSupported));
+                RunnerLooks.Prefab(preview) && (!RunnerLooks.Dyed(preview) || (dye && dye.isSupported));
             bool owned=available && data.ownedLooks.Contains(item.id);
             bool equipped=owned && data.equippedLook==item.id;
             int missing=available ? item.price-data.totalCoins : 0;
