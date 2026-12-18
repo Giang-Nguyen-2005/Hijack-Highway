@@ -605,7 +605,9 @@ namespace HijackHighway.UI
                 int price=CasualUpgradeHelper.StuntPrice(id);
                 stuntButtons[i].interactable = rank < max && coins >= price;
                 for(int k=0;k<3;k++) stuntTicks[i,k].color=k<rank ? Ink : new Color(.07f,.1f,.14f,.24f);
-                if(prints.TryGetValue(rank==max ? "EquippedStroke" : "PrimaryButton",out var stamp))
+                if(stuntButtons[i].GetComponent<ComicButton>())
+                    ComicButton.SetKind(stuntButtons[i],rank==max ? ComicKind.PrimaryTick : ComicKind.Primary);
+                else if(prints.TryGetValue(rank==max ? "EquippedStroke" : "PrimaryButton",out var stamp))
                     stuntStamps[i].sprite=stamp;
                 stuntLabels[i].text=rank==max ? "MAX" : $"{price:N0} COINS";
             }

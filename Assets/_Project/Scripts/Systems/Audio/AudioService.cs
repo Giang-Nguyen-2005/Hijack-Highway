@@ -12,7 +12,7 @@ namespace HijackHighway.Systems.Audio
 {
     /// <summary>
     /// Store-Grade Audio Service powered by Resources/Audio/AudioLibraryConfig:
-    /// - Smooth BGM crossfading: Lobby (nhac_sanh) <-> Gameplay (retro-funk-groove) <-> Zone 3+ Overdrive (wild-splatter)
+    /// - Smooth BGM crossfading: Lobby (nhac_sanh) <-> run playlist (AudioLibrarySO.runPlaylist), each track plays through then overlap-crossfades into the next
     /// - Dedicated Coin SFX channel with streak pitch-scaling so coins never distort Jump/Hijack/Crash SFX
     /// - Real WAV SFX playback (click, coin, jump, hijack, crash, siren) with procedural synth fallback for unmapped cues
     /// - Constant music tempo and GameOver volume ducking
@@ -54,6 +54,9 @@ namespace HijackHighway.Systems.Audio
         private AudioClip synthStampImpactClip;
 
         private Coroutine bgmCrossfadeCoroutine;
+        private AudioSource bgmTailSource; // previous track while a playlist crossfade overlaps
+        private const float PlaylistCrossfadeSeconds = 2.6f;
+        private int playlistIndex = -1;
         private float bgmDuckMultiplier = 1.0f;
         private float coinStreakPitch = 1.0f;
         private float lastCoinTime = -10f;
@@ -159,6 +162,8 @@ namespace HijackHighway.Systems.Audio
 
         private void Update()
         {
+            // Runs in pause/game over too, so a track ending mid-pause still hands over to the next.
+            AdvancePlaylistIfEnding();
             if (GameSessionManager.Instance?.CurrentState != SessionState.Playing) return;
             float now = UnityEngine.Time.unscaledTime;
             float dt = UnityEngine.Time.unscaledDeltaTime;
@@ -222,6 +227,11 @@ namespace HijackHighway.Systems.Audio
                 bgmSource.loop = true;
                 bgmSource.playOnAwake = false;
             }
+            bgmTailSource = gameObject.AddComponent<AudioSource>();
+            bgmTailSource.playOnAwake = false;
+            bgmTailSource.loop = true;
+            bgmTailSource.outputAudioMixerGroup = bgmSource.outputAudioMixerGroup;
+            bgmTailSource.priority = bgmSource.priority;
 
             if (sfxSource == null)
             {
@@ -352,8 +362,8 @@ namespace HijackHighway.Systems.Audio
 
                 case SessionState.Playing:
                     bgmDuckMultiplier = 1.0f;
-                    bool inHighZone = HighwayZoneDirector.Instance != null && HighwayZoneDirector.Instance.CurrentZoneNumber >= 3;
-                    AudioClip runClip = (inHighZone && customIntenseBgmClip != null) ? customIntenseBgmClip : customBgmClip;
+                    // Resume (unpause/revive) keeps the current run track; a fresh run starts the next playlist track.
+                    AudioClip runClip = IsRunTrack(bgmSource.clip) ? bgmSource.clip : NextRunTrack();
                     CrossfadeToBGM(runClip != null ? runClip : customLobbyBgmClip);
                     break;
 
@@ -370,17 +380,92 @@ namespace HijackHighway.Systems.Audio
             }
         }
 
-        private void CrossfadeToBGM(AudioClip targetClip)
+        private bool IsRunTrack(AudioClip clip)
+        {
+            if (clip == null) return false;
+            AudioClip[] list = audioLibrary != null ? audioLibrary.runPlaylist : null;
+            if (list == null || list.Length == 0) return clip == customBgmClip;
+            return System.Array.IndexOf(list, clip) >= 0;
+        }
+
+        /// <summary>Advances the run playlist, skipping empty slots. Falls back to the gameplay BGM.</summary>
+        private AudioClip NextRunTrack()
+        {
+            AudioClip[] list = audioLibrary != null ? audioLibrary.runPlaylist : null;
+            if (list != null)
+            {
+                for (int i = 0; i < list.Length; i++)
+                {
+                    playlistIndex = (playlistIndex + 1) % list.Length;
+                    if (list[playlistIndex] != null) return list[playlistIndex];
+                }
+            }
+            return customBgmClip;
+        }
+
+        /// <summary>When the current run track nears its end, crossfade into the next one in the playlist.</summary>
+        private void AdvancePlaylistIfEnding()
+        {
+            if (bgmCrossfadeCoroutine != null || bgmSource == null || !bgmSource.isPlaying) return;
+            AudioClip clip = bgmSource.clip;
+            if (!IsRunTrack(clip) || clip.length <= PlaylistCrossfadeSeconds * 2f) return;
+            if (bgmSource.time < clip.length - PlaylistCrossfadeSeconds) return;
+
+            AudioClip next = NextRunTrack();
+            // Single-track playlist: the source loops on its own.
+            if (next != null && next != clip) CrossfadeToBGM(next, PlaylistCrossfadeSeconds);
+        }
+
+        private void CrossfadeToBGM(AudioClip targetClip, float fadeSeconds = 0.5f)
         {
             if (targetClip == null || bgmSource == null) return;
             if (bgmSource.clip == targetClip && bgmSource.isPlaying)
             {
-                RefreshSourceVolumes();
+                // A crossfade towards this same clip is already running: let it finish.
+                if (bgmCrossfadeCoroutine == null) RefreshSourceVolumes();
                 return;
             }
 
             if (bgmCrossfadeCoroutine != null) StopCoroutine(bgmCrossfadeCoroutine);
-            bgmCrossfadeCoroutine = StartCoroutine(CrossfadeRoutine(targetClip, 0.5f));
+            bgmCrossfadeCoroutine = null;
+            if (bgmTailSource != null && bgmTailSource.isPlaying) bgmTailSource.Stop();
+
+            bool overlap = fadeSeconds >= 1f && bgmTailSource != null && bgmSource.isPlaying && bgmSource.volume > 0.01f;
+            bgmCrossfadeCoroutine = StartCoroutine(overlap
+                ? OverlapCrossfadeRoutine(targetClip, fadeSeconds)
+                : CrossfadeRoutine(targetClip, fadeSeconds));
+        }
+
+        /// <summary>
+        /// Equal-power crossfade: the old track keeps playing on the tail source and fades out
+        /// while the new one fades in from its start, so district changes never dip to silence.
+        /// </summary>
+        private IEnumerator OverlapCrossfadeRoutine(AudioClip nextClip, float fadeSeconds)
+        {
+            (bgmSource, bgmTailSource) = (bgmTailSource, bgmSource);
+            float tailStart = bgmTailSource.volume;
+
+            bgmSource.pitch = 1f;
+            bgmSource.clip = nextClip;
+            bgmSource.loop = true;
+            bgmSource.volume = 0f;
+            if (IsBGMEnabled) bgmSource.Play();
+
+            float t = 0f;
+            while (t < fadeSeconds)
+            {
+                t += UnityEngine.Time.unscaledDeltaTime;
+                float k = Mathf.Clamp01(t / fadeSeconds);
+                float target = IsBGMEnabled ? bgmVolume * bgmDuckMultiplier : 0f;
+                bgmSource.volume = target * Mathf.Sin(k * Mathf.PI * 0.5f);
+                bgmTailSource.volume = IsBGMEnabled ? tailStart * Mathf.Cos(k * Mathf.PI * 0.5f) : 0f;
+                yield return null;
+            }
+
+            bgmTailSource.Stop();
+            bgmTailSource.clip = null;
+            RefreshSourceVolumes();
+            bgmCrossfadeCoroutine = null;
         }
 
         private IEnumerator CrossfadeRoutine(AudioClip nextClip, float fadeSeconds)
@@ -504,12 +589,6 @@ namespace HijackHighway.Systems.Audio
         private void HandleZoneEntered(int zone, string zoneName, int coins)
         {
             PlaySFX(synthPowerupClip, 1.0f);
-
-            // Switch to high-energy Wild Splatter track from Zone 3 (Neon Midnight) onward!
-            if (zone >= 3 && customIntenseBgmClip != null)
-            {
-                CrossfadeToBGM(customIntenseBgmClip);
-            }
         }
 
         private void HandleCoinCollected(Vector3 pos, int val)
@@ -541,6 +620,9 @@ namespace HijackHighway.Systems.Audio
 
         public void StopBGM()
         {
+            if (bgmCrossfadeCoroutine != null) StopCoroutine(bgmCrossfadeCoroutine);
+            bgmCrossfadeCoroutine = null;
+            if (bgmTailSource != null) bgmTailSource.Stop();
             if (bgmSource != null && bgmSource.isPlaying) bgmSource.Stop();
         }
 
@@ -615,6 +697,7 @@ namespace HijackHighway.Systems.Audio
         private void RefreshSourceVolumes()
         {
             if (bgmSource != null) bgmSource.volume = IsBGMEnabled ? (bgmVolume * bgmDuckMultiplier) : 0f;
+            if (bgmTailSource != null && !IsBGMEnabled) bgmTailSource.volume = 0f;
             if (sfxSource != null) sfxSource.volume = IsSFXEnabled ? sfxVolume : 0f;
             if (turnSource != null) turnSource.volume = IsSFXEnabled ? sfxVolume : 0f;
             if(accents) accents.volume=IsSFXEnabled ? sfxVolume : 0;

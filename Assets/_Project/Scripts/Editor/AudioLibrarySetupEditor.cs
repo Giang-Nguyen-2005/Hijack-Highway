@@ -20,7 +20,7 @@ namespace HijackHighway.Editor
         private const string CONFIG_ASSET_PATH = RESOURCES_AUDIO_DIR + "/AudioLibraryConfig.asset";
 
         private const string SETUP_VERSION_KEY = "HijackHighway_AudioLibraryVersion";
-        private const int CURRENT_VERSION = 1;
+        private const int CURRENT_VERSION = 3;
 
         static AudioLibrarySetupEditor()
         {
@@ -63,6 +63,15 @@ namespace HijackHighway.Editor
             lib.gameplayBgm = LoadAndOptimizeBgm($"{BGM_DIR}/moodmode-retro-funk-groove-and-upbeat-274955.mp3");
             lib.intenseZoneBgm = LoadAndOptimizeBgm($"{BGM_DIR}/moodmode-wild-splatter-179329.mp3");
 
+            // Run playlist: each track plays through, then crossfades into the next.
+            lib.runPlaylist = new[]
+            {
+                lib.gameplayBgm,
+                LoadAndOptimizeBgm($"{BGM_DIR}/moodmode-quirky-retro-funk-236124.mp3"),
+                LoadAndOptimizeBgm($"{BGM_DIR}/moodmode-the-typo-281337.mp3"),
+                lib.intenseZoneBgm
+            };
+
             // 2. Optimize & Wire SFX Clips (DecompressOnLoad + Mono = instant playback, 50% smaller RAM!)
             lib.clickSfx = LoadAndOptimizeSfx($"{SFX_DIR}/click.wav");
             lib.coinSfx = LoadAndOptimizeSfx($"{SFX_DIR}/coin.wav");
@@ -74,7 +83,7 @@ namespace HijackHighway.Editor
             EditorUtility.SetDirty(lib);
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
-            Debug.Log("[AudioLibrarySetupEditor] Optimized and wired all 3 BGM + 6 SFX clips into Resources/Audio/AudioLibraryConfig.asset!");
+            Debug.Log("[AudioLibrarySetupEditor] Optimized and wired all BGM (lobby + 4-track run playlist) + 6 SFX clips into Resources/Audio/AudioLibraryConfig.asset!");
         }
 
         private static AudioClip LoadAndOptimizeBgm(string assetPath)

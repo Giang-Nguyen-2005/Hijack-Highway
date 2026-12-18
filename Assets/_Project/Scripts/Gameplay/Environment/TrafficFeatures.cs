@@ -10,6 +10,7 @@ namespace HijackHighway.Gameplay.Environment
     {
         private enum Feature { None, MoneyTruck, Carrier, Convoy, Rain, WrongWay, RampRelay, StreetRace, Chaos, AirPatrol }
         internal static event System.Action AirDodged,AirHit,AirEscaped;
+        internal static event System.Action AirStarted;
         internal float RotorPan => airUnit?.Pan ?? 0;
         private PatrolAir airUnit;
         internal float Searchlight => airUnit?.Illumination ?? 0;
@@ -35,6 +36,7 @@ namespace HijackHighway.Gameplay.Environment
             airPaid=false;
             featureAge=airDiversion=0;
             airUnit.Hide();
+            AirStarted?.Invoke();
             if(ServiceLocator.TryGet<IAudioService>(out var audio) && audio.IsSFXEnabled)
                 audio.PlaySFX(signal,.55f);
             OnActionBannerGlobal?.Invoke("AIR PATROL  /  DODGE OR HIJACK",Color.yellow);

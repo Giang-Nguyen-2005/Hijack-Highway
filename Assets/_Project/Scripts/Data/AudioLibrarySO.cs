@@ -14,6 +14,9 @@ namespace HijackHighway.Data
         public AudioClip gameplayBgm;
         public AudioClip intenseZoneBgm;
 
+        [Tooltip("Run music playlist: each track plays to its end, then crossfades into the next one. Empty slots are skipped; an empty list falls back to gameplay BGM.")]
+        public AudioClip[] runPlaylist = new AudioClip[4];
+
         [Header("Sound Effects (DecompressOnLoad)")]
         public AudioClip clickSfx;
         public AudioClip coinSfx;

@@ -21,7 +21,7 @@ namespace HijackHighway.UI
         private RectTransform panel;
         private const float CutDuration = 1.30f;
         private float elapsed=-1f, sharedCooldown, pendingEscape;
-        private bool airSeen, manualCut;
+        private bool airSeen, manualCut, pendingRush, recordDue;
         private float feverCooldown, cutGap, pendingFever, pendingWings;
         private int cutKind, escapeCount, previousCutFlags;
         private const string CutPath="HighwayUI/CutinsV3/";
@@ -139,7 +139,7 @@ namespace HijackHighway.UI
             if(director && escapeCount!=director.EscapeCount)
             {
                 escapeCount=director.EscapeCount;
-                pendingEscape=2.5f;
+                pendingEscape=6f;
             }
             pendingEscape=Mathf.Max(0,pendingEscape-dt);
             int flags=(CasualUpgradeHelper.ActiveFeverPowerupTimer>0 ? Bit(CutIn.Fever) : 0) |
@@ -153,18 +153,24 @@ namespace HijackHighway.UI
             pendingFever=!Has(flags, CutIn.Fever) ? 0f : Has(edge, CutIn.Fever) ? 3f : Mathf.Max(0,pendingFever-dt);
             bool wingsReady=pendingWings>0;
             bool feverReady=pendingFever>0 && feverCooldown<=0;
-            if(!busy && elapsed<0 && cutGap<=0 && playerController &&
+            // Milestones are latched: a one-frame edge used to be lost whenever the player was
+            // mid-jump, another strip was on screen, or the shared 22s cooldown was running.
+            if(Has(edge, CutIn.Rush)) pendingRush=true;
+            if(!rush) pendingRush=false;
+            if(Has(edge, CutIn.Record)) recordDue=true;
+            // Rush only lasts a few hops, so it may follow another strip without the 4s gap.
+            if(!busy && elapsed<0 && (cutGap<=0 || pendingRush) && playerController &&
                 (rush || playerController.CurrentState==playerController.RidingState))
             {
                 CutIn selected = CutIn.None;
-                if (wingsReady) selected = CutIn.Wings;
+                if (pendingRush) selected = CutIn.Rush;
+                else if (wingsReady) selected = CutIn.Wings;
+                else if (pendingEscape > 0) selected = CutIn.Escape;
+                else if (recordDue) selected = CutIn.Record;
                 else if (sharedCooldown <= 0)
                 {
-                    if (pendingEscape > 0) selected = CutIn.Escape;
-                    else if (Has(edge, CutIn.Rush)) selected = CutIn.Rush;
-                    else if (airActive && !airSeen && director.AirSeconds > 10) selected = CutIn.Police;
+                    if (airActive && !airSeen && director.AirSeconds > 10) selected = CutIn.Police;
                     else if (Has(edge, CutIn.Cash)) selected = CutIn.Cash;
-                    else if (Has(edge, CutIn.Record)) selected = CutIn.Record;
                 }
                 if (selected == CutIn.None && feverReady) selected = CutIn.Fever;
                 if (selected != CutIn.None)
@@ -172,8 +178,10 @@ namespace HijackHighway.UI
                     if (selected == CutIn.Fever) { pendingFever = 0; feverCooldown = Cooldown; }
                     if (selected == CutIn.Wings) pendingWings = 0;
                     if (selected == CutIn.Police) airSeen = true;
+                    if (selected == CutIn.Rush) pendingRush = false;
+                    if (selected == CutIn.Escape) pendingEscape = 0;
+                    if (selected == CutIn.Record) recordDue = false;
                     cutGap = MinimumGap;
-                    pendingEscape = 0;
                     sharedCooldown = Cooldown;
                     PlayStrip(selected);
                 }
@@ -193,7 +201,7 @@ namespace HijackHighway.UI
             if (!paused)
             {
                 sharedCooldown=pendingEscape=0;
-                airSeen=false;
+                airSeen=pendingRush=recordDue=false;
                 pendingFever=pendingWings=feverCooldown=cutGap=0f;
                 previousCutFlags=0;
                 escapeCount=HighwayActionDirector.Instance?.EscapeCount ?? 0;

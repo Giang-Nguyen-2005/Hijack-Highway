@@ -151,21 +151,25 @@ namespace HijackHighway.UI
             UnityEngine.Events.UnityAction run,string icon=null,float size=36,bool stacked=false)
         {
             var root=Box(parent,name,x,y,w,h);
-            bool paper=(fill==Gold || fill==Ice) && w>=300;
-            if (!paper) Art(root,"Depth",0,-7,w,h,Color.Lerp(fill,Ink,.48f));
-            var face=paper ? Print(root,fill==Gold ? "PrimaryButton" : "EquippedStroke",0,0,w,h,true)
+            bool comic=ComicButton.Available;
+            var kind=ComicButton.KindFor(name,fill);
+            bool paper=!comic && (fill==Gold || fill==Ice) && w>=300;
+            if (!comic && !paper) Art(root,"Depth",0,-7,w,h,Color.Lerp(fill,Ink,.48f));
+            var face=comic ? ComicButton.Build(root,kind,w,h)
+                : paper ? Print(root,fill==Gold ? "PrimaryButton" : "EquippedStroke",0,0,w,h,true)
                 : Art(root,"Face",0,0,w,h,fill);
             face.raycastTarget=true;
             var btn=root.gameObject.AddComponent<Button>();
             btn.targetGraphic=face;
             var palette=btn.colors;
-            palette.disabledColor=paper ? new Color(.86f,.86f,.86f,.93f) : new Color(.66f,.71f,.79f,1);
+            palette.disabledColor=comic || paper ? new Color(.86f,.86f,.86f,.93f) : new Color(.66f,.71f,.79f,1);
             btn.colors=palette;
             btn.navigation=new Navigation {mode=Navigation.Mode.None};
             root.gameObject.AddComponent<JuicyButtonAnimator>();
             if(run!=null) btn.onClick.AddListener(run);
-            bool bright=fill==Gold || fill==Ice;
+            bool bright=comic ? ComicButton.Bright(kind) : fill==Gold || fill==Ice;
             var fg=bright ? Ink : Cream;
+            if(comic && kind==ComicKind.Back) icon=null; // the arrow is part of the shape
             float side=icon!=null && !stacked ? Mathf.Min(h*.49f,62) : 0;
             if(icon!=null)
             {
@@ -382,6 +386,7 @@ namespace HijackHighway.UI
             int missing=available ? item.price-data.totalCoins : 0;
             status.color=equipped ? Ice : Soft;
             purchase.interactable=available && !equipped && (owned || missing<=0);
+            ComicButton.SetKind(purchase,equipped ? ComicKind.PrimaryTick : ComicKind.Primary);
             price.text=!available ? "UNAVAILABLE" : equipped ? "EQUIPPED" : owned ? "EQUIP" :
                 confirmed==preview ? $"CONFIRM   /   {item.price:N0} COINS" : $"BUY   /   {item.price:N0} COINS";
             status.text=!available ? "Preview unavailable" : owned ? "In your collection" :
@@ -402,6 +407,7 @@ namespace HijackHighway.UI
             {
                 ShowPrice();
                 status.text="Purchase failed. No coins spent.";
+                lobby?.Shrug();
                 return;
             }
             var rider=FindFirstObjectByType<PlayerVisualAnimator>();
