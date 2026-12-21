@@ -1,6 +1,21 @@
 # Hijack Highway
 
-A portrait arcade endless runner built in Unity and C#. Jump between moving vehicles, manage fuel and chain hijacks while evading police.
+**Unity 6 LTS · C# · URP · Input System · TextMeshPro**<br>
+Portrait arcade endless runner · In development
+
+Your fuel is running out. Pick a moving car, leap from the roof and time the catch. Chain clean landings to unlock aerial tricks, swing above traffic with Green Hook and escape a police pursuit.
+
+[Engineering walkthrough and sequence diagram](ARCHITECTURE.md) · [Mission checks](Tests/MissionChecks/Program.cs)
+
+## A 60-second source tour
+
+1. [Lock a target](Assets/_Project/Scripts/Gameplay/Player/PlayerFSM/LandingTargetSelector.cs) using the vehicle footprint and the previous selection to keep a crowded landing ring readable.
+2. [Track the moving roof](Assets/_Project/Scripts/Gameplay/Player/PlayerFSM/SlowMoJumpingState.cs) and validate its spawn generation during the dive. A pooled object may have been reused while the player was airborne.
+3. [Award the catch](Assets/_Project/Scripts/Gameplay/Managers/CatchPayout.cs) after landing. The combo uses the time the target was locked, so the final animation cannot cost the player a valid streak.
+
+## Performance notes
+
+A [historical traffic benchmark](Tests/Performance/Perf42.md) recorded **149 → 97 draw calls** in the Windows Unity Editor at Mobile quality, 1076×605. The two 30-second drives had different traffic. Frame-time P95 was 17.81 → 18.06 ms. Android performance remains unverified.
 
 [Performance measurements and reproducible benchmark](Tests/Performance/README.md) · WebGL and Unity Editor
 
@@ -12,8 +27,9 @@ A portrait arcade endless runner built in Unity and C#. Jump between moving vehi
 
 ## Gameplay
 
-- Drag to steer and release to catch another vehicle.
-- Build Fever through hijacks and near misses. Look for marked vehicles to earn Wingsuit or Bounce Rush.
+- Hold and drag to steer. Release to jump, then tap when a vehicle enters the landing ring.
+- Tap a nearby eligible vehicle for a direct transfer. With Wingsuit, drag to aim and release to catch.
+- Build Fever through hijacks and near misses. Catch marked vehicles to activate Wingsuit, Bounce Rush or Green Hook.
 - Navigate police pursuits and helicopter encounters, then review crash photos after a run.
 
 ## Source guide

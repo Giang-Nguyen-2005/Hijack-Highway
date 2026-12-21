@@ -583,7 +583,7 @@ namespace HijackHighway.Gameplay.Environment
             }
         }
 
-        private static Mesh BuildLowPolyCoinMesh(float radius, float halfThickness, int sides)
+        internal static Mesh BuildLowPolyCoinMesh(float radius, float halfThickness, int sides)
         {
             Mesh mesh = new Mesh { name = "LowPolyGoldCoin" };
             List<Vector3> verts = new List<Vector3>();

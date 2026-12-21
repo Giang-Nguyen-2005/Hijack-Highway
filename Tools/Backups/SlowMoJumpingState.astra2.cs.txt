@@ -1,0 +1,728 @@
+using HijackHighway.Core;
+using HijackHighway.Gameplay.Environment;
+using HijackHighway.Gameplay.Managers;
+using HijackHighway.Gameplay.Vehicles;
+using UnityEngine;
+
+namespace HijackHighway.Gameplay.Player.PlayerFSM
+{
+    // Standard jump catches on press. Wingsuit reserves the drag for steering and catches on release.
+    public class SlowMoJumpingState : PlayerBaseState
+    {
+        private const float AIR_GLIDE_DURATION = 1.60f;
+        private const float AIR_GLIDE_DISTANCE = 25.0f;
+        private const float AIR_PEAK_HEIGHT = 4.9f;
+        private const float LANDING_RING_RADIUS = 3.05f;
+        private const float RING_EDGE_FORGIVENESS = 0.50f;
+        private const float RING_FORWARD_LEAD = 3.0f;
+        private float diveDuration = .205f, diveArch;
+        private const float TOUCH_ARM_DELAY = 0.08f;
+
+        private BaseVehicle abandonedVehicle;
+        private BaseVehicle explicitTarget;
+        private BaseVehicle lockedDiveTarget;
+
+        private Vector3 startJumpPos;
+        private Vector3 diveStartPos;
+        private float airTimer;
+        private bool exitShield;
+        private float catchBuffer;
+        private BaseVehicle recentTarget;
+        private int recentVersion;
+        private float lastLockTime;
+        private float diveTimer;
+        private bool isDiving;
+        private bool isSubscribed;
+
+        private static readonly Collider[] scanBuffer = new Collider[24];
+
+        public Vector3 LandingRingCenter { get; private set; }
+        private float rangeScale, gloveBonus, desiredX, glideDuration;
+        private int wingRank, targetVersion;
+        public bool IsRush { get; private set; }
+        internal int RushHops => rushHits;
+        internal float RushHopSeconds => .48f - .042f*rushHits;
+        private int rushHits;
+        private float hopAge;
+        internal static event System.Action<Vector3,bool> RushImpact;
+
+        internal void StartRush(BaseVehicle first)
+        {
+            IsRush = true;
+            rushHits = 0;
+            explicitTarget = first;
+            Controller.TransitionToState(this);
+        }
+
+        private void AimRush(BaseVehicle car)
+        {
+            SetTimeScale(1f);
+            startJumpPos = Controller.transform.position;
+            CurrentCatchCandidate = car;
+            targetVersion = car.SpawnVersion;
+            hopAge = 0;
+        }
+
+        private void UpdateRush()
+        {
+            var car = CurrentCatchCandidate;
+            if (car == null || !car.isActiveAndEnabled || car.SpawnVersion != targetVersion || !car.CanBeHijacked)
+            {
+                var replacement = Controller.Traffic.NextStuntCar(Controller.transform.position,false);
+                if (replacement != null) { AimRush(replacement); return; }
+                // If traffic was cleared, give control back in a normal jump.
+                IsRush = false;
+                startJumpPos = Controller.transform.position;
+                SetTimeScale(GameConstants.DEFAULT_SLOWMO_TIMESCALE);
+                SubscribeInput();
+                return;
+            }
+            hopAge += Time.deltaTime;
+            float t = Mathf.Clamp01(hopAge / RushHopSeconds);
+            Vector3 roof = car.RoofPivot.position;
+            Vector3 pos = Vector3.Lerp(startJumpPos,roof,t);
+            pos.y += 4f*t*(1-t)*(rushHits == 4 ? 5.2f : 3.4f);
+            Controller.transform.position = pos;
+            Controller.transform.rotation = Quaternion.Euler(0,0,Mathf.Sin(t*Mathf.PI)*Mathf.Clamp((startJumpPos.x-roof.x)*4,-27,27));
+            LandingRingCenter = new Vector3(roof.x,.09f,roof.z);
+            if (t < 1f) return;
+
+            var next = rushHits < 4 ? Controller.Traffic.NextStuntCar(roof,false) : null;
+            // Reward each automatic hop without feeding the manual combo counter.
+            if (ScoreManager.Instance) ScoreManager.Instance.AddCoins(rushHits + 1);
+            RushImpact?.Invoke(roof,next == null);
+            if (next == null)
+            {
+                // The automatic landing must not advance the manual hijack or Perfect chains.
+                Controller.SetCurrentVehicle(car);
+                Controller.TransitionToState(Controller.RidingState);
+                car.PlayCatchLanding(1f);
+                car.GrantTemporaryInvulnerability(1.5f);
+                return;
+            }
+            car.SmashAway(startJumpPos);
+            rushHits++;
+            AimRush(next);
+        }
+
+        internal enum GrapplePhase { Fire, Latch, Land }
+        internal static event System.Action<Vector3, GrapplePhase> GrappleMoment;
+        internal const float LandingLead = 5f / 60f;
+
+        // Rhythm swing. Hold to fire the hook at the next roadside pole, let go to fly off with the
+        // pendulum's momentum. Letting go just past the bottom of the arc is a Perfect release: a speed
+        // boost, a short slow motion and coins. After the last pole the rider drops onto a car below.
+        internal const int PoleCount = 8;
+        private const float Gravity = 32f, Pump = 7f, MaxSpeed = 52f, MinForward = 12f, HookFlight = .13f;
+        private const float PerfectFrom = 4f, PerfectTo = 50f, ChainSeconds = 9f, DropHeight = 4.6f, ReelLength = 8.5f, HookedTimeScale = .78f;
+        private readonly Vector3[] poles = new Vector3[PoleCount];
+        private Vector3 velocity, fireStart;
+        private int attached = -1, lastPole, perfects;
+        private float ropeLength, hookAge, chainAge, freeAge, slowUntil, cruise;
+        private bool chainOver, ownSteer, recoveryJump, autoHook;
+
+        public bool IsSwinging { get; private set; }
+        public BaseVehicle SwingTarget => null;
+        internal Vector3 Pole(int index) => poles[index];
+        internal int AttachedPole => IsSwinging ? attached : -1;
+        /// The socket the next hold will grab, for the highlight.
+        internal int NextPole => IsSwinging && attached < 0 && !chainOver ? FindPole(Controller.transform.position) : -1;
+        internal bool SkyCast => IsSwinging && attached >= 0;
+        internal bool FreeFlight => IsSwinging && attached < 0;
+        internal float SkyLift => IsSwinging ? Mathf.InverseLerp(2f, 10f, Controller.transform.position.y) : 0f;
+        internal float TrickSeconds => .6f;
+        internal float SwingClipRate => 1f;
+        internal bool Releasing => false;
+        internal bool HookVisible => SkyCast;
+        internal bool HookLatched => SkyCast && hookAge >= HookFlight;
+        internal bool FinalDrop => FreeFlight && chainOver;
+        internal float HookTravel => Mathf.SmoothStep(0f, 1f, hookAge / HookFlight);
+        /// Degrees past straight down, positive once the rider swings ahead of the pole.
+        internal float SwingAngle
+        {
+            get
+            {
+                if (attached < 0) return 0f;
+                Vector3 d = Controller.transform.position - poles[attached];
+                return Mathf.Atan2(d.z, -d.y) * Mathf.Rad2Deg;
+            }
+        }
+        internal bool InPerfectWindow => HookLatched && velocity.z > 0f && SwingAngle >= PerfectFrom && SwingAngle <= PerfectTo;
+        internal float SwingProgress => SkyCast ? Mathf.InverseLerp(-50f, 60f, SwingAngle) : Mathf.Clamp01(freeAge / .8f);
+
+        internal Vector3 HandPosition
+        {
+            get
+            {
+                var hand = Controller.VisualAnimator != null ? Controller.VisualAnimator.RightHand : null;
+                return hand != null ? hand.position : Controller.transform.position + Vector3.up * 1.45f;
+            }
+        }
+
+        private bool Holding
+        {
+            get
+            {
+                var input = Controller.InputService;
+                return (input != null && input.IsHoldingTouch) ||
+                    UnityEngine.InputSystem.Keyboard.current?.spaceKey.isPressed == true;
+            }
+        }
+
+        private bool TryBeginSwing()
+        {
+            var traffic = Controller.Traffic;
+            if (IsRush || traffic == null || !traffic.GrappleActive ||
+                HighwayActionDirector.Instance?.JunctionLive == true) return false;
+            traffic.UseGrapple();
+            SetTimeScale(1f);
+            IsSwinging = true;
+            wingRank = 0;
+            glideDuration = AIR_GLIDE_DURATION;
+            explicitTarget = null;
+            attached = -1;
+            lastPole = -1;
+            perfects = 0;
+            chainAge = freeAge = 0f;
+            chainOver = false;
+            fireStart = Controller.transform.position;
+            desiredX = fireStart.x;
+            float speed = abandonedVehicle != null ? abandonedVehicle.CurrentForwardSpeed : 20f;
+            // Forward speed never drops under traffic speed; the rope only bends the path up and down.
+            cruise = Mathf.Clamp(speed + 4f, 30f, 36f);
+            velocity = new Vector3(0f, 14f, cruise);
+            float origin = ScoreManager.Instance != null ? ScoreManager.Instance.DistanceOriginZ : 0f;
+            int first = DistrictMesh.FirstSocket(fireStart.z - origin);
+            for (int i = 0; i < PoleCount; i++)
+                poles[i] = DistrictMesh.Socket(first + i) + Vector3.forward * (origin - .34f);
+            if (Controller.InputService != null)
+            {
+                Controller.InputService.OnSteerInput += SteerSwing;
+                ownSteer = true;
+            }
+            // The jump itself throws the first hook, so the swing starts at once instead of a short hop.
+            Attach(0, true);
+            HighwayActionDirector.RareMessage("HOLD  /  LET GO WHEN THE ROPE TURNS GOLD", RareRideController.GrappleTint);
+            return true;
+        }
+
+        private void SteerSwing(float delta)
+        {
+            if (Time.timeScale <= 0f) return;
+            float limit = GameConstants.HIGHWAY_STEER_LIMIT_X;
+            desiredX = Mathf.Clamp(desiredX + delta * 13f, -limit, limit);
+        }
+
+        private void EndSwingInput()
+        {
+            if (ownSteer && Controller.InputService != null) Controller.InputService.OnSteerInput -= SteerSwing;
+            ownSteer = false;
+        }
+
+        private int FindPole(Vector3 at)
+        {
+            int best = -1;
+            float cost = float.MaxValue;
+            for (int i = lastPole + 1; i < PoleCount; i++)
+            {
+                float dz = poles[i].z - at.z;
+                // Only poles you can hang under: ahead or just passed, and clearly above you.
+                if (dz < -3f || dz > 18f || at.y > poles[i].y - 2.5f) continue;
+                float weight = Mathf.Abs(dz - 10f);
+                if (weight < cost) { best = i; cost = weight; }
+            }
+            return best;
+        }
+
+        private void Attach(int index, bool auto = false)
+        {
+            attached = index;
+            autoHook = auto;
+            hookAge = 0f;
+            lastPole = index;
+            Vector3 gap = poles[index] - Controller.transform.position;
+            gap.x = 0f;
+            ropeLength = Mathf.Max(5f, gap.magnitude);
+            GrappleMoment?.Invoke(HandPosition, GrapplePhase.Fire);
+        }
+
+        private void Release()
+        {
+            float angle = SwingAngle;
+            bool perfect = HookLatched && velocity.z > 0f && angle >= PerfectFrom && angle <= PerfectTo;
+            attached = -1;
+            autoHook = false;
+            freeAge = 0f;
+            // A release throws you forward along the road, not straight up into the sky.
+            velocity.y = Mathf.Clamp(velocity.y, -4f, 5f);
+            if (perfect)
+            {
+                perfects++;
+                cruise = Mathf.Min(cruise + 3.5f, 42f);
+                velocity.y = Mathf.Max(velocity.y, 9.5f);
+                slowUntil = Time.unscaledTime + .19f;
+                int coins = 2 * perfects;
+                if (ScoreManager.Instance) ScoreManager.Instance.AddCoins(coins);
+                HighwayActionDirector.RareMessage(perfects > 1 ? $"PERFECT SWING x{perfects}  +{coins}" : $"PERFECT SWING  +{coins}",
+                    new Color(1f, .85f, .2f));
+                GrappleMoment?.Invoke(Controller.transform.position, GrapplePhase.Latch);
+            }
+            else if (angle < -4f)
+            {
+                cruise = Mathf.Max(cruise - 2f, 24f);
+                HighwayActionDirector.RareMessage("TOO EARLY", new Color(1f, .55f, .3f));
+            }
+            else if (angle > PerfectTo + 25f)
+            {
+                HighwayActionDirector.RareMessage("TOO LATE", new Color(1f, .55f, .3f));
+            }
+        }
+
+        private void UpdateSwing()
+        {
+            float dt = Time.deltaTime;
+            chainAge += Time.unscaledDeltaTime;
+            var player = Controller.transform;
+            Vector3 p = player.position;
+            if (!chainOver && (chainAge > ChainSeconds || p.z > poles[PoleCount - 1].z + 6f))
+            {
+                chainOver = true;
+                if (attached >= 0) Release();
+                Controller.Traffic?.PrepareSkyExit(p.z + velocity.z, 1f);
+                HighwayActionDirector.RareMessage("DROP ON A RIDE!", RareRideController.GrappleTint);
+            }
+
+            bool hold = Holding;
+            // An automatic hook (first throw or a safety catch) stays on until the player takes over by holding,
+            // or until the swing is well past the bottom, so nobody drops just because they did not press yet.
+            if (autoHook && hold) autoHook = false;
+            if (attached < 0 && !chainOver && freeAge >= .15f)
+            {
+                int pole = hold || velocity.y < 0f ? FindPole(p) : -1;
+                if (pole >= 0) Attach(pole, !hold);
+            }
+            else if (attached >= 0 && ((!hold && (!autoHook || (HookLatched && SwingAngle > PerfectTo + 20f))) ||
+                                       (HookLatched && (SwingAngle > 75f || p.z - poles[attached].z > 12f)))) Release();
+
+            float targetScale = Time.unscaledTime < slowUntil ? .55f : attached >= 0 ? HookedTimeScale : 1f;
+            float scale = Mathf.Lerp(Time.timeScale, targetScale, 1f - Mathf.Exp(-12f * Time.unscaledDeltaTime));
+            SetTimeScale(Mathf.Abs(scale - targetScale) < .001f ? targetScale : scale);
+
+            // Resolve cable tension in short steps, including the part of the frame before latch.
+            int steps = Mathf.Clamp(Mathf.CeilToInt(dt * 90f), 1, 12);
+            for (int i = 0; i < steps; i++)
+            {
+                if (attached >= 0) hookAge += Time.unscaledDeltaTime / steps;
+                else freeAge += dt / steps;
+                StepSwing(ref p, dt / steps);
+            }
+            player.position = p;
+
+            float pitch = -Mathf.Atan2(velocity.y, velocity.z) * Mathf.Rad2Deg * .35f;
+            float roll = attached >= 0 ? -Mathf.Clamp((poles[attached].x - p.x) * 3f, -24f, 24f) : -velocity.x * 1.5f;
+            Bank = Mathf.Clamp(velocity.x / 8f, -1f, 1f);
+            player.rotation = Quaternion.Slerp(player.rotation, Quaternion.Euler(pitch, Bank * 10f, roll),
+                1f - Mathf.Exp(-12f * dt));
+            LandingRingCenter = new Vector3(p.x, .09f, p.z + Mathf.Max(4f, velocity.z * .35f));
+
+            // Coming down free: drop onto the best car below, like a normal catch.
+            if (attached < 0 && velocity.y < 0f && p.y < DropHeight && (chainOver || freeAge > .6f))
+            {
+                var car = FindVehicleInLandingRing(LandingRingCenter, LandingRingRadius + 2.5f);
+                if (car == null && p.y < 1.6f) car = Controller.Traffic?.SkyLanding(p);
+                if (car != null) { FinishSwing(car); return; }
+                if (p.y <= .95f) { FinishSwing(null); return; }
+            }
+        }
+
+        private void StepSwing(ref Vector3 p, float dt)
+        {
+            velocity.y -= Gravity * dt;
+            float speed = cruise;
+            if (attached >= 0)
+            {
+                if (velocity.y < 0f) speed += Pump * .5f;
+                // Pull progressively during the throw. Never project Z back behind the camera's tracking point.
+                if (!HookLatched)
+                {
+                    velocity.y = Mathf.MoveTowards(velocity.y, lastPole == 0 ? 18f : 10f, 110f * dt);
+                }
+                else
+                {
+                    ropeLength = Mathf.MoveTowards(ropeLength, ReelLength, 26f * dt);
+                    Vector3 gap = poles[attached] - p;
+                    float length = Mathf.Sqrt(gap.y * gap.y + gap.z * gap.z);
+                    if (length > ropeLength && gap.y > 0f)
+                    {
+                        float outward = -(gap.z * velocity.z + gap.y * velocity.y) / length;
+                        float pull = 95f * (length - ropeLength) + 7f * outward;
+                        velocity.y += Mathf.Clamp(pull, 0f, 185f) * (gap.y / length) * dt;
+                    }
+                }
+            }
+            velocity.z = Mathf.MoveTowards(velocity.z, speed, 24f * dt);
+            velocity.x = Mathf.Lerp(velocity.x, (desiredX - p.x) * 3f, 1f - Mathf.Exp(-6f * dt));
+            if (velocity.sqrMagnitude > MaxSpeed * MaxSpeed) velocity = velocity.normalized * MaxSpeed;
+            p += velocity * dt;
+            p.x = Mathf.Clamp(p.x, -7.5f, 7.5f);
+            float floor = chainOver ? .9f : Mathf.SmoothStep(Mathf.Min(fireStart.y, 3.4f), 3.4f, chainAge / .32f);
+            if (p.y < floor) { p.y = floor; velocity.y = Mathf.Max(0f, velocity.y); }
+        }
+
+        private void FinishSwing(BaseVehicle car)
+        {
+            IsSwinging = false;
+            attached = -1;
+            EndSwingInput();
+            SetTimeScale(1f);
+            if (car == null)
+            {
+                Controller.VisualAnimator?.CancelGrapple();
+                Controller.TransitionToState(Controller.FallingState);
+                return;
+            }
+            GrappleMoment?.Invoke(car.RoofPivot.position, GrapplePhase.Land);
+            // A chain with a Perfect release lands as a Perfect catch.
+            airTimer = perfects > 0 ? glideDuration * .5f : 0f;
+            BeginDiveOntoVehicle(car);
+        }
+
+        public bool HasWings => wingRank > 0;
+        public float Bank { get; private set; }
+        public float LandingRingRadius => LANDING_RING_RADIUS + gloveBonus;
+        public float LaunchSpeed { get; private set; }
+        public float AirPressure => IsRush ? 1f : Mathf.Clamp01(
+            .14f + .34f * LaunchSpeed + .2f * FlightLift + .52f * DiveProgress);
+        public float GlideSeconds => airTimer;
+        // Lock the grade at the tap, before the dive starts.
+        public bool PerfectWindow => Mathf.Abs(airTimer - glideDuration * .5f) <= .145f;
+        public float FlightLift => Mathf.Sin(Mathf.PI*Mathf.Clamp01(airTimer/Mathf.Max(.01f,glideDuration)))*(1-DiveProgress);
+        public BaseVehicle CurrentCatchCandidate { get; private set; }
+        public bool IsDivingToTarget => isDiving;
+        internal bool CatchArmed => !IsSwinging && !isDiving && !IsRush && airTimer >= TOUCH_ARM_DELAY;
+        public float DiveProgress => isDiving ? Mathf.Clamp01(diveTimer / diveDuration) : 0.0f;
+        public bool HadCatchOpportunity => isDiving || CurrentCatchCandidate != null ||
+            (recentTarget != null && airTimer - lastLockTime <= 0.65f);
+        public BaseVehicle LastMissedVehicle
+        {
+            get
+            {
+                if (lockedDiveTarget != null) return lockedDiveTarget;
+                if (CurrentCatchCandidate != null) return CurrentCatchCandidate;
+                if (recentTarget != null) return recentTarget;
+                return abandonedVehicle;
+            }
+        }
+
+        public SlowMoJumpingState(PlayerController controller) : base(controller) { }
+
+        public void SetExplicitTarget(BaseVehicle target)
+        {
+            explicitTarget = target;
+        }
+
+        public override void Enter()
+        {
+            SetTimeScale(GameConstants.DEFAULT_SLOWMO_TIMESCALE);
+
+            recoveryJump = false;
+            abandonedVehicle = Controller.CurrentVehicle;
+            LaunchSpeed = abandonedVehicle == null ? 0f :
+                Mathf.InverseLerp(12f, 38f, abandonedVehicle.CurrentForwardSpeed);
+            var exit = IsRush ? RideSkill.Exit.None : Controller.RidingState.Skill.TakeExit(abandonedVehicle, explicitTarget != null);
+            if (abandonedVehicle != null)
+            {
+                abandonedVehicle.OnAbandoned();
+            }
+
+            startJumpPos = Controller.transform.position;
+            wingRank = !IsRush && Controller.Traffic?.WingsActive == true ? 3 : 0;
+            glideDuration = AIR_GLIDE_DURATION + wingRank * .30f;
+            desiredX = startJumpPos.x;
+            Bank = 0;
+            rangeScale = 1f + .08f * CasualUpgradeHelper.StuntLevel(Stunt.Shoes);
+            gloveBonus = .4f * CasualUpgradeHelper.StuntLevel(Stunt.Gloves);
+            if (exit == RideSkill.Exit.Reach) rangeScale += .16f;
+            if (exit == RideSkill.Exit.Grip) gloveBonus += .8f;
+            exitShield = exit == RideSkill.Exit.Shield;
+            airTimer = 0.0f;
+            catchBuffer = 0f;
+            recentTarget = null;
+            diveTimer = 0.0f;
+            isDiving = false;
+            lockedDiveTarget = null;
+            CurrentCatchCandidate = null;
+            LandingRingCenter = new Vector3(startJumpPos.x, 0.09f, startJumpPos.z + RING_FORWARD_LEAD);
+
+            if (IsRush) { AimRush(explicitTarget); return; }
+            if (TryBeginSwing()) return;
+            // If player directly tapped a specific vehicle from RidingState, dive straight onto it
+            if (explicitTarget != null && explicitTarget.CanBeHijacked && explicitTarget != abandonedVehicle)
+            {
+                BeginDiveOntoVehicle(explicitTarget);
+            }
+            else
+            {
+                SubscribeInput();
+            }
+        }
+
+        public override void Exit()
+        {
+            UnsubscribeInput();
+            SetTimeScale(1.0f);
+            Controller.transform.rotation = Quaternion.identity;
+            IsRush = false;
+            IsSwinging = false;
+            attached = -1;
+            slowUntil = 0f;
+            EndSwingInput();
+            explicitTarget = null;
+            lockedDiveTarget = null;
+            CurrentCatchCandidate = null;
+            abandonedVehicle = null;
+            isDiving = false;
+        }
+
+        public override void Update()
+        {
+            // Pause jump progression if game is paused via UI (Time.timeScale == 0)
+            if (Time.timeScale <= 0.001f) return;
+
+            if (IsRush) { UpdateRush(); return; }
+            if (IsSwinging) { UpdateSwing(); return; }
+            if (isDiving)
+            {
+                UpdateDivePhase();
+            }
+            else
+            {
+                UpdateFloatingGlidePhase();
+            }
+        }
+
+        private void UpdateFloatingGlidePhase()
+        {
+            // Match the moving catch window to tutorial traffic, including Perfect timing.
+            float glideStep = Time.unscaledDeltaTime * Mathf.Clamp01(Time.timeScale / GameConstants.DEFAULT_SLOWMO_TIMESCALE);
+            airTimer += glideStep;
+            float t = Mathf.Clamp01(airTimer / glideDuration);
+
+            // Smooth parabolic float arc moving forward along the highway
+            float currentZ = startJumpPos.z + (AIR_GLIDE_DISTANCE * rangeScale * t * (glideDuration / AIR_GLIDE_DURATION));
+            float baseGroundY = Mathf.Lerp(startJumpPos.y, 0.25f, t);
+            // Keep the same reach and apex time. A brisk takeoff eases into the catch window.
+            float lift = 4f*t*(1f-t);
+            float arcLift = lift * (1f + .14f*(1f-lift)) * AIR_PEAK_HEIGHT * rangeScale;
+            if (recoveryJump) arcLift *= .15f;
+            float x = startJumpPos.x;
+            if (HasWings)
+            {
+                float dx = desiredX - Controller.transform.position.x;
+                Bank = Mathf.Lerp(Bank,Mathf.Clamp(dx*1.3f,-1f,1f),1f-Mathf.Exp(-14f*Time.unscaledDeltaTime));
+                x = Mathf.MoveTowards(Controller.transform.position.x,desiredX,(10f + wingRank*2f)*Time.unscaledDeltaTime);
+            }
+            Vector3 playerPos = new Vector3(x, baseGroundY + arcLift, currentZ);
+            Controller.transform.position = playerPos;
+
+            // Keep Landing Ring projected slightly ahead of player feet on the road
+            float lead = Mathf.Lerp(RING_FORWARD_LEAD, 0.8f, t);
+            LandingRingCenter = new Vector3(playerPos.x, 0.09f, playerPos.z + lead);
+
+            // Scan for any hijackable vehicle inside or touching the edge of the Landing Ring
+            CurrentCatchCandidate = FindVehicleInLandingRing(LandingRingCenter, LandingRingRadius + RING_EDGE_FORGIVENESS);
+
+            if (recoveryJump && CurrentCatchCandidate != null)
+            {
+                BeginDiveOntoVehicle(CurrentCatchCandidate);
+                return;
+            }
+            if (CurrentCatchCandidate != null)
+            {
+                recentTarget = CurrentCatchCandidate;
+                recentVersion = recentTarget.SpawnVersion;
+                lastLockTime = airTimer;
+            }
+            if (catchBuffer > 0f)
+            {
+                if (CurrentCatchCandidate != null)
+                {
+                    BeginDiveOntoVehicle(CurrentCatchCandidate);
+                    return;
+                }
+                // An early tap expires without cancelling the rest of the jump.
+                catchBuffer = Mathf.Max(0f, catchBuffer - glideStep);
+            }
+
+            // Face forward cleanly
+            bool hasJumpAnimation = Controller.VisualAnimator != null && Controller.VisualAnimator.HasAnimatedVisual;
+            Controller.transform.rotation = HasWings
+                ? Quaternion.Euler(26f*lift, Bank*11f, -Bank*24f)
+                : hasJumpAnimation
+                ? Quaternion.identity
+                : Quaternion.Euler(t * 280.0f, 0f, 0f);
+
+            // A valid target under the glider at touchdown is a safe automatic landing.
+            if (t >= 1.0f)
+            {
+                if (HasWings && CurrentCatchCandidate != null)
+                    BeginDiveOntoVehicle(CurrentCatchCandidate);
+                else Controller.TransitionToState(Controller.FallingState);
+            }
+        }
+
+        private void UpdateDivePhase()
+        {
+            diveTimer += Time.unscaledDeltaTime;
+            float t = DiveProgress;
+
+            if (lockedDiveTarget == null || !lockedDiveTarget.isActiveAndEnabled || lockedDiveTarget.SpawnVersion != targetVersion || !lockedDiveTarget.CanBeHijacked)
+            {
+                Controller.TransitionToState(Controller.FallingState);
+                return;
+            }
+
+            Vector3 targetRoof = lockedDiveTarget.RoofPivot.position;
+            LandingRingCenter = new Vector3(targetRoof.x, 0.09f, targetRoof.z);
+
+            // Ease horizontal travel into the moving roof, then compress the suspension.
+            float easeT = t * (.55f + t * (1.9f - 1.45f*t));
+            Vector3 pos = Vector3.Lerp(diveStartPos, targetRoof, easeT);
+            float vertical = t * (.28f + .72f*t);
+            pos.y = Mathf.Lerp(diveStartPos.y, targetRoof.y, vertical) + 4f*t*(1f-t)*diveArch;
+            Controller.transform.position = pos;
+            Controller.transform.rotation = Quaternion.identity;
+
+            if (t >= 1.0f)
+            {
+                var landing = lockedDiveTarget;
+                Controller.LandCatch(landing);
+                if (exitShield) landing.GrantShield();
+            }
+        }
+
+        private void SteerGlider(float delta)
+        {
+            if (Time.timeScale <= 0 || isDiving) return;
+            float limit = GameConstants.HIGHWAY_STEER_LIMIT_X;
+            desiredX = Mathf.Clamp(desiredX + delta * (13f + wingRank), -limit, limit);
+        }
+
+        private void HandleCatchInput()
+        {
+            if (Time.timeScale <= 0 || !CatchArmed) return;
+            CurrentCatchCandidate = FindVehicleInLandingRing(LandingRingCenter, LandingRingRadius + RING_EDGE_FORGIVENESS);
+            if (CurrentCatchCandidate != null) BeginDiveOntoVehicle(CurrentCatchCandidate);
+            else if (recentTarget != null && recentTarget.isActiveAndEnabled &&
+                     recentTarget.SpawnVersion == recentVersion && recentTarget.CanBeHijacked &&
+                     airTimer - lastLockTime <= .10f)
+                BeginDiveOntoVehicle(recentTarget);
+            else if (catchBuffer <= 0f) catchBuffer = .12f;
+        }
+
+        private void BeginDiveOntoVehicle(BaseVehicle target)
+        {
+            UnsubscribeInput();
+            isDiving = true;
+            if (!HasWings && !IsRush) Controller.VisualAnimator?.BeginAirDive();
+            diveTimer = 0.0f;
+            diveStartPos = Controller.transform.position;
+            Vector3 gap = target.RoofPivot.position - diveStartPos;
+            float reach = Mathf.InverseLerp(2f, 21f, new Vector2(gap.x, gap.z).magnitude);
+            bool direct = explicitTarget != null;
+            diveDuration = direct ? Mathf.Lerp(.23f,.39f,reach) : Mathf.Lerp(.18f,.26f,reach);
+            diveArch = direct ? Mathf.Lerp(.85f,2.35f,reach) : Mathf.Lerp(.24f,.55f,reach);
+            targetVersion = target.SpawnVersion;
+            lockedDiveTarget = target;
+            CurrentCatchCandidate = target;
+            SetTimeScale(1.0f);
+        }
+
+        /// <summary>
+        /// Forgiving Circle-vs-AABB (XZ) check: succeeds if ANY part of the vehicle's collider
+        /// lies inside or touches the edge of the Landing Ring!
+        /// </summary>
+        private BaseVehicle FindVehicleInLandingRing(Vector3 ringCenter, float effectiveRadius)
+        {
+            int count = Physics.OverlapSphereNonAlloc(ringCenter, effectiveRadius + 4.5f, scanBuffer);
+            BaseVehicle bestVehicle = null;
+            float bestDistSq = float.MaxValue;
+            float radiusSq = effectiveRadius * effectiveRadius;
+
+            for (int i = 0; i < count; i++)
+            {
+                Collider col = scanBuffer[i];
+                if (col == null) continue;
+
+                BaseVehicle vehicle = col.GetComponentInParent<BaseVehicle>();
+                if (vehicle == null || vehicle == abandonedVehicle || !vehicle.CanBeHijacked) continue;
+
+                Bounds b = col.bounds;
+                // Closest point on the vehicle's XZ bounding rectangle to the ring center
+                float closestX = Mathf.Clamp(ringCenter.x, b.min.x, b.max.x);
+                float closestZ = Mathf.Clamp(ringCenter.z, b.min.z, b.max.z);
+                float dx = ringCenter.x - closestX;
+                float dz = ringCenter.z - closestZ;
+                float edgeDistSq = dx * dx + dz * dz;
+
+                if (edgeDistSq <= radiusSq)
+                {
+                    // Prefer the aligned lane and the leading roof on close calls.
+                    float cx = ringCenter.x - b.center.x;
+                    float cz = ringCenter.z - b.center.z;
+                    float centerDistSq = 1.4f*cx*cx + cz*cz + .35f*edgeDistSq;
+                    if (cz > 0f) centerDistSq += Mathf.Min(2f, cz*.65f);
+                    if (vehicle == recentTarget && vehicle.SpawnVersion == recentVersion &&
+                        airTimer-lastLockTime <= .10f) centerDistSq -= 2.5f;
+                    if (centerDistSq < bestDistSq)
+                    {
+                        bestDistSq = centerDistSq;
+                        bestVehicle = vehicle;
+                    }
+                }
+            }
+
+            return bestVehicle;
+        }
+
+        private void SubscribeInput()
+        {
+            if (isSubscribed || Controller.InputService == null) return;
+            if (SkyCast)
+            {
+                Controller.InputService.OnSteerInput += SteerGlider;
+                isSubscribed = true;
+                return;
+            }
+            if (HasWings) Controller.InputService.OnSteerInput += SteerGlider;
+            else Controller.InputService.OnTouchStarted += HandleCatchInput;
+            // Also allow Spacebar in Editor/Desktop to catch
+            Controller.InputService.OnJumpRequested += HandleReleaseOrSpace;
+            isSubscribed = true;
+        }
+
+        private void UnsubscribeInput()
+        {
+            if (!isSubscribed || Controller.InputService == null) return;
+            Controller.InputService.OnSteerInput -= SteerGlider;
+            Controller.InputService.OnTouchStarted -= HandleCatchInput;
+            Controller.InputService.OnJumpRequested -= HandleReleaseOrSpace;
+            isSubscribed = false;
+        }
+
+        private void HandleReleaseOrSpace()
+        {
+            // Touch release and keyboard Space share this input event.
+            if (Controller.InputService != null && !Controller.InputService.IsHoldingTouch)
+            {
+                HandleCatchInput();
+            }
+        }
+
+        private void SetTimeScale(float scale)
+        {
+            Time.timeScale = scale;
+            Time.fixedDeltaTime = GameConstants.DEFAULT_FIXED_DELTA_TIME * Mathf.Max(scale, 0.05f);
+        }
+    }
+}

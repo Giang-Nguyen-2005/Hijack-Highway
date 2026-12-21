@@ -42,7 +42,7 @@ namespace HijackHighway.Gameplay.Mechanics
         private float currentShakeMagnitude;
         private float basePitchEuler;
         private float baseYawEuler;
-        private float chaseLift, routeLift, leadX, leadZ, verticalTrim;
+        private float chaseLift, routeLift, leadX, leadZ, verticalTrim, skyPitch, skyYaw;
         private bool inFlight => playerController != null && playerController.JumpingState != null &&
             playerController.CurrentState == playerController.JumpingState;
         private float currentBankRoll;
@@ -80,7 +80,7 @@ namespace HijackHighway.Gameplay.Mechanics
         internal void ResetTurnVelocity()
         {
             previousImpulse=velocity=Vector3.zero;
-            currentBankRoll=shakeTimer=leadX=leadZ=verticalTrim=0;
+            currentBankRoll=shakeTimer=leadX=leadZ=verticalTrim=skyPitch=skyYaw=0;
             catchTime=1;
         }
 
@@ -112,6 +112,19 @@ namespace HijackHighway.Gameplay.Mechanics
                 lateral = Mathf.Clamp(jump.Bank,-1f,1f)*.7f;
                 forward = jump.IsRush ? 1.6f : 1.05f + .7f*jump.LaunchSpeed;
                 trim = jump.FlightLift * 2.55f;
+                if (jump.IsSwinging)
+                {
+                    // Preserve the horizon across alternating anchors. Leave room on the outside lane.
+                    float cine = jump.ChaseBlend;
+                    float shoulder = 2.35f * cine;
+                    float roadBias = Mathf.Clamp(targetTransform.position.x * .23f, -1.55f, 1.55f);
+                    lateral = jump.Bank * .55f + shoulder - roadBias * cine;
+                    forward = Mathf.Lerp(.55f, -4.9f, cine) - .95f * jump.SwingLaunch
+                        + 1.05f * jump.OpeningSweep;
+                    trim = Mathf.Max(0f, targetTransform.position.y - 2f) * .66f
+                        - 1.9f * cine + .4f * jump.SwingLoad - .32f * jump.SwingLaunch
+                        + .85f * jump.OpeningSweep + .24f * jump.LiftKick;
+                }
                 if (jump.IsDivingToTarget)
                 {
                     Vector3 toRoof = jump.LandingRingCenter - targetTransform.position;
@@ -194,9 +207,18 @@ namespace HijackHighway.Gameplay.Mechanics
             if (inFlight)
             {
                 if (playerController.JumpingState.IsRush) targetFov = baseFov + 16f;
+                var swing = playerController.JumpingState;
+                if (swing.IsSwinging)
+                {
+                    float speedKick = Mathf.Max(3.2f * swing.SwingLoad, 2.6f * swing.SwingLaunch);
+                    targetFov = baseFov + 3f + 4.5f * swing.ChaseBlend + swing.SkyLift
+                        + speedKick + (swing.SuperLaunching ? 4f : 0f)
+                        + 1.8f * swing.OpeningSweep + .9f * swing.LiftKick;
+                    targetBank -= 1.45f * swing.AnchorSide * swing.SwingLoad;
+                }
                 float dive = playerController.JumpingState.DiveProgress;
                 var flight = playerController.JumpingState;
-                if (!flight.IsRush)
+                if (!flight.IsRush && !flight.IsSwinging)
                     targetFov += (3f + 7f * flight.LaunchSpeed + 4f * flight.FlightLift) *
                         (1f - .55f*Mathf.SmoothStep(0f,1f,dive));
                 targetBank -= flight.Bank * 1.6f;
@@ -227,7 +249,17 @@ namespace HijackHighway.Gameplay.Mechanics
 
             targetBank = Mathf.Clamp(targetBank, -maxBankRollAngle, maxBankRollAngle);
             currentBankRoll = Mathf.Lerp(currentBankRoll, targetBank, 1f - Mathf.Exp(-Time.unscaledDeltaTime * 5.4f));
-            transform.rotation = Quaternion.Euler(basePitchEuler, baseYawEuler, currentBankRoll);
+            float overhead = inFlight && playerController.JumpingState.FinalDrop ?
+                Mathf.Sin(Mathf.PI * playerController.JumpingState.SwingProgress) : 0f;
+            // While swinging, tilt up a little so the rider reads as high above the traffic, not skimming the roofs.
+            bool swingCam = inFlight && playerController.JumpingState.IsSwinging;
+            float framing = swingCam ? playerController.JumpingState.ChaseBlend : 0f;
+            float pitchTarget = swingCam ? -1.7f * framing - 1.4f * playerController.JumpingState.SwingLoad
+                + .9f * playerController.JumpingState.SwingLaunch + overhead * 4f : 0f;
+            float turnEase = 1f - Mathf.Exp(-Time.unscaledDeltaTime * (framing < .99f ? 8f : 5f));
+            skyPitch = Mathf.Lerp(skyPitch, pitchTarget, turnEase);
+            skyYaw = Mathf.Lerp(skyYaw, -6.5f * framing, turnEase);
+            transform.rotation = Quaternion.Euler(basePitchEuler + skyPitch, baseYawEuler + skyYaw, currentBankRoll);
         }
 
         /// <summary>

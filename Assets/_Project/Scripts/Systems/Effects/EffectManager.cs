@@ -57,9 +57,11 @@ namespace HijackHighway.Systems.Effects
             ExitCrash.Blast += ExitBlast;
             TrafficAvoidance.TrafficImpact += TrafficImpact;
             TrafficAvoidance.TrafficBraking += BrakeLights;
+            TrafficSignals.Signal += Indicator;
             PlayerController.OnPlayerJumpedGlobal += Takeoff;
             PlayerController.OnCatchLanded += HandleCatchLanded;
             SlowMoJumpingState.RushImpact += PlayRushImpact;
+            SlowMoJumpingState.GrappleMoment += GrappleMoment;
             BaseVehicle.OnAnyVehicleCrashed += HandleVehicleCrashed;
             BaseVehicle.OnAnyObstacleSmashed += HandleObstacleSmashed;
             BaseVehicle.OnNearMissTriggered += HandleNearMiss;
@@ -76,9 +78,11 @@ namespace HijackHighway.Systems.Effects
             ExitCrash.Blast -= ExitBlast;
             TrafficAvoidance.TrafficImpact -= TrafficImpact;
             TrafficAvoidance.TrafficBraking -= BrakeLights;
+            TrafficSignals.Signal -= Indicator;
             PlayerController.OnPlayerJumpedGlobal -= Takeoff;
             PlayerController.OnCatchLanded -= HandleCatchLanded;
             SlowMoJumpingState.RushImpact -= PlayRushImpact;
+            SlowMoJumpingState.GrappleMoment -= GrappleMoment;
             BaseVehicle.OnAnyVehicleCrashed -= HandleVehicleCrashed;
             BaseVehicle.OnAnyObstacleSmashed -= HandleObstacleSmashed;
             BaseVehicle.OnNearMissTriggered -= HandleNearMiss;
@@ -191,6 +195,37 @@ namespace HijackHighway.Systems.Effects
             }
         }
 
+        private void GrappleMoment(Vector3 point, SlowMoJumpingState.GrapplePhase phase)
+        {
+            var lime = new Color32(140,255,77,255);
+            if (phase == SlowMoJumpingState.GrapplePhase.Latch)
+            {
+                // GrappleRig plays the V2 Perfect sheet at release.
+                EnsureCamera()?.TriggerShake(.06f,.09f);
+            }
+            else if (phase == SlowMoJumpingState.GrapplePhase.SuperLaunch)
+            {
+                // GrappleComicFX draws the launch star, frame and trail when its kit is loaded.
+                if (!GrappleComicFX.Active)
+                    artwork.Play(RoadFx.ImpactBurst, point, 4.1f, tint:new Color32(255,202,52,255));
+                EnsureCamera()?.TriggerShake(.09f,.12f);
+            }
+            else if (phase == SlowMoJumpingState.GrapplePhase.Land || phase == SlowMoJumpingState.GrapplePhase.ComboLand)
+            {
+                bool combo = phase == SlowMoJumpingState.GrapplePhase.ComboLand;
+                if (combo) lime = new Color32(255,202,52,255);
+                EnsureHaptics()?.TriggerImpactHaptic(false);
+                // GrappleComicFX paints the brush shockwave, dust and ink shards when its kit is loaded.
+                if (!GrappleComicFX.Active)
+                {
+                    artwork.Play(RoadFx.ImpactBurst,point+Vector3.up*.3f,3.2f,tint:lime);
+                    point.y = .12f;
+                    artwork.Play(RoadFx.Shockwave,point,combo ? 9f : 6.2f,tint:lime);
+                }
+                EnsureCamera()?.TriggerShake(.12f,.16f);
+            }
+        }
+
         private void PlayRushImpact(Vector3 point,bool final)
         {
             if (final) EnsureHaptics()?.TriggerImpactHaptic();
@@ -251,6 +286,8 @@ namespace HijackHighway.Systems.Effects
                     result.Combo>=8 ? new Color32(255,99,76,225) :
                     result.Combo>=5 ? new Color32(255,174,66,215) : new Color32(116,255,235,175);
                 var roof = vehicle.RoofPivot.position;
+                if (result.Stunt == 5 && vehicle.LandingRadius <= 0f)
+                    artwork.Play(RoadFx.ImpactBurst, roof, 2.65f, tint:accent);
                 for (int side = -1; side <= 1; side += 2)
                     artwork.Play(RoadFx.NearMissSlash, roof + Vector3.right * side * (1.25f + chain * .45f),
                         1.45f + chain * 1.2f, side < 0, tint:accent);
@@ -270,6 +307,18 @@ namespace HijackHighway.Systems.Effects
             var red=new Color32(255,40,26,230);
             artwork.Play(RoadFx.ImpactBurst,rear+offset,.62f,tint:red);
             artwork.Play(RoadFx.ImpactBurst,rear-offset,.62f,tint:red);
+        }
+
+        // Amber indicator on one side, or hazards on both when side is 0.
+        private void Indicator(BaseVehicle car, float side)
+        {
+            if (!car) return;
+            car.ExhaustPose(out var rear,out var rotation,out float halfWidth);
+            rear+=Vector3.up*.42f-rotation*Vector3.forward*.09f;
+            Vector3 offset=rotation*Vector3.right*(halfWidth*.82f);
+            var amber=new Color32(255,176,24,235);
+            if (side >= 0f) artwork.Play(RoadFx.ImpactBurst,rear+offset,.55f,tint:amber);
+            if (side <= 0f) artwork.Play(RoadFx.ImpactBurst,rear-offset,.55f,tint:amber);
         }
 
         private void TrafficImpact(BaseVehicle stopped, BaseVehicle incoming,Vector3 point,bool major)

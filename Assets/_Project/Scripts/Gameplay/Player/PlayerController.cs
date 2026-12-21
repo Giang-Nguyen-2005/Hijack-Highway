@@ -64,7 +64,7 @@ namespace HijackHighway.Gameplay.Player
 
         // Only the completed dive enters here. Spawning, swapping and reviving also
         // enter RidingState, but must never play a landing or eject a driver.
-        internal void LandCatch(BaseVehicle vehicle)
+        internal void LandCatch(BaseVehicle vehicle, CatchLock locked, float airborneSeconds)
         {
             SetCurrentVehicle(vehicle);
             TransitionToState(RidingState);
@@ -72,10 +72,14 @@ namespace HijackHighway.Gameplay.Player
             var score = ScoreManager.Instance;
             vehicle.ApplyLandingStunts();
             float fuel = RidingState.LastHijackRemainingFuelRatio;
-            bool perfect = JumpingState.PerfectWindow;
-            if (score != null) score.RecordCatch(fuel, JumpingState.GlideSeconds, perfect);
-            var result = new CatchFeedback(vehicle, fuel, score != null ? score.HijackComboCount : 0, perfect);
-            if(VisualAnimator) VisualAnimator.LandingPower=result.Strength;
+            bool perfect = locked.Perfect;
+            if (score != null) score.RecordCatch(fuel, airborneSeconds, locked);
+            var result = new CatchFeedback(vehicle, fuel, locked.Combo, perfect, locked.Stunt, locked.PerfectRow);
+            if (VisualAnimator)
+            {
+                VisualAnimator.LandingPower = result.Strength;
+                VisualAnimator.PerfectLanding = perfect;
+            }
             vehicle.PlayCatchLanding(result.Strength);
             OnCatchLanded?.Invoke(result);
             if (CurrentState == RidingState) RidingState.Skill.Catch(perfect);

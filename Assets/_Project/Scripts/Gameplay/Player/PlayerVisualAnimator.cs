@@ -31,6 +31,25 @@ namespace HijackHighway.Gameplay.Player
         private static readonly int WingState = Animator.StringToHash("Base Layer.Wingsuit");
         private static readonly int FlipState = Animator.StringToHash("Base Layer.RushFlip");
         private static readonly int HijackState = Animator.StringToHash("Base Layer.Hijack");
+        private static readonly int GrappleFireState = Animator.StringToHash("Base Layer.GrappleFire");
+        private static readonly int GrappleSwingState = Animator.StringToHash("Base Layer.GrappleSwing");
+        private static readonly int GrappleLandState = Animator.StringToHash("Base Layer.GrappleLand");
+        private bool swungIn, grappleLanding, glideStarted, swingFlipping;
+        private float swingPitch, swingYaw;
+
+        internal void CancelGrapple()
+        {
+            swungIn = grappleLanding = false;
+            if (animator == null) return;
+            animator.speed = 1f;
+            int state = Animator.StringToHash("Base Layer.Jumping");
+            if (Has(state)) animator.CrossFadeInFixedTime(state, .08f, 0, 0f);
+            else animator.SetTrigger(HashJumpTrigger);
+        }
+
+        // Humanoid bones for the grapple launcher and rope. Null on non-humanoid looks.
+        internal Transform RightHand => HasAnimatedVisual && animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.RightHand) : null;
+        internal Transform RightForearm => HasAnimatedVisual && animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.RightLowerArm) : null;
         private static readonly int DodgeState = Animator.StringToHash("Reactions.NearMiss");
         private static readonly int LookState = Animator.StringToHash("Reactions.LookBack");
         private static readonly int HashActionRate = Animator.StringToHash("ActionRate");
@@ -91,6 +110,7 @@ namespace HijackHighway.Gameplay.Player
         private float currentLeanZ, ridePitch, landingAge = 1f;
         private bool wasOnRamp;
         internal float LandingPower { private get; set; }
+        internal bool PerfectLanding { private get; set; }
         private RoofBalanceIK balance;
 
         public bool HasAnimatedVisual => animator != null && animator.runtimeAnimatorController != null;
@@ -127,6 +147,9 @@ namespace HijackHighway.Gameplay.Player
             SetupAnimatedVisualIfAvailable();
             if (visualRoot == null) return;
             restPosition = visualRoot.localPosition;
+            stuntHips = HasAnimatedVisual && animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.Hips) : null;
+            posingStunt = false;
+            basePose = visualRoot.localRotation;
             if (HasAnimatedVisual && animator.isHuman && animator.runtimeAnimatorController.name == "ThiefAnimator")
             {
                 balance = animator.GetComponent<RoofBalanceIK>();
@@ -163,6 +186,29 @@ namespace HijackHighway.Gameplay.Player
         private Transform leftFoot, rightFoot;
         private CrashTumble tumble;
         private Vector3 restPosition;
+        private Transform stuntHips;
+        private Quaternion basePose = Quaternion.identity;
+        private bool posingStunt;
+
+        // Rotate the animated mesh around the pelvis, never the player or catch collider.
+        private void PoseStunt(int milestone, float progress)
+        {
+            visualRoot.localRotation = basePose;
+            Vector3 pivot = stuntHips.position;
+            // Short dives can last only 5–8 frames. Keep most of the arc at a steady
+            // angular speed so the pose does not skip past the inverted silhouette.
+            const float edge = .12f;
+            float u = Mathf.Clamp01(progress / .96f);
+            float tail = 1f - u;
+            float phase = u < edge ? u*u / (2f*edge) :
+                tail < edge ? 1f-edge-tail*tail / (2f*edge) : u-edge*.5f;
+            float turn = 360f * phase / (1f-edge);
+            Vector3 axis = milestone == 2 ? Vector3.up :
+                milestone == 3 ? Vector3.left : new Vector3(-.36f, .48f, .8f);
+            visualRoot.localRotation = basePose * Quaternion.AngleAxis(turn, axis);
+            visualRoot.position += pivot - stuntHips.position;
+            posingStunt = true;
+        }
         private float settleTime;
         private bool streetRig;
         private float soleHeight = .13f;
@@ -181,7 +227,15 @@ namespace HijackHighway.Gameplay.Player
             float weight;
             Vector3 contact = transform.position;
             if (playerController.CurrentState is SlowMoJumpingState jump && jump.IsDivingToTarget)
+            {
                 weight = Mathf.SmoothStep(0f, 1f, jump.DiveProgress);
+                if (jump.DiveStunt != 0 && stuntHips != null)
+                {
+                    PoseStunt(jump.DiveStunt, jump.DiveProgress);
+                    // Pinning the feet during inversion would drag the torso below the roof.
+                    weight = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.78f, 1f, jump.DiveProgress));
+                }
+            }
             else if (streetRig && playerController.CurrentState is RidingState &&
                      playerController.CurrentVehicle != null)
             {
@@ -195,7 +249,14 @@ namespace HijackHighway.Gameplay.Player
                 weight = Mathf.SmoothStep(0f, 1f, settleTime / 0.12f);
                 if (Time.timeScale > 0f) settleTime -= Time.unscaledDeltaTime;
             }
-            else return;
+            else weight = 0f;
+            if (PerfectLanding && playerController.CurrentState is RidingState && landingAge < .18f)
+            {
+                float slide = Mathf.Sin(Mathf.PI * Mathf.Clamp01(landingAge / .18f));
+                contact += transform.forward * (.12f * slide);
+                if (weight < 1f) visualRoot.position += transform.forward * (.12f * slide);
+            }
+            if (weight <= 0f) return;
             var feet = (leftFoot.position + rightFoot.position) * 0.5f;
             feet.y = Mathf.Min(leftFoot.position.y, rightFoot.position.y);
             visualRoot.position += (contact + Vector3.up * (streetRig ? soleHeight : .15f) - feet) * weight;
@@ -400,13 +461,25 @@ namespace HijackHighway.Gameplay.Player
                     if (wasOnRamp && !ride.IsRampAirborne) landingAge = 0f;
                     wasOnRamp = ride.IsRampAirborne;
                     landingAge += dt;
-                    if (wasOnRamp || landingAge>.42f) LandingPower=0f;
+                    if (wasOnRamp || landingAge>.42f)
+                    {
+                        LandingPower = 0f;
+                        PerfectLanding = false;
+                    }
                     float settle = Mathf.Clamp01(landingAge / (.30f+.07f*LandingPower));
                     float crouch = Mathf.Sin(Mathf.PI * Mathf.Sqrt(settle)) * (1f-settle);
                     float speed = Mathf.InverseLerp(17f,40f,ride.CurrentForwardSpeed);
                     targetPitch = speed*6f + crouch*(9f+6f*LandingPower) + (wasOnRamp ? 4f : 0f);
                     if (balance != null) balance.Compression = (.105f+.045f*LandingPower)*crouch + .034f*speed;
                     animator.speed = landingAge < .45f ? 1.23f : 1f + .13f*speed;
+                    if (grappleLanding && landingAge < .17f)
+                    {
+                        // The authored landing already bends both knees.
+                        animator.speed = 1f;
+                        if (balance != null) balance.Compression = 0f;
+                        targetPitch = 0f;
+                    }
+                    else grappleLanding = false;
                     float steerVel = ride.Velocity.x;
                     float normalized = Mathf.Clamp(steerVel / 12.0f, -1f, 1f);
                     targetLeanZ = -normalized * maxTurnLeanAngle * .68f;
@@ -417,6 +490,7 @@ namespace HijackHighway.Gameplay.Player
                 ridePitch = Mathf.Lerp(ridePitch,targetPitch,ease);
                 // Move the model only. A quick tuck and extension never delay a tap.
                 float pitch = ridePitch;
+                float posePitch = 0f, poseYaw = 0f;
                 // Rush: one front flip per hop, timed to land on each roof.
                 if (playerController != null && playerController.CurrentState is SlowMoJumpingState rush &&
                     rush.IsRush && rush.RushHops != rushHop && Has(FlipState))
@@ -427,7 +501,7 @@ namespace HijackHighway.Gameplay.Player
                     rushHop = rush.RushHops;
                 }
                 if (playerController != null && playerController.CurrentState is SlowMoJumpingState flight &&
-                    !flight.HasWings && !flight.IsRush)
+                    !flight.HasWings && !flight.IsRush && !flight.IsSwinging)
                 {
                     float dive = flight.DiveProgress;
                     float launch = Mathf.Clamp01(flight.GlideSeconds / .18f);
@@ -437,7 +511,40 @@ namespace HijackHighway.Gameplay.Player
                         ? (diving ? 3f : 17f) * Mathf.Sin(dive * Mathf.PI)
                         : 13f * Mathf.Sin(launch * Mathf.PI * 2f) * (1f - launch) - 6f * flight.FlightLift;
                 }
-                visualRoot.localRotation = Quaternion.Euler(pitch, 0f, currentLeanZ);
+                else if (playerController != null && playerController.CurrentState is SlowMoJumpingState swing && swing.IsSwinging)
+                {
+                    if (swing.SwingFlip && !swingFlipping && Has(FlipState) && Has(GrappleSwingState))
+                    {
+                        swingFlipping = true;
+                        animator.SetFloat(HashActionRate, FlipSeconds / .40f);
+                        animator.CrossFadeInFixedTime(FlipState, .045f, 0, 0f);
+                    }
+                    else if (swingFlipping && !swing.SwingFlip)
+                    {
+                        swingFlipping = false;
+                        if (!swing.FinalDrop || !Has(WingState))
+                            animator.CrossFadeInFixedTime(GrappleSwingState, .08f, 0, 0f);
+                    }
+                    if (swing.FinalDrop && !glideStarted && Has(WingState))
+                    {
+                        glideStarted = true;
+                        animator.CrossFadeInFixedTime(WingState, .16f, 0, 0f);
+                    }
+                    if (swing.Releasing && !grappleLanding && Has(GrappleLandState))
+                    {
+                        grappleLanding = true;
+                        animator.CrossFadeInFixedTime(GrappleLandState, .035f, 0, 0f);
+                    }
+                    // Reach toward the socket, tuck under load, then extend on release.
+                    posePitch = swing.FinalDrop ? 0f : -9f * swing.SwingLoad + 13f * swing.SwingLaunch;
+                    poseYaw = swing.AnchorSide * (15f - 9f * swing.SwingLoad);
+                    animator.speed = swingFlipping ? 1f : Mathf.Lerp(animator.speed, grappleLanding ? 1f : swing.SwingClipRate, ease);
+                }
+                float poseEase = 1f - Mathf.Exp(-12f * dt);
+                swingPitch = Mathf.Lerp(swingPitch, posePitch, poseEase);
+                swingYaw = Mathf.Lerp(swingYaw, poseYaw, poseEase);
+                basePose = Quaternion.Euler(pitch + swingPitch, swingYaw, currentLeanZ);
+                visualRoot.localRotation = basePose;
             }
         }
 
@@ -445,11 +552,18 @@ namespace HijackHighway.Gameplay.Player
         {
             if (animator == null || newState == null) return;
 
+            if (posingStunt && visualRoot != null)
+            {
+                visualRoot.localRotation = basePose;
+                visualRoot.localPosition = restPosition;
+                posingStunt = false;
+            }
             // Direct taps lock the dive inside Enter(), before the state notification.
             if (!(newState is SlowMoJumpingState)) diving = false;
             if (newState is RidingState)
             {
                 tumble?.Reset();
+                PerfectLanding = false;
                 landingAge = wasInJumpState ? 0f : 1f;
                 wasOnRamp = false;
                 animator.SetBool(HashIsFalling, false);
@@ -459,8 +573,17 @@ namespace HijackHighway.Gameplay.Player
                 {
                     settleTime = 0.26f;
                     animator.ResetTrigger(HashJumpTrigger);
+                    // Grapple: let go of the rope and drop onto the roof.
+                    if (swungIn && Has(GrappleLandState))
+                    {
+                        animator.ResetTrigger(HashLandTrigger);
+                        animator.speed = 1f;
+                        if (!grappleLanding)
+                            animator.CrossFadeInFixedTime(GrappleLandState,.04f,0,SlowMoJumpingState.LandingLead);
+                        grappleLanding = true;
+                    }
                     // Hijack: slam onto the roof with one palm down, then rise into the ride.
-                    if (Has(HijackState))
+                    else if (Has(HijackState))
                     {
                         animator.ResetTrigger(HashLandTrigger);
                         animator.CrossFadeInFixedTime(HijackState,.05f,0,0f);
@@ -468,9 +591,13 @@ namespace HijackHighway.Gameplay.Player
                     else animator.SetTrigger(HashLandTrigger);
                 }
                 wasInJumpState = false;
+                swungIn = false;
             }
             else if (newState is SlowMoJumpingState flight)
             {
+                grappleLanding = false;
+                glideStarted = swingFlipping = false;
+                swungIn = flight.IsSwinging;
                 settleTime = 0f;
                 wasOnRamp = false;
                 wasInJumpState = true;
@@ -480,6 +607,12 @@ namespace HijackHighway.Gameplay.Player
                 animator.ResetTrigger(HashLandTrigger);
                 // Rush flips start in Update, one per hop.
                 if (flight.IsRush && Has(FlipState)) animator.ResetTrigger(HashJumpTrigger);
+                else if (flight.IsSwinging && Has(GrappleFireState))
+                {
+                    // Fire flows into GrappleSwing through the controller's exit-time transition.
+                    animator.ResetTrigger(HashJumpTrigger);
+                    animator.CrossFadeInFixedTime(GrappleFireState,.04f,0,0f);
+                }
                 else if (flight.HasWings && Has(WingState))
                 {
                     animator.ResetTrigger(HashJumpTrigger);

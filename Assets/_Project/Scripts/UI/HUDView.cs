@@ -15,9 +15,9 @@ using UnityEngine.UI;
 namespace HijackHighway.UI
 {
     /// <summary>
-    /// Store-Grade In-Game HUD View skinned with Kenney 9-slice glossy sprites & crisp 2x icons.
+    /// In-run HUD and event bindings. First-run prompts live in HUDView.Tutorial.cs.
     /// </summary>
-    public class HUDView : MonoBehaviour
+    public partial class HUDView : MonoBehaviour
     {
         [Header("UI Component References")]
         [SerializeField] private TextMeshProUGUI scoreText;
@@ -64,15 +64,6 @@ namespace HijackHighway.UI
             searchShade.enabled=shadeAmount>0;
             searchShade.color=new Color(.014f,.028f,.082f,.09f*shadeAmount);
         }
-        private float focusTime, focusRate = 1f;
-        private int focusStage;
-        private void Focus(int stage, float rate, float seconds)
-        {
-            if (stage != focusStage) { focusStage = stage; focusTime = 0f; }
-            focusTime += HudDelta;
-            if (focusTime < seconds && guideClock < 35f) focusRate = rate;
-        }
-        private TextMeshProUGUI ftueHintText;
         private TextMeshProUGUI rewardLabel;
         private float messageUntil;
         private Coroutine coinPunchCoroutine;
@@ -239,9 +230,11 @@ namespace HijackHighway.UI
             pauseButton.navigation=new Navigation{mode=Navigation.Mode.None};
             if(ui)
             {
-                pauseButton.targetGraphic=ui.Art(pr,"Pause plate",0,0,84,78,UIManager.Ink);
+                pauseButton.targetGraphic=ComicButton.Available
+                    ? ComicButton.Build(pr,ComicKind.Secondary,100,96)
+                    : ui.Art(pr,"Pause plate",0,0,84,78,UIManager.Ink);
                 for(int i=-1;i<=1;i+=2)
-                    ui.Art(pr,"Pause bar",i*10,0,10,34,UIManager.Gold,null);
+                    ui.Art(pr,"Pause bar",i*11,2,12,36,UIManager.Gold,null);
                 pause.AddComponent<JuicyButtonAnimator>();
             }
             else UIStyleHelper.CreateArcadeLabel(pr,"Pause symbol","II",41,Color.white,Vector2.zero,pr.sizeDelta,sharedFont);
@@ -282,7 +275,8 @@ namespace HijackHighway.UI
             rewardLabel=UIStyleHelper.CreateArcadeLabel(panel,"Latest reward","",32,Color.white,
                 Vector2.zero,new Vector2(652,76),sharedFont);
             rewardLabel.enableAutoSizing=true;
-            rewardLabel.fontSizeMin=18;
+            rewardLabel.fontSizeMin=20;
+            rewardLabel.fontStyle |= FontStyles.UpperCase;
             rewardLabel.fontSizeMax=36;
             rewardLabel.textWrappingMode=TextWrappingModes.NoWrap;
             rewardLabel.gameObject.SetActive(false);
@@ -383,80 +377,6 @@ namespace HijackHighway.UI
             RodeoCaptureTag.OnVehicleCaptured -= HandleRodeoVehicleCaptured;
         }
 
-        private enum GuideMotion { Tap, Drag, Release, Target }
-        private RawImage gesture, guideLock;
-        private readonly Image[] guideSteps = new Image[3];
-        private int shownStep;
-        private GuideMotion lastMotion;
-        private float gestureStart;
-        private TextMeshProUGUI guideArrow;
-        private readonly Texture2D[] guideSheets = new Texture2D[4];
-        private Camera guideCamera;
-        private float guideClock, holdStart;
-        private bool trackingDrag, steered, skillHintShown;
-        
-
-        private void GuideCatch(CatchFeedback feedback)
-        {
-            chaseHud?.Land(feedback.Perfect);
-            if (ftueHintText == null || !ftueHintText.transform.parent.gameObject.activeSelf) return;
-            ftueHintText.transform.parent.gameObject.SetActive(false);
-            GameSessionManager.Instance?.SetGuideSpeed(1f);
-            Notify("FIRST HIJACK!   /   KEEP SWITCHING CARS", UIManager.Ice, NoticePriority.Goal, 1.75f);
-            if (ServiceLocator.TryGet<ISaveService>(out var save) && save is JsonSaveService jsonSave)
-            {
-                jsonSave.Data.tutorialCompleted = true;
-                jsonSave.SaveAll();
-            }
-        }
-
-        private void InitFTUEIfFirstRun()
-        {
-            bool done = false;
-            if (ServiceLocator.TryGet<ISaveService>(out var save) && save is JsonSaveService jsonSave)
-            {
-                done = jsonSave.Data.tutorialCompleted;
-            }
-
-            if (ftueHintText == null) return;
-            GameObject bannerObj = ftueHintText.transform.parent.gameObject;
-
-            if (!done)
-            {
-                bannerObj.SetActive(true);
-                trackingDrag = false;
-                ftueHintText.text = "HOLD & DRAG TO STEER";
-                ftueHintText.enableAutoSizing = true;
-                ftueHintText.fontSizeMin = 32;
-                ftueHintText.fontSizeMax = 52;
-                if (gesture == null)
-                {
-                    gesture = new GameObject("Gesture",typeof(RectTransform),typeof(RawImage)).GetComponent<RawImage>();
-                    gesture.transform.SetParent(safeHudContainer,false);
-                    gesture.rectTransform.sizeDelta = Vector2.one * 230f;
-                    gesture.raycastTarget = false;
-                    gesture.enabled = false;
-                    guideLock = new GameObject("Catch brackets",typeof(RectTransform),typeof(RawImage)).GetComponent<RawImage>();
-                    guideLock.transform.SetParent(safeHudContainer,false);
-                    guideLock.rectTransform.sizeDelta = Vector2.one*184f;
-                    guideLock.raycastTarget=false;
-                    guideLock.enabled=false;
-                    guideArrow = UIStyleHelper.CreateArcadeLabel(safeHudContainer,"Coach","",46,
-                        Color.white,Vector2.zero,new Vector2(168,88),sharedFont);
-                    guideArrow.raycastTarget = false;
-                    guideArrow.enabled = false;
-                    for (int i=0;i<guideSheets.Length;i++)
-                        guideSheets[i] = Resources.Load<Texture2D>("UI/Tutorial/" + (GuideMotion)i);
-                }
-                ftueHintText.color = Color.white;
-            }
-            else
-            {
-                if (gesture != null) guideLock.enabled = gesture.enabled = guideArrow.enabled = false;
-                bannerObj.SetActive(false);
-            }
-        }
-
         private readonly RectTransform[] coinFlights = new RectTransform[8];
         private readonly Vector2[] flightStarts = new Vector2[8];
         private readonly float[] flightAges = new float[8];
@@ -511,13 +431,19 @@ namespace HijackHighway.UI
                 ? playerController.CurrentVehicle.transform : null;
             chaseHud.TickCombo(scoreManager,HudDelta,tutorial || (director!=null && (director.ShowingTurn || director.Prompt)),comboCar);
             chaseHud.TickSpeedLines(!tutorial && CasualUpgradeHelper.ActiveFeverPowerupTimer>0f,HudDelta);
-            tutorialGroup.alpha = tutorial ? 1f : 0f;
             bool guiding = tutorial && playerController != null &&
                 (playerController.CurrentState == playerController.RidingState || playerController.CurrentState == playerController.JumpingState)
                 && director?.JunctionLive != true;
             chaseHud.Tick(director,guiding);
-            if (tutorial && !guiding) tutorialGroup.alpha = 0f;
-            if (!guiding && gesture != null) guideLock.enabled = gesture.enabled = guideArrow.enabled = false;
+            float guideAlpha = guiding ? 1f : 0f;
+            if (tutorialGroup.alpha != guideAlpha) tutorialGroup.alpha = guideAlpha;
+            if (gesture != null)
+            {
+                // Apply the final visibility once. Toggling a Graphic twice rebuilds its canvas.
+                SetGuideVisible(guideLock, guiding && showLock);
+                SetGuideVisible(gesture, guiding && showGesture);
+                SetGuideVisible(guideArrow, guiding && showArrow);
+            }
             GameSessionManager.Instance.SetGuideSpeed(guiding ? focusRate : 1f);
             guideShade.enabled = guiding;
             if (guiding) guideShade.color = new Color(.014f,.022f,.065f,focusRate < 1f ? .39f : .17f);
@@ -525,11 +451,13 @@ namespace HijackHighway.UI
             bool hideStatus = guiding || (ScoreManager.LearningControls && hudClock>=messageUntil);
             if (status.activeSelf == hideStatus) status.SetActive(!hideStatus);
             if (!hideStatus && !skillHintShown && scoreManager != null &&
-                scoreManager.PreviousBest < 300 && scoreManager.CurrentDistanceScore < 600 &&
+                playerController != null && playerController.CurrentState == playerController.RidingState &&
+                scoreManager.PreviousBest < 300 && scoreManager.CurrentDistanceScore >= 300 &&
+                scoreManager.CurrentDistanceScore < 600 &&
                 hudClock >= messageUntil)
             {
                 skillHintShown = true;
-                Notify("HIJACK TO CHARGE\nAUTO SKILL AT 100%",UIManager.Gold,NoticePriority.Skill,2.5f);
+                Notify("HIJACK TO CHARGE\nSKILL FIRES AT 100%",UIManager.Gold,NoticePriority.Skill,2.5f);
             }
             bool reward=hudClock<messageUntil;
             missionTrackerText.enabled=!reward;
@@ -588,154 +516,6 @@ namespace HijackHighway.UI
                 }
                 missionTrackerText.SetText(missionFormat,
                     Mathf.Min(lastProgress, scoreManager.MissionTarget), scoreManager.MissionTarget);
-            }
-        }
-
-        private BaseVehicle GuideTarget()
-        {
-            var traffic = playerController.Traffic?.Vehicles;
-            if (traffic == null) return null;
-            var origin = playerController.transform.position;
-            BaseVehicle best = null;
-            float cost = float.MaxValue;
-            for (int i=0;i<traffic.Count;i++)
-            {
-                var v = traffic[i];
-                if (v == null || !v.isActiveAndEnabled || !v.CanBeHijacked || v.IsPlayerHijacked ||
-                    v.IsRampAirborne || v == playerController.CurrentVehicle) continue;
-                Vector3 d = v.transform.position-origin;
-                if (d.z < 5 || d.z > GameConstants.CONE_SWEEP_RADIUS_METERS || Mathf.Abs(d.x)>5.2f) continue;
-                float weight = Mathf.Abs(d.z-14f)+Mathf.Abs(d.x)*2f;
-                if (weight < cost) { cost = weight; best = v; }
-            }
-            return best;
-        }
-
-        internal static Rect TutorialFrame(float seconds)
-        {
-            int f = (int)(seconds * 16f) % 16;
-            const float inset = .5f / 512f;
-            return new Rect((f%4)*.25f+inset,(3-f/4)*.25f+inset,.25f-2*inset,.25f-2*inset);
-        }
-
-        private void GuideAt(GuideMotion motion,BaseVehicle target = null)
-        {
-            Vector2 point = new Vector2(0,-safeHudContainer.rect.height*.12f);
-            if (target != null)
-            {
-                if (guideCamera == null) guideCamera = Camera.main;
-                if (guideCamera == null) return;
-                var p = guideCamera.WorldToScreenPoint(target.RoofPivot.position);
-                var canvas = ftueHintText.canvas;
-                if (p.z<=0 || canvas==null || !RectTransformUtility.ScreenPointToLocalPointInRectangle(
-                    safeHudContainer,p,canvas.renderMode==RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera,
-                    out point)) return;
-                if (!safeHudContainer.rect.Contains(point)) return;
-            }
-            if (motion!=lastMotion) { lastMotion=motion; gestureStart=guideClock; }
-            if (target && motion!=GuideMotion.Target && guideSheets[(int)GuideMotion.Target])
-            {
-                guideLock.texture=guideSheets[(int)GuideMotion.Target];
-                guideLock.uvRect=TutorialFrame(guideClock);
-                guideLock.rectTransform.anchoredPosition=point;
-                guideLock.enabled=true;
-                // Keep the car and landing ring visible. The gesture can be performed anywhere.
-                point.x += point.x>0 ? -172f : 172f;
-                point.y = Mathf.Clamp(point.y-92f,safeHudContainer.rect.yMin+345,safeHudContainer.rect.yMax-245);
-            }
-            float pulse = Mathf.Sin(guideClock*6.28f);
-            var sheet = guideSheets[(int)motion];
-            if (sheet != null)
-            {
-                gesture.rectTransform.sizeDelta = Vector2.one*(target ? 174f : 218f);
-                gesture.texture = sheet;
-                gesture.uvRect = TutorialFrame(guideClock-gestureStart);
-                gesture.rectTransform.anchoredPosition = point;
-                gesture.enabled = true;
-                return;
-            }
-            // Lightweight cue until the optional gesture sheets are imported.
-            if (target != null) point.y += 91f;
-            if (motion == GuideMotion.Drag) point.x += pulse*90f;
-            else point.y += pulse*10f;
-            guideArrow.rectTransform.anchoredPosition = point;
-            guideArrow.color = Color.white;
-            guideArrow.text = motion==GuideMotion.Drag ? "<  >" : motion==GuideMotion.Release ? "^" :
-                motion==GuideMotion.Target ? "V" : "TAP";
-            guideArrow.enabled = true;
-        }
-
-        private void ShowStep(int step)
-        {
-            if (shownStep==step) return;
-            shownStep=step;
-            for(int i=0;i<guideSteps.Length;i++)
-                guideSteps[i].color=i+1==step ? UIManager.Gold : i+1<step ? UIManager.Ice : UIManager.Panel;
-        }
-
-        private void UpdateFTUEProgress()
-        {
-            if (gesture != null) guideLock.enabled = gesture.enabled = guideArrow.enabled = false;
-            if (ftueHintText == null || playerController == null) return;
-            var banner = ftueHintText.transform.parent.gameObject;
-            if (!banner.activeSelf || hudClock < actionUntil) return;
-            guideClock += HudDelta;
-            var state = playerController.CurrentState;
-            var input = playerController.InputService;
-            bool held = input?.IsHoldingTouch == true;
-            ftueHintText.color = Color.white;
-            if (state is SlowMoJumpingState jump)
-            {
-                trackingDrag = false;
-                ShowStep(3);
-                if (jump.IsDivingToTarget || jump.IsRush) ftueHintText.text = "TARGET LOCKED";
-                else if (!jump.CatchArmed || jump.CurrentCatchCandidate == null)
-                    ftueHintText.text = jump.HasWings ? "DRAG TO GLIDE" : "WATCH THE RING\nWAIT FOR GREEN";
-                else
-                {
-                    if (!jump.HasWings) Focus(3,.25f,2.25f);
-                    ftueHintText.text = jump.HasWings ? "RELEASE TO CATCH" :
-                        "TAP NOW TO HIJACK";
-                    ftueHintText.color = Color.white;
-                    GuideAt(jump.HasWings ? GuideMotion.Release : GuideMotion.Tap,jump.CurrentCatchCandidate);
-                }
-                return;
-            }
-            if (state != playerController.RidingState) return;
-            if (held)
-            {
-                if (!trackingDrag) holdStart = input.TouchPosition.x;
-                trackingDrag = true;
-                if (Mathf.Abs(input.TouchPosition.x-holdStart)>Screen.width*.035f) steered=true;
-            }
-            else trackingDrag=false;
-
-            bool ready = playerController.RidingState.IsJumpReady;
-            var target = ready ? GuideTarget() : null;
-            if (target != null && held)
-            {
-                var d = target.transform.position-playerController.transform.position;
-                if (Mathf.Abs(d.x)>2.6f || d.z>20f)
-                {
-                    ShowStep(1);
-                    ftueHintText.text = Mathf.Abs(d.x)>2.6f ? (d.x<0 ? "DRAG LEFT TO LINE UP" : "DRAG RIGHT TO LINE UP") : "KEEP HOLDING\nGET CLOSER";
-                    GuideAt(GuideMotion.Target,target);
-                }
-                else
-                {
-                    ShowStep(2);
-                    Focus(2,.3f,2.6f);
-                    ftueHintText.text = "LIFT YOUR FINGER\nTO JUMP";
-                    ftueHintText.color = Color.white;
-                    GuideAt(GuideMotion.Release,target);
-                }
-            }
-            else
-            {
-                ShowStep(1);
-                Focus(1,.46f,3f);
-                ftueHintText.text = held && steered ? "KEEP HOLDING\nLINE UP WITH A CAR" : "HOLD YOUR FINGER DOWN\nDRAG LEFT OR RIGHT";
-                GuideAt(GuideMotion.Drag);
             }
         }
 
@@ -830,6 +610,8 @@ namespace HijackHighway.UI
         private void Notify(string text, Color tint, NoticePriority priority, float duration)
         {
             if (!isActiveAndEnabled || !rewardLabel || string.IsNullOrEmpty(text)) return;
+            if (priority <= NoticePriority.Skill && ftueHintText != null &&
+                ftueHintText.transform.parent.gameObject.activeSelf) return;
             if (hudClock < messageUntil && priority < currentPriority)
             {
                 if (priority >= NoticePriority.Item && (pendingNotice.Text == null ||

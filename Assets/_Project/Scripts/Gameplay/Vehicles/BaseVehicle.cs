@@ -403,7 +403,7 @@ namespace HijackHighway.Gameplay.Vehicles
             armorHits = StartingArmor;
             singleShield = false;
             wheelTravel = 0;
-            RotateWheels(0f);
+            RotateWheels(0f, transform.position.z);
             coastRemaining=0;
             catchBoostRemaining = 0f;
             catchAge = 1f;
@@ -527,7 +527,8 @@ namespace HijackHighway.Gameplay.Vehicles
             }
             if (catchBoostRemaining > 0f) catchBoostRemaining = Mathf.Max(0f, catchBoostRemaining - Time.deltaTime);
             UpdateRampAirborneArc();
-            RotateWheels(Mathf.Abs(transform.position.z - previousZ));
+            float wheelZ = transform.position.z;
+            RotateWheels(Mathf.Abs(wheelZ - previousZ), wheelZ);
             UpdateVisualSuspensionAndTilt();
 
             if (IsPlayerHijacked && !IsRampAirborne &&
@@ -554,6 +555,8 @@ namespace HijackHighway.Gameplay.Vehicles
         // retain the original renderers and wheel transforms.
         private Transform wheelObserver;
         private MeshRenderer remoteWheels;
+        // Owned by SetRemoteWheels, including pool resets. Keep paint checks live for wrecks/gold.
+        private bool distantWheels;
         private MeshRenderer[] individualWheels;
         private bool checkedWheelMesh;
 
@@ -629,37 +632,50 @@ namespace HijackHighway.Gameplay.Vehicles
         private void SetRemoteWheels(bool distant)
         {
             if (!remoteWheels) return;
-            bool whole = distant && remoteBody && (remoteBody.enabled ? !nearBody.HasPropertyBlock() : BodyKeepsPrefabPaint());
-            if (remoteBody && remoteBody.enabled != whole)
+            if (!distant && !distantWheels) return;
+            bool showingBody = remoteBody && remoteBody.enabled;
+            bool whole = distant && remoteBody &&
+                (showingBody ? !nearBody.HasPropertyBlock() : BodyKeepsPrefabPaint());
+            if (distantWheels == distant && showingBody == whole) return;
+            if (showingBody != whole)
             {
                 remoteBody.enabled = whole;
                 nearBody.forceRenderingOff = whole;
             }
             bool tyres = distant && !whole;
             if (remoteWheels.enabled != tyres) remoteWheels.enabled = tyres;
-            if (individualWheels[0].forceRenderingOff != distant)
-                foreach (var part in individualWheels) part.forceRenderingOff = distant;
+            if (distantWheels == distant) return;
+            distantWheels = distant;
+            foreach (var part in individualWheels) part.forceRenderingOff = distant;
         }
 
 
-        private void RotateWheels(float distance)
+        private void RotateWheels(float distance, float wheelZ)
         {
             wheelTravel += distance;
             if (remoteWheels)
             {
                 // Hysteresis prevents flicker when matching an NPC's speed.
-                float limit = individualWheels[0].forceRenderingOff ? 20f : 25f;
+                float limit = distantWheels ? 20f : 25f;
                 bool distant = !IsPlayerHijacked && wheelObserver &&
-                    transform.position.z - wheelObserver.position.z > limit;
+                    wheelZ - wheelObserver.position.z > limit;
                 SetRemoteWheels(distant);
                 if (distant) return;
             }
+            float previousRate = 0f;
+            Quaternion spin = Quaternion.identity;
             for (int i = 0; i < wheelTransforms.Count; i++)
             {
                 var wheel = wheelTransforms[i];
                 if (wheel == null) continue;
                 var hub = hubs[i];
-                var rotation = hub.rest * Quaternion.AngleAxis((wheelTravel * hub.degreesPerMetre) % 360f, Vector3.right);
+                // Only reuse identical angular travel. Different axle radii keep their own spin.
+                if (hub.degreesPerMetre != previousRate)
+                {
+                    previousRate = hub.degreesPerMetre;
+                    spin = Quaternion.AngleAxis((wheelTravel * previousRate) % 360f, Vector3.right);
+                }
+                var rotation = hub.rest * spin;
                 wheel.SetLocalPositionAndRotation(hub.center - rotation * hub.scaledOffset, rotation);
             }
         }

@@ -155,8 +155,8 @@ namespace HijackHighway.UI
             nextAction = 7f;
             performer.Play(MenuPerformer.Look);
         }
-        // Looks with their own select idle (Pixel Rogue) stay in that idle when bought or equipped.
-        internal void Cheer() { if (Gameplay.Player.RunnerLooks.ShopIdle(look) == null) performer?.Play(Gameplay.Player.RunnerLooks.ShopCheer(look) ??
+        // Pixel Rogue (and Ember, on the rogue pair) stays in her select idle when bought or equipped; other looks cheer.
+        internal void Cheer() { if (look<0 || look>=Gameplay.Player.RunnerLooks.All.Length || Gameplay.Player.RunnerLooks.All[look].id is not ("rogue" or "ember")) performer?.Play(Gameplay.Player.RunnerLooks.ShopCheer(look) ??
             (fitting ? MenuPerformer.Equip : MenuPerformer.Unlock)); }
         internal void Shrug() { if (fitting) performer?.Play(MenuPerformer.Shrug); }
 

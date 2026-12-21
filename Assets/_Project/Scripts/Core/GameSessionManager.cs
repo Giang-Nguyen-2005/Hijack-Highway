@@ -133,8 +133,12 @@ namespace HijackHighway.Core
         private float DriveSpeed()
         {
             float metres = scoreManager != null ? scoreManager.CurrentDistanceScore : 0f;
+            // Past 1000 m speed keeps creeping up (max +0.12) and holds steady in easy stretches.
+            float late = Mathf.InverseLerp(1f, HijackHighway.Gameplay.Environment.DifficultyCurve.Max,
+                HijackHighway.Gameplay.Environment.DifficultyCurve.Raw(metres));
             return 1f + .16f * Mathf.InverseLerp(200f, 500f, metres)
-                      + .22f * Mathf.InverseLerp(500f, 1000f, metres);
+                      + .22f * Mathf.InverseLerp(500f, 1000f, metres)
+                      + .12f * late;
         }
 
         #if DEVELOPMENT_BUILD && !UNITY_EDITOR
@@ -314,7 +318,11 @@ namespace HijackHighway.Core
 
             SetGuideSpeed(1f);
             EndImpact();
-            if (playerController) playerController.RidingState?.CancelRelease();
+            if (playerController)
+            {
+                playerController.RidingState?.CancelRelease();
+                playerController.JumpingState?.CancelBufferedInput();
+            }
             prePauseTimeScale = Time.timeScale > 0f ? Time.timeScale : 1f;
             prePauseFixedStep = Time.fixedDeltaTime;
             Time.timeScale = 0.0f;

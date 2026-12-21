@@ -93,12 +93,15 @@ namespace HijackHighway.Gameplay.Environment
             if (isEventRunning) return;
 
             float metres = ScoreManager.Instance != null ? ScoreManager.Instance.CurrentDistanceScore : 0f;
-            if (metres >= 300f && activeCurveTimer <= 0f)
+            AnnounceEasyStretch(metres);
+            bool easy = DifficultyCurve.Breather(metres) > 0f;
+            if (metres >= 300f && activeCurveTimer <= 0f && !easy)
             {
                 nextRushTimer -= Time.deltaTime;
                 if (nextRushTimer <= 0f)
                 {
-                    nextRushTimer = UnityEngine.Random.Range(14.0f, 20.0f);
+                    // Rushes come more often past 1000 m: 14-20 s down to about 10-14 s.
+                    nextRushTimer = UnityEngine.Random.Range(14.0f, 20.0f) * Mathf.Lerp(1f, .7f, DifficultyCurve.Late(metres));
                     StartCoroutine(RedWarningRushRoutine());
                     return;
                 }
@@ -113,6 +116,17 @@ namespace HijackHighway.Gameplay.Environment
                     TriggerSweepingCurveEvent();
                 }
             }
+        }
+
+        private int lastEasyStretch = -1;
+
+        private void AnnounceEasyStretch(float metres)
+        {
+            int index = DifficultyCurve.BreatherIndex(metres);
+            if (index < 0) { lastEasyStretch = -1; return; }
+            if (index == lastEasyStretch || DifficultyCurve.Breather(metres) <= 0f) return;
+            lastEasyStretch = index;
+            OnActionBannerGlobal?.Invoke("CLEAR ROAD  /  CATCH YOUR BREATH", new Color(.45f, 1f, .7f));
         }
 
         private void TriggerSweepingCurveEvent()

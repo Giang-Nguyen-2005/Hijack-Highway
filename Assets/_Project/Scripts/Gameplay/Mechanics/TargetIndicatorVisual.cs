@@ -135,16 +135,23 @@ namespace HijackHighway.Gameplay.Mechanics
             Vector3 player = playerController.transform.position;
             ink.Begin(player);
             if (showBest) DrawBestLine(recordZ);
-            if (marked != null) DrawReward(marked.RoofPivot.position,traffic.RushOffer);
+            if (marked != null) DrawReward(marked.RoofPivot.position,traffic.OfferKind);
             if (jump != null)
             {
                 if (jump.CurrentCatchCandidate != CurrentTargetVehicle) lockAge = 0f;
                 CurrentTargetVehicle = jump.CurrentCatchCandidate;
-                if (!jump.IsRush) DrawAim(jump);
+                // The swing draws a real rope and poles (GrappleRig). Show where a free fall would land.
+                if (jump.IsSwinging)
+                {
+                    // Only the final drop shows the ring, so a hook press is never mistaken for a landing.
+                    if (jump.FinalDrop)
+                        DrawAim(jump);
+                }
+                else if (!jump.IsRush && !jump.IsSwinging) DrawAim(jump);
                 if (jumpAge < PuffDuration) DrawLaunch(jumpAge / PuffDuration);
                 Sample(WindAnchor);
                 DrawWind(jump);
-                if (jump.HasWings) DrawWings(jump);
+                if (jump.HasWings || jump.FinalDrop) DrawWings(jump);
                 jumpAge += Time.unscaledDeltaTime;
                 lockAge += Time.unscaledDeltaTime;
             }
@@ -179,12 +186,37 @@ namespace HijackHighway.Gameplay.Mechanics
             }
         }
 
-        private void DrawReward(Vector3 roof,bool rush)
+        private static readonly Color GrappleTint = new Color(.55f,1f,.3f);
+
+        // A rope strip facing the camera, sagging while slack.
+        private void DrawReward(Vector3 roof,int kind)
         {
+            bool rush = kind == 2;
             var center = roof + Vector3.up*(1.55f+.15f*Mathf.Sin(Time.time*5f));
-            Color tint = rush ? new Color(1f,.78f,.08f) : new Color(.15f,.9f,1f);
+            Color tint = rush ? new Color(1f,.78f,.08f) : kind == 3 ? GrappleTint : new Color(.15f,.9f,1f);
+            // The 3D marker model replaces the flat hook icon when the art is in.
+            if (kind == 3 && HijackHighway.Gameplay.Player.GrappleRig.HasMarkerModel)
+            {
+                ink.Arc(new Vector3(roof.x,.1f,roof.z),2.25f,0,Tau,.11f,tint,48);
+                return;
+            }
             ink.Stamp(center,right*.97f,up*.97f,new Color(.025f,.07f,.16f,.92f),true);
-            if (rush)
+            if (kind == 3)
+            {
+                // Hook: a shaft, then a curl to the right ending in a barb.
+                ink.Pair(center+up*.6f,right*.09f,tint,true);
+                ink.Pair(center-up*.25f,right*.09f,tint,false);
+                Vector3 bend = center-up*.25f+right*.28f;
+                for (int k=0;k<=7;k++)
+                {
+                    float a = Mathf.PI*k/7f;
+                    Vector3 radial = -right*Mathf.Cos(a)-up*Mathf.Sin(a);
+                    ink.Pair(bend+radial*.28f,radial*.09f,tint,k==0);
+                }
+                ink.Pair(center+right*.56f-up*.25f,right*.09f,tint,true);
+                ink.Pair(center+right*.4f-up*.02f,right*.04f,tint,false);
+            }
+            else if (rush)
             {
                 ink.Pair(center+up*.75f+right*.24f,right*.22f,tint,true);
                 ink.Pair(center-up*.07f-right*.22f,right*.24f,tint,false);

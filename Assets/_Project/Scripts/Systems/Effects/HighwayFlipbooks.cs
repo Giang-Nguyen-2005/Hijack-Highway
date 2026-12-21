@@ -407,6 +407,7 @@ namespace HijackHighway.Systems.Effects
         }
 
         private readonly ExhaustJets jets;
+        private readonly BuffShell buffs = new BuffShell();
         private static HighwayFlipbooks current;
         internal static void Photo(Camera camera)
         {
@@ -556,6 +557,7 @@ namespace HijackHighway.Systems.Effects
             var basePos = new Vector3(b.center.x, Mathf.Max(.075f,b.min.y+.06f), b.center.z);
             float width = Mathf.Clamp(b.extents.x,.65f,1.7f);
             float length = Mathf.Clamp(b.extents.z,1.15f,4.6f);
+            buffs.Draw(car,b,fever,dt,view);
             if (fever)
             {
                 if (!inFever) Play(RoadFx.Shockwave,basePos,7.8f,tint:new Color32(255,199,75,255));
@@ -615,6 +617,7 @@ namespace HijackHighway.Systems.Effects
         {
             if (current == this) current = null;
             jets.Dispose();
+            buffs.Dispose();
             foreach(var cast in casts.Values) cast.Dispose();
             foreach(var batch in batches) batch.Dispose();
             Object.Destroy(root);

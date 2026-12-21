@@ -19,7 +19,13 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
         private BaseVehicle pendingRide;
         private int pendingVersion;
 
-        internal void CancelRelease() => pendingRide = null;
+        private BaseVehicle queuedTarget;
+        private int queuedVersion;
+
+        internal void CancelRelease()
+        {
+            pendingRide = queuedTarget = null;
+        }
 
         private void ConsumeRelease()
         {
@@ -34,8 +40,13 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
                 return;
             }
             if (!IsJumpReady) return;
+            var target = queuedTarget;
             CancelRelease();
-            HandleJumpRequested();
+            if (target && target.SpawnVersion == queuedVersion && InTapRange(target))
+                Controller.JumpToVehicle(target);
+            else if (ReferenceEquals(target, null))
+                HandleJumpRequested();
+            // A recycled or departed target cancels the tap instead of forcing a blind jump.
         }
         private float lastHijackRemainingFuelRatio = 1.0f;
 
@@ -134,15 +145,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             if (HijackHighway.Gameplay.Environment.HighwayActionDirector.Instance?.TurnInputActive == true) return;
             if (BaseVehicle.GlobalSpeedScale <= 0.05f) return;
 
-            // Emergency override: if fuel is critically low (<25%), always allow instant jump!
-            bool emergencyFuel = false;
-            if (Controller.CurrentVehicle != null)
-            {
-                var rage = Controller.CurrentVehicle.GetComponent<VehicleRageController>();
-                if (rage != null && rage.FuelNormalized <= 0.25f) emergencyFuel = true;
-            }
-
-            if (!IsJumpReady && !emergencyFuel)
+            if (!CanLeaveNow())
             {
                 // Preserve the cooldown. Remember only a release just before the grip ends.
                 if (GameConstants.POST_LANDING_JUMP_COOLDOWN - rideElapsedUnscaled <= ReleaseWindow &&
@@ -157,19 +160,37 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             Controller.TransitionToState(Controller.JumpingState);
         }
 
+        private bool CanLeaveNow()
+        {
+            if (IsJumpReady) return true;
+            var car = Controller.CurrentVehicle;
+            return car && car.TryGetComponent<VehicleRageController>(out var tank) &&
+                tank.FuelNormalized <= .25f;
+        }
+
+        private bool InTapRange(BaseVehicle car)
+        {
+            if (!car || !car.isActiveAndEnabled || car == Controller.CurrentVehicle || !car.CanBeHijacked)
+                return false;
+            Vector3 gap = car.transform.position - Controller.transform.position;
+            return Mathf.Abs(gap.x) <= 5.2f && gap.z > 1.5f && gap.z <= GameConstants.CONE_SWEEP_RADIUS_METERS;
+        }
+
         private void HandleVehicleClicked(BaseVehicle clickedVehicle)
         {
             if (HijackHighway.Gameplay.Environment.HighwayActionDirector.Instance?.TurnInputActive==true) return;
-            if (BaseVehicle.GlobalSpeedScale <= 0.05f || !IsJumpReady) return;
-            if (clickedVehicle != null && clickedVehicle != Controller.CurrentVehicle && clickedVehicle.CanBeHijacked)
+            if (Time.timeScale <= 0f || BaseVehicle.GlobalSpeedScale <= .05f || !InTapRange(clickedVehicle)) return;
+            if (CanLeaveNow())
             {
-                // Require vehicle to be within reasonable lateral reach (~1.5 lanes) so player can't snipe across 4 lanes
-                float dx = Mathf.Abs(clickedVehicle.transform.position.x - Controller.transform.position.x);
-                float dz = clickedVehicle.transform.position.z - Controller.transform.position.z;
-                if (dx <= 5.2f && dz > 1.5f && dz <= GameConstants.CONE_SWEEP_RADIUS_METERS)
-                {
-                    Controller.JumpToVehicle(clickedVehicle);
-                }
+                Controller.JumpToVehicle(clickedVehicle);
+                return;
+            }
+            // MobileInputService sends the release immediately after a tap if still riding.
+            // Preserve its selected car for the same short window as a normal release.
+            if (GameConstants.POST_LANDING_JUMP_COOLDOWN - rideElapsedUnscaled <= ReleaseWindow)
+            {
+                queuedTarget = clickedVehicle;
+                queuedVersion = clickedVehicle.SpawnVersion;
             }
         }
     }

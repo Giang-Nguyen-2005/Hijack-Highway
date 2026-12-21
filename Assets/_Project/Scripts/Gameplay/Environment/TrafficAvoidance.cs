@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using HijackHighway.Core;
 using HijackHighway.Gameplay.Managers;
 using HijackHighway.Gameplay.Player;
+using HijackHighway.Gameplay.Player.PlayerFSM;
 using HijackHighway.Gameplay.Vehicles;
 using UnityEngine;
 
@@ -25,6 +26,119 @@ namespace HijackHighway.Gameplay.Environment
         private BaseVehicle MarkedRide => rewards.MarkedRide;
         private float nextAvoid;
 
+        // Merge overlapping explosions into a short wave. Store positions, never pooled vehicle references.
+        private Vector3 shock;
+        private float shockStart, nextShock;
+        private int reactionStep;
+        private bool landingWave, dodgeUsed;
+        internal void Listen()
+        {
+            BaseVehicle.Smashed += OnSmash;
+            BaseVehicle.OnAnyVehicleCrashed += OnCrash;
+            ExitCrash.Blast += OnBlast;
+            SlowMoJumpingState.GrappleMoment += OnGrapple;
+            PlayerController.OnPlayerDiedGlobal += ResetWave;
+        }
+
+        internal void StopListening()
+        {
+            BaseVehicle.Smashed -= OnSmash;
+            BaseVehicle.OnAnyVehicleCrashed -= OnCrash;
+            ExitCrash.Blast -= OnBlast;
+            SlowMoJumpingState.GrappleMoment -= OnGrapple;
+            PlayerController.OnPlayerDiedGlobal -= ResetWave;
+        }
+
+        private void ResetWave()
+        {
+            reactionStep = 0;
+            nextShock = nextAvoid = nextOpposingScan = lastBrakeFlash = nextIncident = 0f;
+            incident = null;
+        }
+
+        private void OnSmash(BaseVehicle v, Vector3 _) => QueueWave(v.transform.position, false);
+        private void OnCrash(BaseVehicle v)
+        {
+            if (!v.IsPlayerHijacked) QueueWave(v.transform.position, false);
+        }
+        private void OnBlast(BaseVehicle v, Vector3 at, bool primary)
+        {
+            if (primary) QueueWave(at, false);
+        }
+        private void OnGrapple(Vector3 at, SlowMoJumpingState.GrapplePhase phase)
+        {
+            if (phase == SlowMoJumpingState.GrapplePhase.ComboLand) QueueWave(at, true);
+        }
+
+        private void QueueWave(Vector3 at, bool landing)
+        {
+            if (!playerController || !props || (!landing && Time.time < nextShock) ||
+                ScoreManager.IntroRoute || ScoreManager.LearningControls ||
+                GameSessionManager.Instance?.CurrentState != SessionState.Playing ||
+                HighwayActionDirector.Instance?.JunctionLive == true) return;
+            float dz = at.z - playerTransform.position.z;
+            if (dz < -12f || dz > 92f) return;
+            shock = at;
+            shockStart = Time.time;
+            nextShock = shockStart + .95f;
+            landingWave = landing;
+            reactionStep = 1;
+            dodgeUsed = false;
+        }
+
+        private bool Protected(BaseVehicle v)
+        {
+            if (v == MarkedRide || v == playerController.CurrentVehicle || v.Bypassing ||
+                (v.TryGetComponent<RodeoCaptureTag>(out var tag) && tag.IsActiveCaptureTarget)) return true;
+            return playerController.CurrentState == playerController.JumpingState &&
+                v == playerController.JumpingState.CurrentCatchCandidate;
+        }
+
+        private void React(float playerZ)
+        {
+            if (reactionStep == 0) return;
+            var road = HighwayActionDirector.Instance;
+            float age = Time.time - shockStart;
+            if (age > .65f || road?.JunctionLive == true || road?.EscapeOpen == true ||
+                GameSessionManager.Instance?.CurrentState != SessionState.Playing)
+            {
+                reactionStep = 0;
+                return;
+            }
+            if (reactionStep == 2 && age < .19f) return;
+            bool outer = reactionStep == 2;
+            reactionStep = outer ? 0 : 2;
+            int brakes = 0;
+            var ride = playerController.CurrentVehicle;
+            float pace = ride ? ride.CurrentForwardSpeed : 22f;
+            foreach (var v in activeVehicles)
+            {
+                if (!v || !v.isActiveAndEnabled || !v.CanBeHijacked || v.IsPlayerHijacked ||
+                    v.IsRampAirborne || v.Shifting || v.Passing) continue;
+                var p = v.transform.position;
+                float dz = p.z - shock.z, dx = Mathf.Abs(p.x - shock.x);
+                if (dx > (landingWave ? 8f : 5.9f) || Mathf.Abs(dz) > (landingWave ? 32f : 27f) ||
+                    (Mathf.Abs(dz) > 13f) != outer || p.z < playerZ - 11f ||
+                    Protected(v) || road?.FeatureLane(p.x,p.z) == true) continue;
+                float lead = p.z - playerZ;
+                // Do not steer across the rider or move a roof during an airborne transfer.
+                bool riding = playerController.CurrentState == playerController.RidingState;
+                float warning = Mathf.Max(15f, (pace - v.CurrentForwardSpeed) * 1.25f + 6f);
+                if (!dodgeUsed && riding && !v.HeavyTraffic && lead > warning &&
+                    (dz < -10f || dz > 10f) && ShiftClear(v,p,true,shock.x))
+                {
+                    dodgeUsed = true;
+                    continue;
+                }
+                // Following drivers brake in two beats. Keep the immediate catch corridor clear.
+                if (brakes >= 2 || (!landingWave && dz > 0f && dx < 2f)) continue;
+                if (lead > -3f && lead < warning && Mathf.Abs(p.x-playerTransform.position.x) < 3.2f) continue;
+                if (!riding && lead > 0f && lead < 25f) continue;
+                Brake(v);
+                brakes++;
+            }
+        }
+
         internal TrafficAvoidance(List<BaseVehicle> vehicles, HighwayPropSpawner scenery,
             PlayerController player, Transform origin, RareRideController rareRides,
             System.Func<float,float,BaseVehicle,bool> laneClear)
@@ -40,14 +154,24 @@ namespace HijackHighway.Gameplay.Environment
         internal void Tick(float playerZ)
         {
             OpposingTraffic(playerZ);
+            if (BaseVehicle.GlobalSpeedScale > .05f) React(playerZ);
             AvoidObstacles(playerZ);
         }
 
-        private bool ShiftClear(BaseVehicle v,Vector3 p)
+        private bool ShiftClear(BaseVehicle v,Vector3 p,bool evasive=false,float sourceX=0f)
         {
             foreach(float x in GameConstants.LANE_X_POSITIONS)
             {
                 float dx=Mathf.Abs(x-p.x);
+                if (evasive)
+                {
+                    if (dx < 3f || dx > 4.2f || Mathf.Abs(x-sourceX) <= Mathf.Abs(p.x-sourceX) ||
+                        Mathf.Abs(x-playerTransform.position.x) < 2.8f ||
+                        (x-playerTransform.position.x)*(p.x-playerTransform.position.x) < 0f) continue;
+                    float endZ = p.z + Mathf.Max(6f, v.CurrentForwardSpeed);
+                    if (!props.ClearForTruck(x,endZ) || HighwayActionDirector.Instance?.FeatureLane(x,endZ)==true ||
+                        HighwayActionDirector.Instance?.Reserved(endZ)==true) continue;
+                }
                 if(dx<3 || dx>4.2f || !hasGap(x,p.z,v) || !props.ClearForTruck(x,p.z)) continue;
                 if(HighwayActionDirector.Instance?.FeatureLane(x,p.z)==true) continue;
                 bool clear=true;
@@ -211,6 +335,7 @@ namespace HijackHighway.Gameplay.Environment
                 incidentVersion=incident.SpawnVersion;
                 nextIncident=Time.time + IncidentCooldown;
                 incidentPaid=jumpedWreck=skimmedWreck=false;
+                QueueWave(contact,false);
                 TrafficImpact?.Invoke(incident,loose,contact,true);
                 if (Random.value<.5f) props.SpillTrafficCoins(escapeX,incident.transform.position.z);
             }
@@ -230,6 +355,7 @@ namespace HijackHighway.Gameplay.Environment
             public Vector3 Position;
             public int Cell, Next;
             public bool Wreck;
+            public float Speed;
         }
 
         private void IndexTraffic(float playerZ)
@@ -245,7 +371,7 @@ namespace HijackHighway.Gameplay.Environment
                 if (ahead < 0 || ahead >= heads.Length * CellLength) continue;
                 int cell = (int)(ahead / CellLength);
                 samples.Add(new TrafficSample { Car = car, Position = position, Cell = cell,
-                    Next = heads[cell], Wreck = car.TrafficWreck });
+                    Next = heads[cell], Wreck = car.TrafficWreck, Speed = car.CurrentForwardSpeed });
                 heads[cell] = samples.Count - 1;
             }
         }
@@ -260,8 +386,9 @@ namespace HijackHighway.Gameplay.Environment
                 var v = driver.Car;
                 var p = driver.Position;
                 if (p.z < playerZ + 9 || p.z > playerZ + DriverRange ||
-                    !v.CanBeHijacked || v.Shifting || v.Passing || v == MarkedRide) continue;
+                    !v.CanBeHijacked || v.Shifting || v.Passing || (playerController && Protected(v))) continue;
                 bool blocked = props.TrafficObstacle(p, v.HeavyTraffic, out float gap);
+                bool closingFast = false;
                 // Both following and wreck thresholds are shorter than a cell.
                 for (int cell = driver.Cell; cell <= driver.Cell + 1 && cell < heads.Length; cell++)
                 {
@@ -277,6 +404,13 @@ namespace HijackHighway.Gameplay.Environment
                             blocked = true;
                             if (dz < 10) Brake(v);
                         }
+                        else if (dx < 2f && other.Car.IsOperational && !other.Car.Shifting &&
+                                 driver.Speed - other.Speed > 2.5f &&
+                                 dz < Mathf.Min(16f, 6f + (driver.Speed - other.Speed) * .95f))
+                        {
+                            // A braking leader propagates a slowdown, without another physics query.
+                            closingFast = true;
+                        }
                         else if (dz < gap && dx < 2 && dz < 9)
                         {
                             blocked = true;
@@ -284,6 +418,7 @@ namespace HijackHighway.Gameplay.Environment
                         }
                     }
                 }
+                if (closingFast) Brake(v);
                 if(!blocked) continue;
                 if((gap>=9 || v.CurrentForwardSpeed<3) && ShiftClear(v,p)) continue;
                 if(gap<8 && !v.HeavyTraffic) v.YieldTraffic();
@@ -297,17 +432,11 @@ namespace HijackHighway.Gameplay.Environment
             foreach(var v in activeVehicles)
             {
                 if(!v || !v.isActiveAndEnabled || !v.CanBeHijacked || v.IsPlayerHijacked || v.IsRampAirborne ||
-                    v.Shifting || v==MarkedRide || v.Passing) continue;
+                    v.Shifting || (playerController && Protected(v)) || v.Passing) continue;
                 var p=v.transform.position;
                 if(p.z-z<38 || p.z-z>60 || Mathf.Abs(p.x)<3) continue;
                 v.RoadAccident();
-                foreach(var nearby in activeVehicles)
-                {
-                    if(!nearby || nearby==v || !nearby.CanBeHijacked || nearby.IsPlayerHijacked ||
-                        nearby.IsRampAirborne || nearby.Shifting || nearby==MarkedRide) continue;
-                    var q=nearby.transform.position;
-                    if(q.z-z>22 && Mathf.Abs(q.z-p.z)<19 && !ShiftClear(nearby,q)) nearby.YieldTraffic();
-                }
+                QueueWave(p, false);
                 return true;
             }
             return false;

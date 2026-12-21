@@ -19,6 +19,8 @@ namespace HijackHighway.Editor
         const string BaseController = "Assets/Art/Characters/StreetDive/ThiefAnimator.controller";
         const string Output = "Assets/Resources/Characters/Chicken_Visual.prefab";
         const string Version = "Chicken.Setup.1";
+        const string ShopClips = "Assets/Resources/Characters/ChickenShop.fbx";
+        const string ShopVersion = "Chicken.Shop.4";
 
         // Animator state -> FBX take.
         static readonly (string state, string take, bool loop)[] Motions =
@@ -33,6 +35,7 @@ namespace HijackHighway.Editor
         static void ImportOnce()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+            ConfigureShopClips();
             if (!AssetDatabase.LoadAssetAtPath<GameObject>(Source)) return;
             if (AssetDatabase.LoadAssetAtPath<GameObject>(Output) &&
                 AssetImporter.GetAtPath(Source)?.userData == Version) return;
@@ -71,6 +74,39 @@ namespace HijackHighway.Editor
             importer.clipAnimations=clips;
             importer.userData=Version;
             importer.SaveAndReimport();
+        }
+
+        // Skin Shop pair from chicken_select.py: Chicken_SelectIntro plays once and ends on frame 0 of the looping Chicken_SelectIdle.
+        static void ConfigureShopClips()
+        {
+            var shop=AssetImporter.GetAtPath(ShopClips) as ModelImporter;
+            if (!shop || shop.userData==ShopVersion) return;
+            // Encode the takes with the skin's own avatar. An avatar built from this armature-only file
+            // decoded differently on the chicken: legs straightened 5 cm and the talons tipped up.
+            var own=AssetDatabase.LoadAllAssetsAtPath(Source).OfType<Avatar>().FirstOrDefault(a=>a.isValid && a.isHuman);
+            if (!own) return;
+            shop.animationType=ModelImporterAnimationType.Human;
+            shop.avatarSetup=ModelImporterAvatarSetup.CopyFromOther;
+            shop.sourceAvatar=own;
+            shop.preserveHierarchy=true;           // keep the Chicken_Armature node the copied avatar expects above Hips
+            shop.importAnimation=true;
+            shop.materialImportMode=ModelImporterMaterialImportMode.None;
+            // Keep every key: the intro must end exactly on the idle's first frame and planted feet must not drift.
+            shop.animationCompression=ModelImporterAnimationCompression.Off;
+            // The takes only exist once the rig imports cleanly, so import the rig first, then pick the clips.
+            shop.SaveAndReimport();
+            var clips=shop.defaultClipAnimations;
+            if (clips.Length==0) { Debug.LogWarning("ChickenShop.fbx: no takes after the rig import."); return; }
+            foreach (var clip in clips)
+            {
+                clip.name=clip.name.Substring(clip.name.LastIndexOf('|')+1);
+                clip.loopTime=clip.name=="Chicken_SelectIdle";
+                clip.lockRootRotation=clip.lockRootHeightY=clip.lockRootPositionXZ=true;
+                clip.keepOriginalOrientation=clip.keepOriginalPositionY=clip.keepOriginalPositionXZ=true;
+            }
+            shop.clipAnimations=clips.Where(c=>c.name is "Chicken_SelectIntro" or "Chicken_SelectIdle").ToArray();
+            shop.userData=ShopVersion;
+            shop.SaveAndReimport();
         }
 
         [MenuItem("Hijack Highway/Rebuild Chicken Skin")]

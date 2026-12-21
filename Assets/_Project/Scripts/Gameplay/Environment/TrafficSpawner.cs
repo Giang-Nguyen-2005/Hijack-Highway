@@ -55,6 +55,7 @@ namespace HijackHighway.Gameplay.Environment
         private void OnDestroy()
         {
             if (saveService != null) saveService.VehicleEquipped -= OnGarageEquipped;
+            avoidance?.StopListening();
             exitCrash?.Dispose();
             if (rareRides != null)
             {
@@ -83,6 +84,7 @@ namespace HijackHighway.Gameplay.Environment
             props=FindFirstObjectByType<HighwayPropSpawner>();
             rareRides = new RareRideController(playerController, playerTransform, activeVehicles);
             avoidance = new TrafficAvoidance(activeVehicles, props, playerController, playerTransform, rareRides, HasGap);
+            signals = new TrafficSignals(activeVehicles, props, playerController, playerTransform, rareRides, HasGap);
             InitialTrafficSpawn();
             // Seed before the first rendered frame, including the far stretch on portrait cameras.
             if(playerTransform && civilianTrafficPrefabs.Count>0)
@@ -95,6 +97,7 @@ namespace HijackHighway.Gameplay.Environment
             if (playerController != null)
             {
                 playerController.Traffic = this;
+                avoidance.Listen();
                 PlayerController.OnCatchLanded += rareRides.OnCatch;
                 PlayerController.OnPlayerDiedGlobal += rareRides.Reset;
             }
@@ -197,6 +200,7 @@ namespace HijackHighway.Gameplay.Environment
 
         private HighwayPropSpawner props;
         private TrafficAvoidance avoidance;
+        private TrafficSignals signals;
         private RareRideController rareRides;
         internal void LaunchTraffic(Vector3 point)
         {
@@ -260,13 +264,17 @@ namespace HijackHighway.Gameplay.Environment
             float metres = ScoreManager.Instance != null ? ScoreManager.Instance.CurrentDistanceScore : 0f;
             if(junction!=null && junction.ShowingTurn) return;
             avoidance.Tick(playerZ);
+            signals.Tick(playerZ,metres);
             float entry=EntryZ;
             // Advance the queue with traffic, so row spacing depends on closing speed.
             float cruise=9f;
             if(playerController && playerController.CurrentVehicle)
                 cruise=Mathf.Min(cruise,playerController.CurrentVehicle.RoadPace*.60f);
             nextWaveSpawnZ=Mathf.Max(entry,nextWaveSpawnZ+cruise*Time.deltaTime*BaseVehicle.GlobalSpeedScale);
-            float spacing=Mathf.Lerp(19f,14f,Mathf.InverseLerp(200f,1000f,metres));
+            // Rows tighten up to 1000 m, then spread again so catches need longer jumps. The widest
+            // late gap (17.5 m) stays below the 19 m opening gap, so a jump target is always in reach.
+            float level=DifficultyCurve.Level(metres);
+            float spacing=Mathf.Lerp(19f,14f,Mathf.Min(level,1f))+3.5f*DifficultyCurve.Late(metres);
             if(nextWaveSpawnZ<entry+spacing)
             {
                 if(junction?.Reserved(nextWaveSpawnZ)!=true)
@@ -289,6 +297,22 @@ namespace HijackHighway.Gameplay.Environment
         // Other systems query offers through the spawner even before Start has run.
         internal bool WingsActive => rareRides?.WingsActive == true;
         internal bool RushOffer => rareRides?.RushOffer == true;
+        internal int OfferKind => rareRides?.OfferKind ?? 0;
+        internal bool GrappleActive => rareRides?.GrappleActive == true;
+        internal void UseGrapple() => rareRides?.UseGrapple();
+        internal BaseVehicle SkyLanding(Vector3 from) => rareRides?.SkyLanding(from);
+
+        // Seed the exit from outside the frustum while the player is still swinging.
+        internal void PrepareSkyExit(float endZ, float secondsLeft)
+        {
+            float spawnZ = endZ + 16f - 9f * secondsLeft;
+            if (spawnZ < EntryZ || HighwayActionDirector.Instance?.Reserved(spawnZ) == true) return;
+            foreach (var v in activeVehicles)
+                if (v != null && v.CanBeHijacked && !v.IsPlayerHijacked &&
+                    Mathf.Abs(v.transform.position.z + v.CurrentForwardSpeed * secondsLeft - endZ - 16f) < 10f) return;
+            foreach (float lane in GameConstants.LANE_X_POSITIONS)
+                if (SpawnVehicleAtLane(lane, spawnZ, false, false) != null) break;
+        }
         internal BaseVehicle MarkedRide => rareRides?.MarkedRide;
         internal bool ReservedRide => rareRides?.ReservedRide == true;
         internal void PerfectEscapeReward() => rareRides?.PerfectEscapeReward();
@@ -342,11 +366,14 @@ namespace HijackHighway.Gameplay.Environment
 
             if (!ScoreManager.LearningSkills && currentPlayerZ >= 200f)
             {
-                float difficulty = Mathf.InverseLerp(200f, 1000f, currentPlayerZ);
-                if (Random.value < 0.15f + difficulty * 0.25f)
+                // Rows never hold more than two cars, so two of the four lanes stay open.
+                float difficulty = Mathf.Min(DifficultyCurve.Level(currentPlayerZ), 1f);
+                float late = DifficultyCurve.Late(currentPlayerZ);
+                bool easy = DifficultyCurve.Breather(currentPlayerZ) > .5f;
+                if (!easy && Random.value < Mathf.Min(.55f, 0.15f + difficulty * 0.25f + late * .15f))
                 {
                     int secondLane = (firstLane + 2) % lanes.Length;
-                    bool makeOncoming = !ScoreManager.IntroRoute && currentPlayerZ >= 500f && (secondLane == 0 || secondLane == lanes.Length - 1) && Random.value < 0.22f;
+                    bool makeOncoming = !ScoreManager.IntroRoute && currentPlayerZ >= 500f && (secondLane == 0 || secondLane == lanes.Length - 1) && Random.value < 0.22f + late * .13f;
                     SpawnVehicleAtLane(lanes[secondLane], spawnZ + Random.Range(7.5f, 11.5f), makeOncoming, allowRodeoSpecial: false);
                 }
             }

@@ -537,10 +537,8 @@ namespace HijackHighway.UI
             bounds.gameObject.AddComponent<SafeAreaFitter>();
             body.SetParent(bounds,false);
             body.sizeDelta=new Vector2(1020,1700);
-            Key(body,"BACK",-386,766,222,89,Panel,()=>{PlayClick();stuntPanel.SetActive(false);},"Back");
-            Copy(body,"STUNTS",-37,766,427,117,94,Cream,true);
-            Print(body,"Wallet",234,767,71,76);
-            stuntWallet=Copy(body,"",385,767,231,78,36,Gold,true);
+            PageHeading(body,"STUNTS",()=>{PlayClick();stuntPanel.SetActive(false);},766);
+            stuntWallet=WalletStamp(body,325,766);
             string[] titles={"SPRING SHOES","MAGNETIC GLOVES","EXPLOSIVE LANDING","GOLDEN TOUCH"};
             string[] icons={"SpringShoes","MagneticGloves","ExplosiveLanding","GoldenTouch"};
             string[] tags={"TagIvory","TagMint","TagCoral","TagIvory"};
@@ -572,7 +570,7 @@ namespace HijackHighway.UI
             Print(body,"Wingsuit",-367,-671,164,142);
             Print(body,"BounceRush",84,-671,134,137);
             Copy(body,"WINGSUIT",-139,-634,289,62,42,Ink,true);
-            Copy(body,$"{RareRideController.PerfectStreak} perfect in a row",-139,-695,286,56,31,Ink);
+            Copy(body,$"{RareRideController.PerfectStreak} PERFECT IN A ROW",-139,-695,286,56,31,Ink);
             Copy(body,"BOUNCE RUSH",311,-634,287,62,41,Ink,true);
             Copy(body,$"{RareRideController.RushChain} CHAIN OR PERFECT ESCAPE",311,-695,286,56,29,Ink);
         }
@@ -589,7 +587,7 @@ namespace HijackHighway.UI
         {
             int coins = ServiceLocator.TryGet<ISaveService>(out var service) && service is JsonSaveService save && save.Data != null
                 ? save.Data.totalCoins : 0;
-            stuntWallet.text = $"{coins:N0} COINS";
+            stuntWallet.text = $"{coins:N0}";
             for (int i=0;i<stuntButtons.Length;i++)
             {
                 var id=(Stunt)i;

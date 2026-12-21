@@ -7,7 +7,7 @@
 import bpy, math
 from mathutils import Vector, Quaternion, Matrix
 
-ARM = bpy.data.objects['Rogue_Armature']
+ARM = bpy.data.objects[globals().get('ARM_NAME', 'Rogue_Armature')]   # chicken_select.py reuses this solver
 P = 'mixamorig:'
 REST = {b.name: b.matrix_local.copy() for b in ARM.data.bones}
 PARENT = {b.name: (b.parent.name if b.parent else None) for b in ARM.data.bones}
@@ -133,9 +133,16 @@ HINGE_LEG = {s: rest_hinge(s + 'UpLeg', s + 'Leg', s + 'Foot', FWD) for s in ('L
 def palm_normal(side):
     acc = Vector()
     for f in ('Index', 'Middle', 'Ring', 'Pinky'):
+        if any(P + side + 'Hand' + f + j not in REST for j in '123'):
+            continue
         a, b, c = head(side + 'Hand' + f + '1'), head(side + 'Hand' + f + '2'), head(side + 'Hand' + f + '3')
         d = (b - a).normalized()
         acc += ((c - b) - d * (c - b).dot(d))
+    if acc.length < 1e-6:                    # straight two-bone fingers (chicken wing): palm faces the body
+        hb = ARM.data.bones[P + side + 'Hand']
+        d = (hb.tail_local - hb.head_local).normalized()
+        acc = Vector((-1 if side == 'Left' else 1, 0, 0))
+        acc -= d * acc.dot(d)
     return acc.normalized()
 
 
@@ -199,8 +206,9 @@ def solve(p):
     for n in ('Spine', 'Spine1', 'Spine2'):
         follow(P + n, rz(twist / 3) @ Quaternion(LAT, rad(-bend / 3)) @ Quaternion(FWD, rad(side_b / 3)))
     nyaw, nnod, ntilt = p['head']
-    follow(P + 'Neck', rz(nyaw * 0.4) @ Quaternion(LAT, rad(-nnod * 0.4)) @ Quaternion(FWD, rad(ntilt * 0.4)))
-    follow(P + 'Head', rz(nyaw * 0.6) @ Quaternion(LAT, rad(-nnod * 0.6)) @ Quaternion(FWD, rad(ntilt * 0.6)))
+    bob = p.get('bob', 0)                             # neck pitches forward, head counter-rotates: slides the head
+    follow(P + 'Neck', rz(nyaw * 0.4) @ Quaternion(LAT, rad(-nnod * 0.4 + bob)) @ Quaternion(FWD, rad(ntilt * 0.4)))
+    follow(P + 'Head', rz(nyaw * 0.6) @ Quaternion(LAT, rad(-nnod * 0.6 - bob)) @ Quaternion(FWD, rad(ntilt * 0.6)))
     chest = Rh_acc[P + 'Spine2']
 
     for side, s in (('Left', 1), ('Right', -1)):
@@ -236,6 +244,8 @@ def solve(p):
         for f, (c1, c2, c3) in curls.items():
             for j, c in zip('123', (c1, c2, c3)):
                 n = P + side + 'Hand' + f + j
+                if n not in REST:                         # rigs with fewer finger joints
+                    continue
                 par = PARENT[n]
                 ax = Rh_acc[par] @ curl_axis(side, side + 'Hand' + f + j)
                 Rh_acc[n] = Quaternion(ax, rad(c)) @ Rh_acc[par]
@@ -263,7 +273,7 @@ def solve(p):
         pose[P + side + 'UpLeg'] = Matrix.Translation(hipj) @ (R1 @ rot(P + side + 'UpLeg')).to_matrix().to_4x4()
         pose[P + side + 'Leg'] = Matrix.Translation(joint) @ (R2 @ rot(P + side + 'Leg')).to_matrix().to_4x4()
         pose[P + side + 'Foot'] = Matrix.Translation(end) @ (Rfoot @ rot(P + side + 'Foot')).to_matrix().to_4x4()
-        toe = Quaternion(lat, rad(-ft.get('heel', 0) * ft.get('toe_flat', 1.0))) @ Rfoot
+        toe = Quaternion(lat, rad(-ft.get('heel', 0) * ft.get('toe_flat', 1.0) - ft.get('toe_up', 0))) @ Rfoot
         m = pose[P + side + 'Foot'] @ REST[P + side + 'Foot'].inverted() @ REST[P + side + 'ToeBase']
         pose[P + side + 'ToeBase'] = Matrix.Translation(m.translation) @ (toe @ rot(P + side + 'ToeBase')).to_matrix().to_4x4()
         Rh_acc[P + side + 'ToeBase'] = toe

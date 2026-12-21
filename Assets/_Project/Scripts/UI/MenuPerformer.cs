@@ -17,7 +17,7 @@ namespace HijackHighway.UI
         internal const string ShopIdle = "Shop_Idle", Equip = "Shop_Equip", Swap = "Shop_Swap", Shrug = "Shop_Shrug", Look = "Lobby_Look",
             Unlock = "Garage_Unlock", Approve = "Garage_Approve";
         // Mixamo menu clips, the Blender-polished dances, then the Skin Shop clips.
-        static readonly string[] ClipSets = { "Characters/ScoutMenu", "Characters/ScoutMenuDance", "Characters/ShopMotions", "Characters/RabbitShop", "Characters/RogueShop" };
+        static readonly string[] ClipSets = { "Characters/ScoutMenu", "Characters/ScoutMenuDance", "Characters/ShopMotions", "Characters/RabbitShop", "Characters/RogueShop", "Characters/ChickenShop", "Characters/EmberShop" };
         readonly Transform actor, left, right, hand, head;
         readonly AnimationClip[] clips;
         readonly AnimationClipPlayable[] motions;

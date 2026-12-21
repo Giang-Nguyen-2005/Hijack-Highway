@@ -1,4 +1,5 @@
 using HijackHighway.Core;
+using HijackHighway.Gameplay.Environment;
 using HijackHighway.Gameplay.Managers;
 using HijackHighway.Gameplay.Vehicles;
 using UnityEngine;
@@ -6,7 +7,7 @@ using UnityEngine;
 namespace HijackHighway.Gameplay.Player.PlayerFSM
 {
     // Standard jump catches on press. Wingsuit reserves the drag for steering and catches on release.
-    public class SlowMoJumpingState : PlayerBaseState
+    public partial class SlowMoJumpingState : PlayerBaseState
     {
         private const float AIR_GLIDE_DURATION = 1.60f;
         private const float AIR_GLIDE_DISTANCE = 25.0f;
@@ -25,7 +26,21 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
         private Vector3 diveStartPos;
         private float airTimer;
         private bool exitShield;
-        private float catchBuffer;
+        private const float EarlyCatch = .12f, LateCatch = .10f;
+        private float catchBuffer, beginnerGrace;
+        // A guided release is a single intent, never a permanent auto-catch.
+        private bool HasRecentRoof(float age, float window) =>
+            recentTarget != null && recentTarget.SpawnVersion == recentVersion &&
+            recentTarget.isActiveAndEnabled && recentTarget.CanBeHijacked &&
+            recentTarget != abandonedVehicle && age >= lastLockTime && age - lastLockTime <= window;
+
+        private void RememberRoof(float age)
+        {
+            if (!CurrentCatchCandidate) return;
+            recentTarget = CurrentCatchCandidate;
+            recentVersion = recentTarget.SpawnVersion;
+            lastLockTime = age;
+        }
         private BaseVehicle recentTarget;
         private int recentVersion;
         private float lastLockTime;
@@ -33,7 +48,6 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
         private bool isDiving;
         private bool isSubscribed;
 
-        private static readonly Collider[] scanBuffer = new Collider[24];
 
         public Vector3 LandingRingCenter { get; private set; }
         private float rangeScale, gloveBonus, desiredX, glideDuration;
@@ -71,7 +85,12 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
                 if (replacement != null) { AimRush(replacement); return; }
                 // If traffic was cleared, give control back in a normal jump.
                 IsRush = false;
+                // The original Rush target can already be pooled. Drop all direct-dive state.
+                explicitTarget = null;
+                CurrentCatchCandidate = null;
+                Controller.transform.rotation = Quaternion.identity;
                 startJumpPos = Controller.transform.position;
+                LandingRingCenter = new Vector3(startJumpPos.x,.09f,startJumpPos.z + RING_FORWARD_LEAD);
                 SetTimeScale(GameConstants.DEFAULT_SLOWMO_TIMESCALE);
                 SubscribeInput();
                 return;
@@ -106,27 +125,32 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
 
         public bool HasWings => wingRank > 0;
         public float Bank { get; private set; }
-        public float LandingRingRadius => LANDING_RING_RADIUS + gloveBonus;
+        public float LandingRingRadius => LANDING_RING_RADIUS + gloveBonus + (FinalDrop ? 1.5f : 0f);
         public float LaunchSpeed { get; private set; }
         public float AirPressure => IsRush ? 1f : Mathf.Clamp01(
             .14f + .34f * LaunchSpeed + .2f * FlightLift + .52f * DiveProgress);
-        public float GlideSeconds => airTimer;
+        public float GlideSeconds => FinalDrop ? glideAge : airTimer;
         // Lock the grade at the tap, before the dive starts.
-        public bool PerfectWindow => Mathf.Abs(airTimer - glideDuration * .5f) <= .145f;
+        public bool PerfectWindow => isDiving ? pendingCatch.Perfect :
+            FinalDrop ? earnedPerfect : Mathf.Abs(airTimer - glideDuration * .5f) <= .145f;
         public float FlightLift => Mathf.Sin(Mathf.PI*Mathf.Clamp01(airTimer/Mathf.Max(.01f,glideDuration)))*(1-DiveProgress);
         public BaseVehicle CurrentCatchCandidate { get; private set; }
         public bool IsDivingToTarget => isDiving;
-        internal bool CatchArmed => !isDiving && !IsRush && airTimer >= TOUCH_ARM_DELAY;
+        internal bool CatchArmed => !IsSwinging && !isDiving && !IsRush && airTimer >= TOUCH_ARM_DELAY;
+        private float airborneSeconds;
+        private CatchLock pendingCatch;
+        internal float LockTime => pendingCatch.TimeStamp;
+        internal int DiveStunt => pendingCatch.Stunt;
         public float DiveProgress => isDiving ? Mathf.Clamp01(diveTimer / diveDuration) : 0.0f;
         public bool HadCatchOpportunity => isDiving || CurrentCatchCandidate != null ||
-            (recentTarget != null && airTimer - lastLockTime <= 0.65f);
+            HasRecentRoof(FinalDrop ? glideAge : airTimer, .65f);
         public BaseVehicle LastMissedVehicle
         {
             get
             {
                 if (lockedDiveTarget != null) return lockedDiveTarget;
                 if (CurrentCatchCandidate != null) return CurrentCatchCandidate;
-                if (recentTarget != null) return recentTarget;
+                if (recentTarget != null && recentTarget.SpawnVersion == recentVersion) return recentTarget;
                 return abandonedVehicle;
             }
         }
@@ -170,7 +194,17 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             CurrentCatchCandidate = null;
             LandingRingCenter = new Vector3(startJumpPos.x, 0.09f, startJumpPos.z + RING_FORWARD_LEAD);
 
+            pendingCatch = default;
+            airborneSeconds = 0f;
+            beginnerGrace = 0f;
             if (IsRush) { AimRush(explicitTarget); return; }
+            if (TryBeginSwing()) return;
+            if (wingRank == 0 && explicitTarget == null)
+            {
+                float assist = ScoreManager.BeginnerCatchAssist;
+                gloveBonus += .65f * assist;
+                beginnerGrace = .08f * assist;
+            }
             // If player directly tapped a specific vehicle from RidingState, dive straight onto it
             if (explicitTarget != null && explicitTarget.CanBeHijacked && explicitTarget != abandonedVehicle)
             {
@@ -184,10 +218,15 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
 
         public override void Exit()
         {
+            swingLanding = false;
             UnsubscribeInput();
             SetTimeScale(1.0f);
             Controller.transform.rotation = Quaternion.identity;
             IsRush = false;
+            IsSwinging = false;
+            attached = -1;
+            slowUntil = 0f;
+            EndSwingInput();
             explicitTarget = null;
             lockedDiveTarget = null;
             CurrentCatchCandidate = null;
@@ -201,6 +240,9 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             if (Time.timeScale <= 0.001f) return;
 
             if (IsRush) { UpdateRush(); return; }
+            // Active real time, independent of tutorial speed and the Perfect timing clock.
+            airborneSeconds += Time.unscaledDeltaTime;
+            if (IsSwinging) { UpdateSwing(); return; }
             if (isDiving)
             {
                 UpdateDivePhase();
@@ -241,21 +283,15 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             // Scan for any hijackable vehicle inside or touching the edge of the Landing Ring
             CurrentCatchCandidate = FindVehicleInLandingRing(LandingRingCenter, LandingRingRadius + RING_EDGE_FORGIVENESS);
 
-            if (CurrentCatchCandidate != null)
-            {
-                recentTarget = CurrentCatchCandidate;
-                recentVersion = recentTarget.SpawnVersion;
-                lastLockTime = airTimer;
-            }
+            RememberRoof(airTimer);
             if (catchBuffer > 0f)
             {
-                if (CurrentCatchCandidate != null)
+                if (CatchArmed && CurrentCatchCandidate != null)
                 {
                     BeginDiveOntoVehicle(CurrentCatchCandidate);
                     return;
                 }
-                // An early tap expires without cancelling the rest of the jump.
-                catchBuffer = Mathf.Max(0f, catchBuffer - glideStep);
+                catchBuffer = Mathf.Max(0f, catchBuffer - Time.unscaledDeltaTime);
             }
 
             // Face forward cleanly
@@ -300,7 +336,21 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             if (t >= 1.0f)
             {
                 var landing = lockedDiveTarget;
-                Controller.LandCatch(landing);
+                // LandCatch transitions out of this state. Snapshot the reward before Exit clears it.
+                bool fromSwing = swingLanding;
+                int streak = bestSwing;
+                Controller.LandCatch(landing, pendingCatch, airborneSeconds);
+                if (fromSwing)
+                {
+                    bool combo = streak >= 2;
+                    GrappleMoment?.Invoke(targetRoof, combo ? GrapplePhase.ComboLand : GrapplePhase.Land);
+                    if (combo)
+                    {
+                        int bonus = streak * 3;
+                        HighwayCoin.CollectSky(targetRoof, bonus);
+                        HighwayActionDirector.RareMessage($"SWING LANDING x{streak}  +{bonus}", new Color(1f,.84f,.25f));
+                    }
+                }
                 if (exitShield) landing.GrantShield();
             }
         }
@@ -314,20 +364,27 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
 
         private void HandleCatchInput()
         {
-            if (Time.timeScale <= 0 || !CatchArmed) return;
-            CurrentCatchCandidate = FindVehicleInLandingRing(LandingRingCenter, LandingRingRadius + RING_EDGE_FORGIVENESS);
-            if (CurrentCatchCandidate != null) BeginDiveOntoVehicle(CurrentCatchCandidate);
-            else if (recentTarget != null && recentTarget.isActiveAndEnabled &&
-                     recentTarget.SpawnVersion == recentVersion && recentTarget.CanBeHijacked &&
-                     airTimer - lastLockTime <= .10f)
+            if (Time.timeScale <= 0f || IsRush || IsSwinging || isDiving) return;
+            // Do not rescan on input and pick a different car than the one drawn last frame.
+            if (CatchArmed && HasRecentRoof(airTimer, LateCatch + beginnerGrace))
+            {
                 BeginDiveOntoVehicle(recentTarget);
-            else if (catchBuffer <= 0f) catchBuffer = .12f;
+                return;
+            }
+            // Even a tap during the takeoff guard must wait for a valid, armed ring.
+            if (catchBuffer <= 0f) catchBuffer = EarlyCatch + beginnerGrace;
         }
 
         private void BeginDiveOntoVehicle(BaseVehicle target)
         {
             UnsubscribeInput();
+            bool perfect = swingLanding ? earnedPerfect : PerfectWindow;
             isDiving = true;
+            bool allowStunt = !HasWings && !IsRush && !IsSwinging && !swingLanding && explicitTarget == null;
+            var score = ScoreManager.Instance;
+            pendingCatch = score != null
+                ? score.LockCatch(perfect, allowStunt)
+                : new CatchLock(Time.time, 1, perfect ? 1 : 0, false);
             if (!HasWings && !IsRush) Controller.VisualAnimator?.BeginAirDive();
             diveTimer = 0.0f;
             diveStartPos = Controller.transform.position;
@@ -342,56 +399,30 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             SetTimeScale(1.0f);
         }
 
-        /// <summary>
-        /// Forgiving Circle-vs-AABB (XZ) check: succeeds if ANY part of the vehicle's collider
-        /// lies inside or touches the edge of the Landing Ring!
-        /// </summary>
         private BaseVehicle FindVehicleInLandingRing(Vector3 ringCenter, float effectiveRadius)
         {
-            int count = Physics.OverlapSphereNonAlloc(ringCenter, effectiveRadius + 4.5f, scanBuffer);
-            BaseVehicle bestVehicle = null;
-            float bestDistSq = float.MaxValue;
-            float radiusSq = effectiveRadius * effectiveRadius;
+            float clock = FinalDrop ? glideAge : airTimer;
+            return LandingTargetSelector.Find(ringCenter, effectiveRadius, abandonedVehicle,
+                recentTarget, recentVersion, clock - lastLockTime <= LateCatch);
+        }
 
-            for (int i = 0; i < count; i++)
-            {
-                Collider col = scanBuffer[i];
-                if (col == null) continue;
-
-                BaseVehicle vehicle = col.GetComponentInParent<BaseVehicle>();
-                if (vehicle == null || vehicle == abandonedVehicle || !vehicle.CanBeHijacked) continue;
-
-                Bounds b = col.bounds;
-                // Closest point on the vehicle's XZ bounding rectangle to the ring center
-                float closestX = Mathf.Clamp(ringCenter.x, b.min.x, b.max.x);
-                float closestZ = Mathf.Clamp(ringCenter.z, b.min.z, b.max.z);
-                float dx = ringCenter.x - closestX;
-                float dz = ringCenter.z - closestZ;
-                float edgeDistSq = dx * dx + dz * dz;
-
-                if (edgeDistSq <= radiusSq)
-                {
-                    // Prefer the aligned lane and the leading roof on close calls.
-                    float cx = ringCenter.x - b.center.x;
-                    float cz = ringCenter.z - b.center.z;
-                    float centerDistSq = 1.4f*cx*cx + cz*cz + .35f*edgeDistSq;
-                    if (cz > 0f) centerDistSq += Mathf.Min(2f, cz*.65f);
-                    if (vehicle == recentTarget && vehicle.SpawnVersion == recentVersion &&
-                        airTimer-lastLockTime <= .10f) centerDistSq -= 2.5f;
-                    if (centerDistSq < bestDistSq)
-                    {
-                        bestDistSq = centerDistSq;
-                        bestVehicle = vehicle;
-                    }
-                }
-            }
-
-            return bestVehicle;
+        internal void CancelBufferedInput()
+        {
+            // Disabling mobile input clears the finger without a real release.
+            // Never treat that edge as a Perfect or as consent to land after resume.
+            prevHold = false;
+            pressBuffer = catchBuffer = 0f;
         }
 
         private void SubscribeInput()
         {
             if (isSubscribed || Controller.InputService == null) return;
+            if (SkyCast)
+            {
+                Controller.InputService.OnSteerInput += SteerGlider;
+                isSubscribed = true;
+                return;
+            }
             if (HasWings) Controller.InputService.OnSteerInput += SteerGlider;
             else Controller.InputService.OnTouchStarted += HandleCatchInput;
             // Also allow Spacebar in Editor/Desktop to catch

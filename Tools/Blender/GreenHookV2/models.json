@@ -1,0 +1,41 @@
+{
+  "Downtown": {
+    "tris": 264,
+    "nodes": [
+      "Downtown"
+    ]
+  },
+  "Industrial": {
+    "tris": 320,
+    "nodes": [
+      "Industrial"
+    ]
+  },
+  "Neon": {
+    "tris": 276,
+    "nodes": [
+      "Neon"
+    ]
+  },
+  "Socket": {
+    "tris": 180,
+    "nodes": [
+      "Grapple_Socket"
+    ]
+  },
+  "Talons": {
+    "tris": 276,
+    "nodes": [
+      "Grapple_Hook",
+      "Jaw_0",
+      "Jaw_1",
+      "Jaw_2"
+    ]
+  },
+  "Launcher": {
+    "tris": 344,
+    "nodes": [
+      "Grapple_Launcher"
+    ]
+  }
+}

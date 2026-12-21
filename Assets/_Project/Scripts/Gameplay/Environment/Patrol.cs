@@ -16,6 +16,39 @@ namespace HijackHighway.Gameplay.Environment
         private readonly Material[] colors = new Material[2];
         private readonly AudioClip siren;
         private float soundTimer, pursuitClock;
+        private float laneCheck, leftRoom, rightRoom, flankBias;
+
+        // Sample only the short strip occupied by the two visual patrol cars.
+        private void ReadFlanks(TrafficSpawner traffic, Vector3 player, float pressure, float dt)
+        {
+            laneCheck -= dt;
+            if (laneCheck <= 0f)
+            {
+                laneCheck = .18f;
+                float centre = Mathf.Clamp(player.x,-4.4f,4.4f);
+                float spacing = Mathf.Lerp(4.3f,2.45f,pressure);
+                float left = Mathf.Max(-7f,centre-spacing), right = Mathf.Min(7f,centre+spacing);
+                leftRoom = player.x-left < 2.25f ? 0f : 1f;
+                rightRoom = right-player.x < 2.25f ? 0f : 1f;
+                var vehicles = traffic ? traffic.Vehicles : null;
+                if (vehicles != null)
+                {
+                    for (int j=0; j<vehicles.Count; j++)
+                    {
+                        var vehicle = vehicles[j];
+                        if (!vehicle || vehicle.IsPlayerHijacked || !vehicle.isActiveAndEnabled ||
+                            (!vehicle.IsOperational && !vehicle.TrafficWreck)) continue;
+                        Vector3 p = vehicle.transform.position;
+                        if (p.z < player.z-10f || p.z > player.z+8f) continue;
+                        float clearance = vehicle.Shifting || vehicle.HeavyTraffic ? 3.6f : 2.45f;
+                        if (Mathf.Abs(p.x-left) < clearance) leftRoom = 0f;
+                        if (Mathf.Abs(p.x-right) < clearance) rightRoom = 0f;
+                        if (leftRoom + rightRoom == 0f) break;
+                    }
+                }
+            }
+            flankBias = Mathf.MoveTowards(flankBias, rightRoom-leftRoom, dt*3f);
+        }
         private readonly float[] flight=new float[2];
         internal void TryRamp(Vector3 ramp)
         {
@@ -91,7 +124,7 @@ namespace HijackHighway.Gameplay.Environment
         public void Start(Vector3 p)
         {
             root.SetActive(true);
-            pursuitClock=0;
+            pursuitClock=laneCheck=flankBias=0f;
             soundTimer=0;
             for(int i=0;i<2;i++)
             {
@@ -120,10 +153,11 @@ namespace HijackHighway.Gameplay.Environment
             for(int i=0;i<4;i++) lamps[i].enabled=(i+i/2)%2==phase;
         }
 
-        public bool Follow(Vector3 player,BaseVehicle target,float pressure,float dt)
+        public bool Follow(Vector3 player,BaseVehicle target,float pressure,float dt,TrafficSpawner traffic)
         {
             Flash();
             pursuitClock+=dt;
+            ReadFlanks(traffic,player,pressure,dt);
             soundTimer-=dt;
             if(soundTimer<=0)
             {
@@ -148,10 +182,16 @@ namespace HijackHighway.Gameplay.Environment
                 bool lure=target!=null && i==bait;
                 float x=Mathf.Clamp(Mathf.Clamp(player.x,-4.4f,4.4f)+side*Mathf.Lerp(4.3f,2.45f,pressure),-7,7);
                 // Alternate the lead patrol unit. Keep the centre lane visibly open.
-                float lead=.5f+.5f*side*Mathf.Sin(pursuitClock*2.1f);
+                float alternate = Mathf.Sin(pursuitClock*2.1f);
+                float lead=.5f+.5f*side*Mathf.Lerp(alternate,flankBias,Mathf.Abs(flankBias));
                 float flank=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.52f,1,pressure));
                 float z=player.z-Mathf.Lerp(7f,2.6f,pressure)+flank*(lead*3.1f-.55f);
                 if (Mathf.Abs(player.x-x)<2.25f) z=player.z-5.2f;
+                if ((i==0 ? leftRoom : rightRoom) < .5f)
+                {
+                    // Fall back on a blocked flank. Decoy pursuit below still takes precedence.
+                    z = player.z - 10.5f - i*1.8f;
+                }
                 if(lure)
                 {
                     x=target.transform.position.x;
@@ -160,7 +200,8 @@ namespace HijackHighway.Gameplay.Environment
                 Vector3 pos=car.position;
                 float delta=x-pos.x;
                 pos.x=Mathf.MoveTowards(pos.x,x,dt*10);
-                pos.z=Mathf.Lerp(pos.z,z,1-Mathf.Exp(-dt*18));
+                float followRate = lure ? 18f : (i==0 ? leftRoom : rightRoom) < .5f ? 8f : 12f;
+                pos.z=Mathf.Lerp(pos.z,z,1-Mathf.Exp(-dt*followRate));
                 flight[i]=Mathf.Max(0,flight[i]-dt);
                 float t=1-flight[i]/.96f;
                 pos.y=12*t*(1-t);

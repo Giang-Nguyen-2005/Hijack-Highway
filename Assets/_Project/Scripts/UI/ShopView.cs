@@ -241,10 +241,8 @@ namespace HijackHighway.UI
             garageGroup = layout.gameObject.AddComponent<CanvasGroup>();
             layout.sizeDelta=new Vector2(1040,1720);
             Resize();
-            closeButton=ui.Key(layout,"BACK",-362,793,262,86,UIManager.Panel,null,"Back");
-            ui.Copy(layout,"GARAGE",-22,793,314,82,55,new Color32(255,236,199,255),true);
-            ui.Print(layout,"Wallet",204,793,72,72);
-            totalCoinsText=ui.Copy(layout,"0 COINS",372,793,257,68,38,UIManager.Gold,true);
+            closeButton=ui.PageHeading(layout,"GARAGE",null);
+            totalCoinsText=ui.WalletStamp(layout,325,789);
             ui.Print(layout,"MissionTicket",0,687,763,104,true);
             collection=ui.Copy(layout,"",0,687,620,62,35,UIManager.Ink,true);
             ui.Art(layout,"Studio",0,363,1020,564,UIManager.Panel);
@@ -461,11 +459,12 @@ namespace HijackHighway.UI
             if (saveService != null)
             {
                 var data = saveService.Data;
-                if (totalCoinsText != null) totalCoinsText.text = $"{data.totalCoins:N0}  COINS";
+                if (totalCoinsText != null) totalCoinsText.text = $"{data.totalCoins:N0}";
 
                 isUnlocked = data.unlockedVehicleIds.Contains(currentVehicle.VehicleName) || currentVehicle.UnlockPriceCoins <= 0;
                 isEquipped = data.equippedVehicleId == currentVehicle.VehicleName;
 
+                ComicButton.SetKind(equipButton,isEquipped ? ComicKind.PrimaryTick : ComicKind.Ice);
                 if (isEquipped)
                 {
                     buyButton.gameObject.SetActive(false);

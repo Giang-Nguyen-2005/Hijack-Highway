@@ -25,6 +25,7 @@ namespace HijackHighway.Editor
             "Assets/Art/Characters/Chicken/ThiefAnimator.controller",
             "Assets/Art/Characters/Rabbit/ThiefAnimator.controller",
             "Assets/Art/Characters/Rogue/ThiefAnimator.controller",
+            "Assets/Art/Characters/Ember/ThiefAnimator.controller",
         };
 
         [InitializeOnLoadMethod]
@@ -41,6 +42,7 @@ namespace HijackHighway.Editor
         static void Apply()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+            if (EnsureGrappleClips()) return; // Apply runs again after the reimport.
             var clips = AssetDatabase.LoadAllAssetsAtPath(Source).OfType<AnimationClip>()
                 .Where(c => !c.name.StartsWith("__preview__")).ToDictionary(c => c.name);
             if (!clips.ContainsKey("Wingsuit_Glide") || !clips.ContainsKey("LookBack")) return;
@@ -56,6 +58,46 @@ namespace HijackHighway.Editor
                 }
             }
             if (saved) AssetDatabase.SaveAssets();
+        }
+
+        // Grapple takes arrive in GameplayMotions.fbx without clip import entries. Add them once, copying the
+        // humanoid settings of Hijack_Grab and using each take's own time range. Only Swing loops.
+        static bool EnsureGrappleClips()
+        {
+            if (!(AssetImporter.GetAtPath(Source) is ModelImporter importer)) return false;
+            var list = importer.clipAnimations.ToList();
+            var template = list.FirstOrDefault(c => c.name == "Hijack_Grab");
+            if (template == null) return false;
+            bool added = false;
+            foreach (var take in importer.importedTakeInfos)
+            {
+                if (!take.name.StartsWith("Grapple_") || list.Any(c => c.takeName == take.name)) continue;
+                bool loop = take.name == "Grapple_Swing";
+                list.Add(new ModelImporterClipAnimation
+                {
+                    name = take.name,
+                    takeName = take.name,
+                    firstFrame = Mathf.Round(take.startTime * take.sampleRate),
+                    lastFrame = Mathf.Round(take.stopTime * take.sampleRate),
+                    loopTime = loop,
+                    loopPose = false,
+                    lockRootRotation = template.lockRootRotation,
+                    lockRootHeightY = template.lockRootHeightY,
+                    lockRootPositionXZ = template.lockRootPositionXZ,
+                    keepOriginalOrientation = template.keepOriginalOrientation,
+                    keepOriginalPositionY = template.keepOriginalPositionY,
+                    keepOriginalPositionXZ = template.keepOriginalPositionXZ,
+                    heightFromFeet = template.heightFromFeet,
+                    maskType = template.maskType,
+                    wrapMode = loop ? WrapMode.Loop : WrapMode.Default,
+                });
+                added = true;
+            }
+            if (!added) return false;
+            importer.clipAnimations = list.ToArray();
+            importer.SaveAndReimport();
+            EditorApplication.delayCall += Apply;
+            return true;
         }
 
         static AvatarMask UpperBody()
@@ -111,6 +153,31 @@ namespace HijackHighway.Editor
                 back.exitTime = .84f;
                 back.duration = .14f;
                 changed = true;
+            }
+
+            // Grapple clips are optional until the art lands in GameplayMotions.fbx.
+            if (clips.TryGetValue("Grapple_Fire",out var fireClip) && clips.TryGetValue("Grapple_Swing",out var swingClip) &&
+                clips.TryGetValue("Grapple_Land",out var landClip))
+            {
+                var fire = Ensure(root,"GrappleFire",fireClip,new Vector3(860,-60),ref changed);
+                var swing = Ensure(root,"GrappleSwing",swingClip,new Vector3(860,0),ref changed);
+                var land = Ensure(root,"GrappleLand",landClip,new Vector3(860,60),ref changed);
+                if (fire.transitions.Length == 0)
+                {
+                    var next = fire.AddTransition(swing);
+                    next.hasExitTime = true;
+                    next.exitTime = .9f;
+                    next.duration = .06f;
+                    changed = true;
+                }
+                if (riding && land.transitions.Length == 0)
+                {
+                    var back = land.AddTransition(riding);
+                    back.hasExitTime = true;
+                    back.exitTime = .85f;
+                    back.duration = .12f;
+                    changed = true;
+                }
             }
 
             int index = System.Array.FindIndex(graph.layers,l => l.name == "Reactions");

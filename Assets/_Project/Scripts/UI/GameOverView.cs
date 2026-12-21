@@ -299,7 +299,7 @@ namespace HijackHighway.UI
                 heading.text=scoreManager.RunEndReason;
                 retryTip.text=scoreManager.FailureReason switch
                 {
-                    CrashFailureReason.MissedCatch => "TAP WHEN THE LANDING RING TURNS GREEN",
+                    CrashFailureReason.MissedCatch => "TAP WHEN A CAR IS IN THE RING",
                     CrashFailureReason.FailedJump => "LINE UP WITH A CAR BEFORE YOU JUMP",
                     CrashFailureReason.OutOfFuel => "SWITCH CARS BEFORE THE TANK RUNS DRY",
                     _ => "JUMP EARLY TO CLEAR BLOCKED LANES"
@@ -312,18 +312,18 @@ namespace HijackHighway.UI
                 metrics[5].text=$"{scoreManager.AirSeconds:0.0}s";
                 RefreshGarageGoal();
 
-                finalScoreText.text = "0m";
+                finalScoreText.text = "0 m";
                 if (highScoreText != null)
                 {
                     highScoreText.text = isNewBest
-                        ? (scoreManager.RecordBonus > 0 ? $"NEW BEST   +{scoreManager.RecordBonus} COINS" : $"NEW BEST: {scoreManager.HighScore}m!")
+                        ? (scoreManager.RecordBonus > 0 ? $"NEW BEST   +{scoreManager.RecordBonus:N0} COINS" : $"NEW BEST   {scoreManager.HighScore:N0} m")
                         : $"BEST {scoreManager.PreviousBest:N0} m   /   {Mathf.Max(1,scoreManager.PreviousBest-scoreManager.CurrentDistanceScore+1):N0} m TO BEAT";
                     highScoreText.color = UIManager.Panel;
                 }
 
                 if (coinsEarnedText != null)
                 {
-                    coinsEarnedText.text = hasClaimedDoubleCoins ? $"+{scoreManager.CurrentRunCoins} COINS" : "+0 COINS";
+                    coinsEarnedText.text = hasClaimedDoubleCoins ? $"+{scoreManager.CurrentRunCoins:N0} COINS" : "+0 COINS";
                 }
 
                 if (doubleCoinsAdButton != null)
@@ -407,7 +407,7 @@ namespace HijackHighway.UI
             RefreshGarageGoal();
             if (coinsEarnedText != null)
             {
-                coinsEarnedText.text = $"+{doubledTotal} COINS (2X!)";
+                coinsEarnedText.text = $"+{doubledTotal:N0} COINS (2X!)";
             }
             if (doubleCoinsAdButton != null)
             {
@@ -445,8 +445,16 @@ namespace HijackHighway.UI
             {
                 elapsed=Mathf.Min(1,elapsed+Time.unscaledDeltaTime*1.25f);
                 float t=1-Mathf.Pow(1-elapsed,3);
-                finalScoreText.SetText("{0}m",Mathf.RoundToInt(t*scoreManager.CurrentDistanceScore));
-                if(!hasClaimedDoubleCoins) coinsEarnedText.SetText("+{0} COINS",Mathf.RoundToInt(t*scoreManager.CurrentRunCoins));
+                if (elapsed < 1f)
+                {
+                    finalScoreText.SetText("{0} m",Mathf.RoundToInt(t*scoreManager.CurrentDistanceScore));
+                    if(!hasClaimedDoubleCoins) coinsEarnedText.SetText("+{0} COINS",Mathf.RoundToInt(t*scoreManager.CurrentRunCoins));
+                }
+                else
+                {
+                    finalScoreText.text = $"{scoreManager.CurrentDistanceScore:N0} m";
+                    if(!hasClaimedDoubleCoins) coinsEarnedText.text = $"+{scoreManager.CurrentRunCoins:N0} COINS";
+                }
                 if(scoreManager.NewRecord)
                 {
                     for(int i=0;i<stars.Length;i++)

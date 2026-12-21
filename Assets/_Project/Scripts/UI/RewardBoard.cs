@@ -62,9 +62,8 @@ namespace HijackHighway.UI
             body=new GameObject("Board",typeof(RectTransform)).GetComponent<RectTransform>();
             body.SetParent(safe,false);
             body.sizeDelta=new Vector2(1000,1480);
-            Label("REWARDS",-210,642,50,465,Color.white);
-            Art("Coin",166,642,65);
-            wallet=Label("",325,642,36,248,Gold);
+            ui.PageHeading(body,"REWARDS",Close,642);
+            wallet=ui.WalletStamp(body,325,642);
             dailyTab=Btn("DAILY",-216,503,406,UIButtonColor.Blue,()=>Show(0));
             medalTab=Btn("MEDALS",216,503,406,UIButtonColor.Yellow,()=>Show(MedalPage()));
             subtitle=Label("",0,383,26,880,Mint);
@@ -98,7 +97,7 @@ namespace HijackHighway.UI
                 stamps[i]=ui.Copy(body,"",x,-544,85,94,25,Color.white,true);
             }
             login=Btn("CLAIM",332,-544,246,UIButtonColor.Yellow,()=>Claim(JsonSaveService.LoginSlot,login));
-            Btn("BACK",0,-670,390,UIButtonColor.Grey,Close);
+            Btn("DONE",0,-670,390,UIButtonColor.Grey,Close);
             for(int i=0;i<coins.Length;i++)
             {
                 coins[i]=Art(i%3==0?"Spark":"Coin",0,0,54);
@@ -150,16 +149,28 @@ namespace HijackHighway.UI
         {
             bool ready=save.Ready(slot);
             button.interactable=ready;
-            button.GetComponentInChildren<TextMeshProUGUI>().text=save.Claimed(slot)?"CLAIMED":
-                (ready?"CLAIM +":"+")+save.Prize(slot);
+            bool claimed=save.Claimed(slot);
+            ComicButton.SetKind(button,claimed ? ComicKind.PrimaryTick :
+                slot==21 ? ComicKind.Primary : ComicKind.Ice);
+            button.GetComponentInChildren<TextMeshProUGUI>().text=claimed ? "CLAIMED" :
+                (ready?"CLAIM +":"+")+save.Prize(slot).ToString("N0");
         }
+        static void HighlightTab(Button tab, bool active)
+        {
+            if (!tab.TryGetComponent<ComicButton>(out _)) return;
+            ComicButton.SetKind(tab, active ? ComicKind.Primary : ComicKind.Secondary);
+            tab.GetComponentInChildren<TextMeshProUGUI>(true).color = active ? UIManager.Ink : UIManager.Cream;
+        }
+
         void Show(int selected)
         {
             page=selected;
             save.RefreshDay();
             day=save.Data.rewardDay;
-            wallet.text=save.Data.totalCoins.ToString();
+            wallet.text=save.Data.totalCoins.ToString("N0");
             bool daily=page==0;
+            HighlightTab(dailyTab,daily);
+            HighlightTab(medalTab,!daily);
             int dailyReady=save.Ready(JsonSaveService.LoginSlot)?1:0,medalReady=0;
             for(int id=0;id<=21;id++)
             {

@@ -51,7 +51,7 @@ namespace HijackHighway.UI
         }
 
         private readonly Dictionary<string,Sprite> prints=new();
-        private static readonly Color Cream=new Color32(255,236,199,255);
+        internal static readonly Color Cream=new Color32(255,236,199,255);
 
         internal Sprite ArtBarSprite()
         {
@@ -147,6 +147,22 @@ namespace HijackHighway.UI
             return t;
         }
 
+        // Shared top rail on the 1000–1040 unit safe layouts. Leave room for the inked ends.
+        internal Button PageHeading(Transform parent, string title, UnityEngine.Events.UnityAction back, float y = 789f)
+        {
+            var key = Key(parent,"BACK",-369,y,242,94,Panel,back,"Back",40);
+            Copy(parent,title,-47,y,356,91,65,Cream,true);
+            return key;
+        }
+
+        internal TextMeshProUGUI WalletStamp(Transform parent, float x, float y)
+        {
+            var strip=Box(parent,"Wallet strip",x,y,342,98);
+            Print(strip,"EquippedStroke",0,0,342,98,true).color=Ink;
+            Print(strip,"Wallet",-111,0,68,70);
+            return Copy(strip,"0",35,0,206,75,51,Gold,true);
+        }
+
         internal Button Key(Transform parent,string name,float x,float y,float w,float h,Color fill,
             UnityEngine.Events.UnityAction run,string icon=null,float size=36,bool stacked=false)
         {
@@ -170,17 +186,23 @@ namespace HijackHighway.UI
             bool bright=comic ? ComicButton.Bright(kind) : fill==Gold || fill==Ice;
             var fg=bright ? Ink : Cream;
             if(comic && kind==ComicKind.Back) icon=null; // the arrow is part of the shape
-            float side=icon!=null && !stacked ? Mathf.Min(h*.49f,62) : 0;
+            bool compact = !stacked && icon != null && (icon=="Hood" || w < 1.55f*h);
+            float inset=paper ? Mathf.Min(54,w*.09f) : Mathf.Min(16f,w*.1f);
+            float left=comic && kind==ComicKind.Back ? w*.27f : inset;
+            float right=comic && (kind==ComicKind.Primary || kind==ComicKind.Ice)
+                ? Mathf.Min(w*.18f,h*.85f) : inset;
+            float labelY=stacked ? -46 : compact ? -h*.19f : paper && fill==Gold ? h*.064f : 0;
             if(icon!=null)
             {
-                float n=stacked?80:side;
-                Art(root,icon,stacked?0:-w*.5f+side*.88f,stacked?25:0,n,n,bright?Ink:Ice,icon);
+                float n=stacked ? 80 : compact ? Mathf.Min(w*.5f,h*.38f) : Mathf.Min(h*.49f,62);
+                float iconX=stacked || compact ? 0 : -w*.5f+inset+n*.5f;
+                Art(root,icon,iconX,stacked?25:compact?h*.18f:0,n,n,bright?Ink:Ice,icon);
+                if (!stacked && !compact) left=inset+n+12f;
             }
-            // Reserve the icon column before fitting text, including small shop slots.
-            float inset=paper ? Mathf.Min(54,w*.09f) : 14;
-            float left=side>0 ? Mathf.Max(inset,side*1.38f+12) : inset;
-            Copy(root,name,(left-inset)*.5f,stacked?-46:paper && fill==Gold ? h*.064f : 0,
-                Mathf.Max(30,w-left-inset),stacked?58:h-8,size,fg,true);
+            var label=Copy(root,name,(left-right)*.5f,labelY,Mathf.Max(24,w-left-right),
+                stacked?58:compact?h*.34f:h-12,size,fg,true);
+            label.fontStyle |= FontStyles.UpperCase;
+            label.overflowMode = TextOverflowModes.Ellipsis;
             return btn;
         }
 
@@ -244,11 +266,8 @@ namespace HijackHighway.UI
         {
             homeHeader=Box(titleLayout,"Home",0,0,1040,1720).gameObject;
             var home=homeHeader.transform;
-            balanceStrip=Box(titleLayout,"Wallet strip",147,789,371,102);
-            var balance=Print(balanceStrip,"EquippedStroke",0,0,393,104,true);
-            balance.color=Ink;
-            Print(balanceStrip,"Wallet",-119,0,74,76);
-            titleWalletText=Copy(balanceStrip,"0",35,0,212,79,56,Gold,true);
+            titleWalletText=WalletStamp(titleLayout,147,789);
+            balanceStrip=(RectTransform)titleWalletText.transform.parent;
             Print(home,"EquippedStroke",-280,789,424,105,true).color=Ink;
             Print(home,"Best",-402,789,73,76);
             titleBestText=Copy(home,"",-235,789,227,79,54,Cream,true);
@@ -287,7 +306,7 @@ namespace HijackHighway.UI
             tuning=Box(titleLayout,"Upgrades",0,0,1040,1720).gameObject;
             var u=tuning.transform;
             Art(u,"Cover",0,-60,1040,1550,Ink,null);
-            Key(u,"BACK",-362,793,262,86,Panel,Home,"Back");
+            PageHeading(u,"UPGRADES",Home);
             BuildTuning(u);
             tuning.SetActive(false);
             BuildWardrobe();
@@ -297,7 +316,7 @@ namespace HijackHighway.UI
         private RectTransform pagePanel;
         private void Page(GameObject page)
         {
-            balanceStrip.anchoredPosition=new Vector2(page?321:147,789);
+            balanceStrip.anchoredPosition=new Vector2(page?325:147,789);
             dock.gameObject.SetActive(page==null);
             homeHeader.SetActive(page==null);
             wardrobe.SetActive(page==wardrobe);
@@ -325,8 +344,7 @@ namespace HijackHighway.UI
         {
             wardrobe=Box(titleLayout,"Skin shop",0,0,1040,1720).gameObject;
             var w=wardrobe.transform;
-            Key(w,"BACK",-362,793,262,86,Panel,Home,"Back");
-            Copy(w,"SKIN SHOP",-22,793,314,82,55,Cream,true);
+            PageHeading(w,"SKIN SHOP",Home);
             var drag=Art(w,"Spin",0,254,1024,956,Color.clear,null);
             drag.raycastTarget=true;
             drag.gameObject.AddComponent<LookDrag>().rotate=a=>lobby?.RotateLook(a);
@@ -342,9 +360,9 @@ namespace HijackHighway.UI
                 int j=i;
                 float step=Mathf.Min(190f,1010f/samples.Length);
                 float x=(i-(samples.Length-1)*.5f)*step;
-                var slot=Key(w,"0"+(i+1),x,-486,Mathf.Min(163f,step-18f),114,Panel,()=>SelectLook(j),"Hood",35);
+                var slot=Key(w,(i+1).ToString("00"),x,-486,Mathf.Min(163f,step-10f),120,Panel,()=>SelectLook(j),"Hood",35);
                 slot.transform.Find("Hood").GetComponent<Image>().color=RunnerLooks.All[i].accent;
-                samples[i]=Art(w,"Selected",x,-559,120,7,Ice,null);
+                samples[i]=Art(w,"Selected",x,-559,Mathf.Min(120f,step-20f),8,Ice,null);
             }
             status=Copy(w,"",0,-622,920,72,36,Soft);
             status.fontStyle=FontStyles.UpperCase;
@@ -375,7 +393,7 @@ namespace HijackHighway.UI
             var data=RunnerLooks.Save?.Data;
             var item=RunnerLooks.All[preview];
             lookName.text=item.title.ToUpperInvariant();
-            tier.text=item.tier;
+            tier.text=item.tier.ToUpperInvariant();
             tier.color=item.accent;
             for(int i=0;i<samples.Length;i++) samples[i].enabled=i==preview;
             var dye=RunnerLooks.Dyed(preview) ? Resources.Load<Shader>("HighwayUI/Duotone") : null;
@@ -454,7 +472,7 @@ namespace HijackHighway.UI
             bar.pivot=new Vector2(0,.5f);
             var cab=Art(board,"Getaway",-383,-171,158,79,Color.white,"Cab").rectTransform;
             var label=Copy(board,"PREPARING THE GARAGE",0,-361,926,88,48,Cream,true);
-            Copy(board,"RELEASE OVER A CAR TO TAKE THE WHEEL",0,-670,980,86,35,Ice);
+            Copy(board,"RELEASE TO JUMP   /   TAP TO HIJACK",0,-670,980,86,35,Ice);
             float progress=0;
             float start=Time.realtimeSinceStartup;
             while(progress<1 && mainTitleOverlay.activeSelf && Time.realtimeSinceStartup-start < 4f)

@@ -13,6 +13,8 @@ namespace HijackHighway.Gameplay.Environment
         internal const int RushChain = 4;
         internal const int PerfectStreak = 3;
         private const int WingsDuration = 8;
+        private const int GrappleDuration = 9;
+        internal const int WideStreak = 2;
         private readonly PlayerController playerController;
         private readonly Transform playerTransform;
         private readonly List<BaseVehicle> activeVehicles;
@@ -24,23 +26,32 @@ namespace HijackHighway.Gameplay.Environment
             activeVehicles = vehicles;
         }
 
-        private enum Reward { None, Wings, Rush }
-        private Reward reward;
+        private enum Reward { None, Wings, Rush, Grapple }
+        private static readonly Reward[] Rotation = { Reward.Rush, Reward.Wings, Reward.Grapple };
+        private Reward reward, lastGiven;
         private BaseVehicle marked;
-        private int version, perfectRow;
-        private float cooldownUntil, announceAt, wingsUntil, rushAt;
+        private int version, wideRow;
+        private float cooldownUntil, announceAt, wingsUntil, rushAt, grappleUntil, lastCatchX;
+        private bool hasLastCatch;
         internal bool WingsActive => Time.time < wingsUntil;
+        internal bool GrappleActive => Time.time < grappleUntil;
+        internal void UseGrapple() => grappleUntil = 0f;
         internal bool RushOffer => reward == Reward.Rush;
+        /// 0 none, 1 wings, 2 rush, 3 grapple.
+        internal int OfferKind => (int)reward;
         internal BaseVehicle MarkedRide => marked != null && marked.isActiveAndEnabled &&
             marked.SpawnVersion == version && marked.CanBeHijacked ? marked : null;
-        internal bool ReservedRide => marked != null || rushAt > 0 || (playerController != null && playerController.JumpingState.IsRush);
+        internal bool ReservedRide => marked != null || rushAt > 0 ||
+            (playerController != null && playerController.JumpingState != null &&
+             (playerController.JumpingState.IsRush || playerController.JumpingState.IsSwinging));
 
         internal void Reset()
         {
-            reward = Reward.None;
+            reward = lastGiven = Reward.None;
             marked = null;
-            perfectRow = 0;
-            wingsUntil = rushAt = cooldownUntil = 0;
+            wideRow = 0;
+            hasLastCatch = false;
+            wingsUntil = rushAt = cooldownUntil = grappleUntil = 0;
         }
 
         private bool CanOffer => !ScoreManager.IntroRoute && reward == Reward.None && Time.time >= cooldownUntil && rushAt <= 0;
@@ -52,33 +63,98 @@ namespace HijackHighway.Gameplay.Environment
         private void Offer(Reward kind)
         {
             reward = kind;
-            perfectRow = 0;
+            wideRow = 0;
             announceAt = Time.time + 1.2f;
         }
 
         internal void OnCatch(CatchFeedback result)
         {
+            // A wide catch lands a lane or more away from the previous ride.
+            float x = result.Vehicle != null ? result.Vehicle.transform.position.x : 0f;
+            bool wide = hasLastCatch && Mathf.Abs(x - lastCatchX) >= 3f;
+            lastCatchX = x;
+            hasLastCatch = true;
             if (result.Vehicle == MarkedRide && result.Vehicle != null)
             {
-                bool wings = reward == Reward.Wings;
+                var kind = reward;
                 marked = null;
                 reward = Reward.None;
-                cooldownUntil = Time.time + (wings ? 35f : 30f);
-                if (wings) wingsUntil = Time.time + WingsDuration;
-                else rushAt = Time.time + .22f;
-                HighwayActionDirector.RareMessage(wings ? $"WINGSUIT {WingsDuration}s / DRAG & RELEASE" : "BOUNCE RUSH!",wings ? Color.cyan : Color.yellow);
+                lastGiven = kind;
+                cooldownUntil = Time.time + (kind == Reward.Rush ? 30f : 35f);
+                switch (kind)
+                {
+                    case Reward.Wings:
+                        wingsUntil = Time.time + WingsDuration;
+                        HighwayActionDirector.RareMessage($"WINGSUIT {WingsDuration}s / DRAG & RELEASE", Color.cyan);
+                        break;
+                    case Reward.Grapple:
+                        grappleUntil = Time.time + GrappleDuration;
+                        GrappleRig.Ensure(playerController);
+                        HighwayActionDirector.RareMessage("SKY SWING / RELEASE TO LAUNCH", GrappleTint);
+                        break;
+                    default:
+                        rushAt = Time.time + .22f;
+                        HighwayActionDirector.RareMessage("BOUNCE RUSH!", Color.yellow);
+                        break;
+                }
                 return;
             }
-            if (!CanOffer) { perfectRow = 0; return; }
-            perfectRow = result.Perfect ? perfectRow+1 : 0;
-            if (result.Combo >= RushChain) Offer(Reward.Rush);
-            else if (perfectRow >= PerfectStreak) Offer(Reward.Wings);
+            if (!CanOffer) { wideRow = 0; return; }
+            wideRow = wide ? wideRow+1 : 0;
+            bool rush = result.Combo >= RushChain, wings = result.PerfectRow >= PerfectStreak, grapple = wideRow >= WideStreak;
+            // Rotate so a long combo cannot hand out Bounce Rush every time.
+            int start = System.Array.IndexOf(Rotation, lastGiven) + 1;
+            for (int i = 0; i < Rotation.Length; i++)
+            {
+                var kind = Rotation[(start + i) % Rotation.Length];
+                if ((kind == Reward.Rush && rush) || (kind == Reward.Wings && wings) || (kind == Reward.Grapple && grapple))
+                {
+                    Offer(kind);
+                    return;
+                }
+            }
+        }
+
+        internal static readonly Color GrappleTint = new Color(.55f, 1f, .3f);
+
+        private static bool CanHook(BaseVehicle car, Vector3 from)
+        {
+            if (car == null || !car.isActiveAndEnabled || !car.CanBeHijacked ||
+                car.IsPlayerHijacked || car.IsRampAirborne || car.RoofPivot == null) return false;
+            Vector3 gap = car.RoofPivot.position - from;
+            if (Mathf.Abs(gap.x) > 14f ||
+                HighwayActionDirector.Instance?.Reserved(car.transform.position.z) == true) return false;
+            return !car.TryGetComponent<RodeoCaptureTag>(out var tag) || !tag.IsActiveCaptureTarget;
+        }
+
+        internal BaseVehicle SkyLanding(Vector3 from)
+        {
+            BaseVehicle best = null;
+            float cost = float.MaxValue;
+            foreach (var car in activeVehicles)
+            {
+                if (car == null || car.RoofPivot == null) continue;
+                Vector3 gap = car.RoofPivot.position - from;
+                if (gap.z < 1f || gap.z > 60f || !CanHook(car, from)) continue;
+                float weight = Mathf.Abs(gap.z - 14f) + Mathf.Abs(gap.x) * 1.4f;
+                if (weight < cost) { best = car; cost = weight; }
+            }
+            return best;
         }
 
         internal void Tick()
         {
             if (playerController == null || Time.deltaTime <= 0 || GameSessionManager.Instance == null ||
                 GameSessionManager.Instance.CurrentState != SessionState.Playing) return;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            // Test shortcut: G grants Grapple at once.
+            if (UnityEngine.InputSystem.Keyboard.current?.gKey.wasPressedThisFrame == true)
+            {
+                grappleUntil = Time.time + GrappleDuration;
+                GrappleRig.Ensure(playerController);
+                HighwayActionDirector.RareMessage("SKY SWING / RELEASE TO LAUNCH", GrappleTint);
+            }
+#endif
             var road = HighwayActionDirector.Instance;
             bool riding = playerController.CurrentState == playerController.RidingState &&
                 playerController.CurrentVehicle != null && !playerController.CurrentVehicle.IsRampAirborne;
@@ -105,7 +181,12 @@ namespace HijackHighway.Gameplay.Environment
             marked = NextStuntCar(playerTransform.position,true);
             if (marked == null) { announceAt = Time.time + .3f; return; }
             version = marked.SpawnVersion;
-            HighwayActionDirector.RareMessage(RushOffer ? "CATCH THE GOLD BOLT!" : "CATCH THE BLUE WINGS!", RushOffer ? Color.yellow : Color.cyan);
+            if (reward == Reward.Grapple)
+            {
+                GrappleRig.Ensure(playerController);
+                HighwayActionDirector.RareMessage("CATCH THE GREEN HOOK!", GrappleTint);
+            }
+            else HighwayActionDirector.RareMessage(RushOffer ? "CATCH THE GOLD BOLT!" : "CATCH THE BLUE WINGS!", RushOffer ? Color.yellow : Color.cyan);
         }
 
         // Only target visible, existing traffic. Never materialize a car under a jump.

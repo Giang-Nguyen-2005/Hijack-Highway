@@ -48,6 +48,19 @@ namespace HijackHighway.Gameplay.Managers
         public int CurrentRunCoins { get; private set; }
         public int HighScore { get; private set; }
         public int PreviousBest { get; private set; }
+        private int priorRuns = 3;
+
+        // Snapshot at run start so a revive keeps the same assistance.
+        public static float BeginnerCatchAssist
+        {
+            get
+            {
+                var run = Instance;
+                if (!run || run.PreviousBest >= 600 || run.priorRuns >= 3) return 0f;
+                float strength = (3 - run.priorRuns) / 3f;
+                return strength * (1f - Mathf.InverseLerp(150f, 400f, run.CurrentDistanceScore));
+            }
+        }
         // A milestone stays unlocked on retry. Never use world Z for distance after turns.
         internal static int DiscoveryMetres => Instance == null ? 0 :
             Mathf.Max(Instance.PreviousBest, Instance.CurrentDistanceScore);
@@ -80,8 +93,25 @@ namespace HijackHighway.Gameplay.Managers
         private void Awake()
         {
             Instance = this;
-            if (ServiceLocator.TryGet<ISaveService>(out var save) && save is JsonSaveService js)
-                PreviousBest = HighScore = js.Data.highScoreDistance;
+            if (TryGetProfile(out var profile)) ReadRunBaseline(profile);
+        }
+
+        // Resolve at the point of use. Bootstrap may register the service between Awake and Start.
+        private static bool TryGetProfile(out JsonSaveService profile)
+        {
+            if (ServiceLocator.TryGet<ISaveService>(out var service) && service is JsonSaveService json)
+            {
+                profile = json;
+                return true;
+            }
+            profile = null;
+            return false;
+        }
+
+        private void ReadRunBaseline(JsonSaveService profile)
+        {
+            PreviousBest = HighScore = profile.Data.highScoreDistance;
+            priorRuns = profile.Data.totalRunsPlayed;
         }
 
         private void Start()
@@ -97,9 +127,9 @@ namespace HijackHighway.Gameplay.Managers
                 startZ = playerTransform.position.z;
             }
 
-            if (ServiceLocator.TryGet<ISaveService>(out var saveService) && saveService is JsonSaveService jsonSave)
+            if (TryGetProfile(out var jsonSave))
             {
-                PreviousBest = HighScore = jsonSave.Data.highScoreDistance;
+                ReadRunBaseline(jsonSave);
                 mission = new RunMission(jsonSave.Data.completedMissionsCount);
             }
             else
@@ -136,7 +166,7 @@ namespace HijackHighway.Gameplay.Managers
             // Persist deltas, never end the run or count a revive as a new run.
             checkpointAge += Time.unscaledDeltaTime;
             if (checkpointAge >= 30f && Time.timeScale >= .95f) Checkpoint();
-            if (HijackComboCount > 0 && Time.time >= chainDeadline) BreakHijackChain();
+            if (HijackComboCount > 0 && ChainTime >= chainDeadline) BreakHijackChain();
             if (chainRemaining > 0f)
             {
                 chainRemaining -= Time.deltaTime;
@@ -167,32 +197,43 @@ namespace HijackHighway.Gameplay.Managers
 
         private const float ChainWindow=4.5f;
         private float chainDeadline;
-        internal float ChainFraction => HijackComboCount>0 ? Mathf.Clamp01((chainDeadline-Time.time)/ChainWindow) : 0f;
+        // Freeze only the current chain display during a confirmed dive. The next window
+        // starts on the roof, when the player can work towards the next catch.
+        private float ChainTime => playerController && playerController.CurrentState == playerController.JumpingState &&
+            playerController.JumpingState != null && playerController.JumpingState.IsDivingToTarget
+                ? playerController.JumpingState.LockTime : Time.time;
+        internal float ChainFraction => HijackComboCount>0 ? Mathf.Clamp01((chainDeadline-ChainTime)/ChainWindow) : 0f;
         internal int LastChainBonus { get; private set; }
-        private void BreakHijackChain() => HijackComboCount = 0;
+        private int perfectRow;
+        internal CatchLock LockCatch(bool perfect, bool allowStunt)
+        {
+            float now = Time.time;
+            bool linked = HijackComboCount > 0 && now < chainDeadline;
+            int row = perfect ? (linked ? perfectRow + 1 : 1) : 0;
+            return new CatchLock(now, linked ? HijackComboCount + 1 : 1, row, allowStunt);
+        }
 
-        internal void RecordCatch(float fuel, float glide, bool perfect)
+        private void BreakHijackChain()
+        {
+            perfectRow = HijackComboCount = 0;
+        }
+
+        internal void RecordCatch(float fuel, float airborneSeconds, CatchLock locked)
         {
             if (!isTracking || BaseVehicle.GlobalSpeedScale <= .05f) return;
+            bool perfect = locked.Perfect;
+            perfectRow = locked.PerfectRow;
             TotalHijacksThisRun++;
-            HijackComboCount = Time.time < chainDeadline ? HijackComboCount + 1 : 1;
+            HijackComboCount = locked.Combo;
             chainDeadline = Time.time + ChainWindow;
-            LastChainBonus=HijackComboCount switch {3=>3, 5=>5, 8=>8, _=>0};
+            var payout = CatchPayout.Calculate(locked, fuel, airborneSeconds);
+            LastChainBonus = payout.ChainBonus;
             BestChain=Mathf.Max(BestChain,HijackComboCount);
             if(perfect) PerfectCount++;
-            AirSeconds+=glide;
-            int links = Mathf.Clamp(HijackComboCount - 1, 0, 5);
-            var grade = CatchFeedback.Classify(fuel);
-            bool red = grade == CatchGrade.Redline;
-            bool safe = grade == CatchGrade.Safe;
-            int air = Mathf.Clamp(Mathf.FloorToInt(glide * 5f), 0, 16);
-            int raw = (safe ? 1 : red ? 11 : 7) + air + links * 2 + (perfect ? 8 : 0) + LastChainBonus;
-            int reward = AddCoinsWithMultiplier(raw);
-            string tag = perfect ? "PERFECT" : red ? "REDLINE" : safe ? "HIJACK" : "SWEET";
-            string chain = LastChainBonus>0 ? "  CHAIN BONUS" : "";
-            string flight = GoldenRide ? "  GOLD 2X" : air > 0 ? $"  AIR {glide:0.0}s" : "";
-            OnBonusPopupGlobal?.Invoke(reward, $"{tag}{chain}{flight}  +{reward}");
-            AddFeverCharge((safe ? .08f : red ? .48f : .34f) + links * .015f + (perfect ? .15f : 0f));
+            AirSeconds += airborneSeconds;
+            int reward = AddCoinsWithMultiplier(payout.Coins);
+            OnBonusPopupGlobal?.Invoke(reward, payout.Label(reward, GoldenRide));
+            AddFeverCharge(payout.FeverCharge);
 
             ReportMission(MissionMetric.Hijacks, TotalHijacksThisRun);
             ReportMission(MissionMetric.PerfectCatches, PerfectCount);
@@ -303,7 +344,7 @@ namespace HijackHighway.Gameplay.Managers
             CurrentRunCoins += MissionRewardCoins;
             OnCoinsChangedGlobal?.Invoke(CurrentRunCoins);
 
-            if (ServiceLocator.TryGet<ISaveService>(out var save) && save is JsonSaveService jsonSave)
+            if (TryGetProfile(out var jsonSave))
             {
                 jsonSave.Data.completedMissionsCount++;
                 Checkpoint();
@@ -350,7 +391,7 @@ namespace HijackHighway.Gameplay.Managers
         internal void Checkpoint()
         {
 
-            if (ServiceLocator.TryGet<ISaveService>(out var saveService) && saveService is JsonSaveService jsonSave)
+            if (TryGetProfile(out var jsonSave))
             {
                 var data = jsonSave.Data;
 
@@ -411,7 +452,7 @@ namespace HijackHighway.Gameplay.Managers
             CurrentRunCoins *= 2;
             paidCoins+=bonus;
 
-            if (ServiceLocator.TryGet<ISaveService>(out var saveService) && saveService is JsonSaveService jsonSave)
+            if (TryGetProfile(out var jsonSave))
             {
                 jsonSave.Data.totalCoins += bonus;
                 jsonSave.SaveAll();

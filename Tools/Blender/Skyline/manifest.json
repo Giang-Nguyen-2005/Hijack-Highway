@@ -1,0 +1,32 @@
+{
+  "Downtown": {
+    "tris": 396,
+    "nodes": 2,
+    "anchor": "Downtown_Lock"
+  },
+  "Coast": {
+    "tris": 324,
+    "nodes": 3,
+    "anchor": "Coast_Lock"
+  },
+  "Industrial": {
+    "tris": 380,
+    "nodes": 2,
+    "anchor": "Industrial_Lock"
+  },
+  "Neon": {
+    "tris": 324,
+    "nodes": 2,
+    "anchor": "Neon_Lock"
+  },
+  "Highway": {
+    "tris": 428,
+    "nodes": 2,
+    "anchor": "Highway_Lock"
+  },
+  "Courier": {
+    "tris": 664,
+    "nodes": 8,
+    "anchor": "Courier_Lock"
+  }
+}

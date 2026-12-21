@@ -205,7 +205,7 @@ namespace HijackHighway.Gameplay.Environment
                 decoy=null;
             float gain=.079f+.018f*(WantedTier-1)+misses*.014f;
             pressure=Mathf.Clamp01(pressure+dt*(unlocked ? -.16f : diversion>0 ? -.1f : gain));
-            if (patrol.Follow(playerController.transform.position,decoy,pressure,dt))
+            if (patrol.Follow(playerController.transform.position,decoy,pressure,dt,playerController.Traffic))
             {
                 Advance(TaskKind.Disable);
                 decoy=null;

@@ -117,6 +117,13 @@ namespace HijackHighway.Gameplay.Environment
             }
         }
 
+        internal static void CollectSky(Vector3 position, int amount)
+        {
+            if (ScoreManager.Instance == null) return;
+            ScoreManager.Instance.AddCoins(amount);
+            OnCoinCollectedGlobal?.Invoke(position, amount);
+        }
+
         private void Collect()
         {
             if (isCollected) return;

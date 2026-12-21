@@ -3,6 +3,39 @@ using UnityEngine;
 
 namespace HijackHighway.Gameplay.Environment
 {
+    // Tools/Blender/GreenHookV2/bake_unity.py exports indexed flat faces in Unity metres.
+    internal sealed class GreenHookGeometry
+    {
+        internal readonly Vector3[][] frames;
+        internal readonly Color32[] tint;
+        internal readonly int[] triangles;
+
+        internal GreenHookGeometry(string name)
+        {
+            var file = Resources.Load<TextAsset>("Grapple/V2/" + name);
+            using var reader = new System.IO.BinaryReader(new System.IO.MemoryStream(file.bytes));
+            frames = new Vector3[reader.ReadInt32()][];
+            tint = new Color32[reader.ReadInt32()];
+            triangles = new int[reader.ReadInt32()];
+            for (int i = 0; i < triangles.Length; i++) triangles[i] = reader.ReadUInt16();
+            for (int i = 0; i < tint.Length; i++)
+                tint[i] = new Color32(reader.ReadByte(), reader.ReadByte(), reader.ReadByte(), 255);
+            for (int f = 0; f < frames.Length; f++)
+            {
+                var v = frames[f] = new Vector3[tint.Length];
+                for (int i = 0; i < v.Length; i++)
+                    v[i] = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+            }
+        }
+
+        internal Mesh Create(int frame = 0)
+        {
+            var mesh = new Mesh {name = "Green Hook V2", vertices = frames[frame], colors32 = tint, triangles = triangles};
+            mesh.RecalculateNormals();
+            return mesh;
+        }
+    }
+
     // Vertex RGB holds the illustrated palette. Alpha selects a HighwayPalette surface.
     internal sealed partial class DistrictMesh
     {
@@ -119,11 +152,100 @@ namespace HijackHighway.Gameplay.Environment
                 if (!entrance) Landmark(side);
                 if (entrance) Marker(side);
             }
+            // Same deterministic route as the swing state, including recycled street blocks.
+            int station = Mathf.Max(0, (index * 20 - 15) / 30);
+            if (StationZ(station) < index * 20) station++;
+            int localZ = StationZ(station) - index * 20;
+            if (localZ >= 0 && localZ < 20) BuildSocket(station, localZ);
+
             mesh.Clear();
             mesh.SetVertices(vertices);
             mesh.SetColors(colors);
             mesh.SetTriangles(indices,0,true);
             mesh.bounds = new Bounds(mesh.bounds.center,mesh.bounds.size + Vector3.one*.35f);
+        }
+
+        private static int StationZ(int station) =>
+            15 + station * 30 + ((station & 3) == 1 ? -2 : (station & 3) == 3 ? 2 : 0);
+
+        internal static int FirstSocket(float distance)
+        {
+            int station = Mathf.Max(0, (int)((distance - 15f) / 30f));
+            while (StationZ(station) < distance + 7f) station++;
+            return station;
+        }
+
+        internal static SkyAnchor AnchorAt(int station, float origin)
+        {
+            int z = StationZ(station);
+            int block = z / 20;
+            var stretch = StretchAt(block);
+            int theme = HighwayZoneDirector.ThemeAt(block / (HighwayZoneDirector.METERS_PER_ZONE / 20));
+            bool gate = block % (HighwayZoneDirector.METERS_PER_ZONE / 20) == 0;
+            SkySite site;
+            if (gate || stretch == Stretch.Underpass || station % 5 == 2) site = SkySite.Courier;
+            else if (stretch == Stretch.Works) site = SkySite.Industrial;
+            else if (stretch == Stretch.Marina) site = SkySite.Coast;
+            else if (stretch == Stretch.Viaduct || theme == 3)
+                site = station % 4 == 0 ? SkySite.Highway : SkySite.Courier;
+            else if (theme == HighwayZoneDirector.Port) site = SkySite.Industrial;
+            else if (theme == 2) site = SkySite.Neon;
+            else if (theme == 1) site = SkySite.Coast;
+            else site = SkySite.Downtown;
+
+            float side = (station & 1) == 0 ? -1f : 1f;
+            float x = site == SkySite.Highway ? 0f : site == SkySite.Courier ? 4.3f : 14.05f;
+            float y = site == SkySite.Highway ? 17f : site == SkySite.Courier ? 16.8f :
+                      site == SkySite.Coast || site == SkySite.Industrial ? 11.6f : 15.6f;
+            y += (station % 3 - 1) * .6f;
+            // Recess roadside signs beyond the carriageway. Keep the bridge span and drone at full scale.
+            float scale = site == SkySite.Highway || site == SkySite.Courier ? 1f : .88f;
+            return new SkyAnchor {site = site, world = Matrix4x4.TRS(P(side*x,y,z+origin),
+                Quaternion.identity, P(-side,1,1)*scale), frame = 20f, visibility = 1f};
+        }
+
+        private void BuildSocket(int station, float localZ)
+        {
+            var anchor = AnchorAt(station, localZ - StationZ(station));
+            if (anchor.site == SkySite.Courier) return;
+            Vector3 foot = anchor.world.MultiplyPoint3x4(Vector3.zero);
+            if (anchor.site == SkySite.Highway)
+            {
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    Box(s*8.95f,0,localZ,.42f,foot.y+.65f,.58f,Ink);
+                    Box(s*8.76f,foot.y,localZ,.83f,.47f,.64f,0x65819a);
+                }
+            }
+            else
+            {
+                // Back the sign with a rooftop/service tower, always outside the lanes.
+                float s = Mathf.Sign(foot.x);
+                bool crane = anchor.site == SkySite.Industrial || anchor.site == SkySite.Coast;
+                float h = crane ? foot.y : foot.y + .7f;
+                Box(foot.x + s*.76f,0,localZ,1.43f,h,1.65f,Ink);
+                Box(foot.x + s*.76f,h-.35f,localZ,1.93f,.35f,2.04f,Trim[zone]);
+                if (crane) Box(foot.x,h-.26f,localZ,2.2f,.26f,1.8f,Ink);
+                else Box(foot.x+s*.36f,h-.2f,localZ,.62f,1.84f,.54f,Ink);
+            }
+
+            var part = SkylineModel.Get(anchor.site).body;
+            int first = vertices.Count;
+            for (int i = 0; i < part.points.Length; i++)
+            {
+                vertices.Add(anchor.world.MultiplyPoint3x4(part.points[i]));
+                var c = part.colors[i];
+                c.a = c.b > 240 && c.g > 220 ? Lit : (byte)0;
+                colors.Add(c);
+            }
+            bool flip = anchor.world.m00 < 0f;
+            var t = part.indices;
+            for (int i = 0; i < t.Length; i += 3)
+            {
+                indices.Add(first + t[i]);
+                indices.Add(first + t[i + (flip ? 2 : 1)]);
+                indices.Add(first + t[i + (flip ? 1 : 2)]);
+            }
         }
 
         private enum Stretch { Normal, Works, Viaduct, Underpass, Marina }

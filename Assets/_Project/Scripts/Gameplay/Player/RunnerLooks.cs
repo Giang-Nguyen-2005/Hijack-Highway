@@ -25,16 +25,20 @@ namespace HijackHighway.Gameplay.Player
             new("gold","Gold Rush","LEGENDARY",15000,0xffc12a),
             new("chicken","Chicken Champion","MYTHIC",20000,0xff4b2b),
             new("rabbit","Rabbit Runner","MYTHIC",25000,0xd6213f),
-            new("rogue","Pixel Rogue","EPIC",9000,0x1fa3a0)
+            new("rogue","Pixel Rogue","EPIC",9000,0x1fa3a0),
+            new("ember","Ember Gearheart","LEGENDARY",12000,0xf26a2e)
         };
         // Recolours of the Street Dive rig; other looks keep their own textures.
-        internal static bool Dyed(int i) => i>=2 && All[i].id!="chicken" && All[i].id!="rabbit" && All[i].id!="rogue";
-        // Shop clip played when the look is previewed or bought (Resources/Characters/RabbitShop.fbx, RogueShop.fbx).
+        internal static bool Dyed(int i) => i>=2 && All[i].id!="chicken" && All[i].id!="rabbit" && All[i].id!="rogue" && All[i].id!="ember";
+        // Shop clip played when the look is previewed or bought (Resources/Characters/RabbitShop.fbx, RogueShop.fbx, EmberShop.fbx).
         internal static string ShopCheer(int i) => i<0 || i>=All.Length ? null :
-            All[i].id=="rabbit" ? "Rabbit_Victory" : All[i].id=="rogue" ? "Rogue_Victory" : null;
+            All[i].id=="rabbit" ? "Rabbit_Victory" : All[i].id=="rogue" ? "Rogue_Victory" : All[i].id=="ember" ? "Rogue_Victory" : null;
         // Character-select pair: the intro plays once and ends on the first frame of the looping idle.
-        internal static string ShopIntro(int i) => i>=0 && i<All.Length && All[i].id=="rogue" ? "Rogue_SelectIntro" : null;
-        internal static string ShopIdle(int i) => i>=0 && i<All.Length && All[i].id=="rogue" ? "Rogue_SelectIdle" : null;
+        internal static string ShopIntro(int i) => SelectPair(i) is string s ? s+"_SelectIntro" : null;
+        internal static string ShopIdle(int i) => SelectPair(i) is string s ? s+"_SelectIdle" : null;
+        // Clip prefix of the looks with a select pair (RogueShop.fbx, ChickenShop.fbx).
+        static string SelectPair(int i) => i<0 || i>=All.Length ? null :
+            All[i].id=="rogue" ? "Rogue" : All[i].id=="ember" ? "Ember" : All[i].id=="chicken" ? "Chicken" : null;
         internal static JsonSaveService Save => ServiceLocator.TryGet<ISaveService>(out var save) ? save as JsonSaveService : null;
         internal static int Selected
         {
@@ -59,15 +63,18 @@ namespace HijackHighway.Gameplay.Player
         internal const float RabbitRideFit = 1.08f;
         // Pixel Rogue's ponytail rises ~.1 m over the head (1.70 m mesh), same full-mesh shrink.
         internal const float RogueRideFit = 1.05f;
+        // Ember Gearheart: goggles and pigtails sit ~.08 m over the crown (1.71 m mesh), like the rogue.
+        internal const float EmberRideFit = 1.05f;
         internal static float RideFit(int i) =>
             All[i].id=="chicken" ? ChickenRideFit : All[i].id=="rabbit" ? RabbitRideFit :
-            All[i].id=="rogue" ? RogueRideFit : 1f;
+            All[i].id=="rogue" ? RogueRideFit : All[i].id=="ember" ? EmberRideFit : 1f;
 
         internal static GameObject Prefab(int i) =>
             Resources.Load<GameObject>(i==1 ? "Characters/Thief_Visual" :
                 All[i].id=="chicken" ? "Characters/Chicken_Visual" :
                 All[i].id=="rabbit" ? "Characters/Rabbit_Visual" :
-                All[i].id=="rogue" ? "Characters/Rogue_Visual" : "Characters/StreetDive");
+                All[i].id=="rogue" ? "Characters/Rogue_Visual" :
+                All[i].id=="ember" ? "Characters/Ember_Visual" : "Characters/StreetDive");
 
         internal static void Style(GameObject actor,int index)
         {
