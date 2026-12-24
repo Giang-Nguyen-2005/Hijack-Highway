@@ -5,6 +5,17 @@ Portrait arcade endless runner · In development
 
 Your fuel is running out. Pick a moving car, leap from the roof and time the catch. Chain clean landings to unlock aerial tricks, swing above traffic with Green Hook and escape a police pursuit.
 
+<table>
+  <tr>
+    <td align="center" width="25%"><img src="Docs/media/hijack.gif" width="200" alt="The runner leaps from car to car and triggers Fever"><br><b>Hijack</b><br>Leap and catch</td>
+    <td align="center" width="25%"><img src="Docs/media/green-hook.gif" width="200" alt="The runner swings above traffic on the Green Hook"><br><b>Green Hook</b><br>Release on gold</td>
+    <td align="center" width="25%"><img src="Docs/media/shark-breach.gif" width="200" alt="A shark breaks through the road and carries the runner"><br><b>Shark Breach</b><br>Skyfang Striker</td>
+    <td align="center" width="25%"><img src="Docs/media/nine-tails.gif" width="200" alt="A flame fox runs through a row of shrine gates"><br><b>Nine Tails</b><br>Kitsune Striker</td>
+  </tr>
+</table>
+
+<sub>Captured from a WebGL build. The GIFs run at 12.5 frames per second.</sub>
+
 [Engineering walkthrough and sequence diagram](ARCHITECTURE.md) · [Mission checks](Tests/MissionChecks/Program.cs)
 
 ## A 60-second source tour
@@ -31,6 +42,32 @@ A [historical traffic benchmark](Tests/Performance/Perf42.md) recorded **149 →
 - Tap a nearby eligible vehicle for a direct transfer. With Wingsuit, drag to aim and release to catch.
 - Build Fever through hijacks and near misses. Catch marked vehicles to activate Wingsuit, Bounce Rush or Green Hook.
 - Navigate police pursuits and helicopter encounters, then review crash photos after a run.
+
+<table>
+  <tr>
+    <td align="center" width="33%"><img src="Docs/media/lobby.jpg" width="240" alt="Lobby with the runner on a taxi"><br><b>Lobby</b></td>
+    <td align="center" width="33%"><img src="Docs/media/fever.jpg" width="240" alt="Fever flames behind the car and a x3 combo"><br><b>Fever and combo</b></td>
+    <td align="center" width="33%"><img src="Docs/media/police-pursuit.jpg" width="240" alt="Two police cars chase the runner along a pier"><br><b>Police pursuit</b></td>
+  </tr>
+</table>
+
+## Skins
+
+Eight playable characters. These are the three newest, shown in the Skin Shop. Skyfang and Kitsune also change a skill in the run.
+
+<table>
+  <tr>
+    <td align="center" width="33%"><img src="Docs/media/skyfang.gif" width="260" alt="Skyfang Striker lands on ink wings"><br><b>Skyfang Striker</b></td>
+    <td align="center" width="33%"><img src="Docs/media/kitsune.gif" width="260" alt="Kitsune Striker appears from a blue flame fox"><br><b>Kitsune Striker</b></td>
+    <td align="center" width="33%"><img src="Docs/media/ember.gif" width="260" alt="Ember Gearheart adjusts her goggles"><br><b>Ember Gearheart</b></td>
+  </tr>
+</table>
+
+- **Skyfang Striker** turns Wingsuit into a hunt. She dives onto two cars, then a shark breaks through the road and she steers it through traffic. [Skill rules](Assets/_Project/Scripts/Gameplay/Player/PlayerFSM/SlowMoJumpingState.Skyfang.cs) · [Shark motion and camera](Assets/_Project/Scripts/Gameplay/Player/SkyfangHunt.cs) · [Performance](Tests/Performance/Skyfang.md)
+- **Kitsune Striker** grows fox tails on Green Hook, one step for every Perfect release. Nine tails turn him into a flame fox that runs through shrine gates. [Skill rules](Assets/_Project/Scripts/Gameplay/Player/PlayerFSM/SlowMoJumpingState.Kitsune.cs) · [Fire and tails](Assets/_Project/Scripts/Gameplay/Player/KitsuneFoxfire.cs)
+- **Ember Gearheart** has bones for her goggles, jaw and pigtails, which her shop animation uses.
+
+The run animations of these three are posed in Blender on each character's own skeleton. [Pose files](Tools/Blender/run_moves)
 
 ## Source guide
 
