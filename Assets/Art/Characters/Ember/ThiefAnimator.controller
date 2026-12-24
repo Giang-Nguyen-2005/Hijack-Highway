@@ -202,7 +202,7 @@ AnimatorState:
   m_MirrorParameterActive: 0
   m_CycleOffsetParameterActive: 0
   m_TimeParameterActive: 0
-  m_Motion: {fileID: 7400023, guid: 1964d1758844427c83b10fb588ab2406, type: 3}
+  m_Motion: {fileID: -3934064371424607306, guid: 444c585e9ed253a4f8a27d5f5e373d60, type: 3}
   m_Tag: 
   m_SpeedParameter: 
   m_MirrorParameter: 
@@ -301,7 +301,7 @@ AnimatorState:
   m_MirrorParameterActive: 0
   m_CycleOffsetParameterActive: 0
   m_TimeParameterActive: 0
-  m_Motion: {fileID: -6591965381310396387, guid: 7bdb952d0459d204bafefc744677051a, type: 3}
+  m_Motion: {fileID: -2017646043023148310, guid: 444c585e9ed253a4f8a27d5f5e373d60, type: 3}
   m_Tag: 
   m_SpeedParameter: 
   m_MirrorParameter: 
@@ -456,7 +456,7 @@ AnimatorState:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: AirDive
-  m_Speed: 1.1382115
+  m_Speed: 1
   m_CycleOffset: 0
   m_Transitions: []
   m_StateMachineBehaviours: []
@@ -468,7 +468,7 @@ AnimatorState:
   m_MirrorParameterActive: 0
   m_CycleOffsetParameterActive: 0
   m_TimeParameterActive: 0
-  m_Motion: {fileID: -8577950333314681431, guid: 82340929c400ade4e948c095f24d2c09, type: 3}
+  m_Motion: {fileID: -4030104036904265328, guid: 444c585e9ed253a4f8a27d5f5e373d60, type: 3}
   m_Tag: 
   m_SpeedParameter: 
   m_MirrorParameter: 
@@ -549,7 +549,7 @@ AnimatorState:
   m_MirrorParameterActive: 0
   m_CycleOffsetParameterActive: 0
   m_TimeParameterActive: 0
-  m_Motion: {fileID: -1500354584072067147, guid: 7bdb952d0459d204bafefc744677051a, type: 3}
+  m_Motion: {fileID: -6495039773452586568, guid: 444c585e9ed253a4f8a27d5f5e373d60, type: 3}
   m_Tag: 
   m_SpeedParameter: 
   m_MirrorParameter: 
@@ -731,7 +731,7 @@ AnimatorState:
   m_MirrorParameterActive: 0
   m_CycleOffsetParameterActive: 0
   m_TimeParameterActive: 0
-  m_Motion: {fileID: 1742679161841691293, guid: 7bdb952d0459d204bafefc744677051a, type: 3}
+  m_Motion: {fileID: 7169152138575522444, guid: 444c585e9ed253a4f8a27d5f5e373d60, type: 3}
   m_Tag: 
   m_SpeedParameter: 
   m_MirrorParameter: 

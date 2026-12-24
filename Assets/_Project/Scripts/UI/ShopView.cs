@@ -489,7 +489,7 @@ namespace HijackHighway.UI
                     {
                         buyButtonPriceText.text = canAfford
                             ? $"BUY AND EQUIP   /   {currentVehicle.UnlockPriceCoins:N0} COINS"
-                            : $"{currentVehicle.UnlockPriceCoins:N0} COINS   /   NEED {currentVehicle.UnlockPriceCoins-data.totalCoins:N0} MORE";
+                            : $"{currentVehicle.UnlockPriceCoins:N0}   /   NEED {currentVehicle.UnlockPriceCoins-data.totalCoins:N0}";
                     }
                 }
             }
@@ -509,7 +509,7 @@ namespace HijackHighway.UI
                 if(item.UnlockPriceCoins<=0 || (saveService!=null && saveService.Data.unlockedVehicleIds.Contains(item.VehicleName))) owned++;
             collection.text=$"COLLECTION  {owned}/{vehicleCatalog.Count}      /      BAY  {currentIndex+1:00}";
             bool capture=currentVehicle.UnlockTier==VehicleUnlockTier.RodeoCapture;
-            int tier=currentVehicle.UnlockPriceCoins<=0 ? 0 : capture ? 1 : currentVehicle.UnlockPriceCoins>=1000 ? 3 : 2;
+            int tier=currentVehicle.UnlockPriceCoins<=0 ? 0 : capture ? 1 : currentVehicle.UnlockPriceCoins>=103000 ? 3 : 2;
             string tierName=tier==0 ? "COMMON" : tier==1 ? "RARE" : tier==2 ? "EPIC" : "LEGENDARY";
             rarity.color=UIManager.Ink;
             string state=isEquipped ? "EQUIPPED" : isUnlocked ? "OWNED" :

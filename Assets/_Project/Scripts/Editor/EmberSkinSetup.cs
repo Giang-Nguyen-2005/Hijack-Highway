@@ -21,7 +21,7 @@ namespace HijackHighway.Editor
         const string BaseController = "Assets/Art/Characters/StreetDive/ThiefAnimator.controller";
         const string Output = "Assets/Resources/Characters/Ember_Visual.prefab";
         const string Version = "Ember.Setup.8";
-        // For now Ember plays Pixel Rogue's runner takes (Humanoid retarget); her own takes stay in Ember.fbx.
+        // Fallback only: RunMoves.cs replaces these with her own run clips (EmberRun.fbx).
         const string MotionSource = "Assets/Art/Characters/Rogue/Pixel_Rogue.fbx";
         const string ShopClips = "Assets/Resources/Characters/EmberShop.fbx";
 
@@ -117,7 +117,8 @@ namespace HijackHighway.Editor
             shop.preserveHierarchy=true;           // keep the Ember_Armature node the copied avatar expects above Hips
             shop.importAnimation=true;
             shop.materialImportMode=ModelImporterMaterialImportMode.None;
-            shop.animationCompression=ModelImporterAnimationCompression.Off;
+            shop.animationCompression=ModelImporterAnimationCompression.Optimal;
+            shop.animationRotationError=shop.animationPositionError=.05f;
             shop.SaveAndReimport();                // the takes only exist once the rig imports cleanly
             var clips=shop.defaultClipAnimations;
             if (clips.Length==0) { Debug.LogWarning("EmberShop.fbx: no takes after the rig import."); return; }
@@ -181,6 +182,7 @@ namespace HijackHighway.Editor
                 state.motion=clips[take];
                 EditorUtility.SetDirty(state);
             }
+            RunMoves.Apply("Ember",avatar,sm);       // her own run clips replace the shared ones
             EditorUtility.SetDirty(graph);
 
             var mat=AssetDatabase.LoadAssetAtPath<Material>(Folder+"Ember.mat");

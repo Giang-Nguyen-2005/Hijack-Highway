@@ -11,7 +11,8 @@ namespace HijackHighway.UI
         readonly GameObject panel;
         readonly RectTransform safe,body;
         readonly UIManager ui;
-        readonly TextMeshProUGUI wallet,subtitle,footer;
+        readonly TextMeshProUGUI wallet,subtitle,footer,receipt;
+        readonly RectTransform receiptStrip;
         readonly TextMeshProUGUI[] names=new TextMeshProUGUI[3],values=new TextMeshProUGUI[3];
         readonly RawImage[] icons=new RawImage[3],coins=new RawImage[12];
         readonly Image[] fills=new Image[3];
@@ -98,6 +99,10 @@ namespace HijackHighway.UI
             }
             login=Btn("CLAIM",332,-544,246,UIButtonColor.Yellow,()=>Claim(JsonSaveService.LoginSlot,login));
             Btn("DONE",0,-670,390,UIButtonColor.Grey,Close);
+            receiptStrip=ui.Print(body,"EquippedStroke",0,0,366,95,true).rectTransform;
+            receipt=ui.Copy(receiptStrip,"",0,0,275,65,44,UIManager.Ink,true);
+            receiptStrip.localRotation=Quaternion.Euler(0,0,4);
+            receiptStrip.gameObject.SetActive(false);
             for(int i=0;i<coins.Length;i++)
             {
                 coins[i]=Art(i%3==0?"Spark":"Coin",0,0,54);
@@ -140,6 +145,8 @@ namespace HijackHighway.UI
             panel.transform.SetAsLastSibling();
             panel.SetActive(true);
             burst=2;
+            receiptStrip.gameObject.SetActive(false);
+            wallet.rectTransform.localScale=Vector3.one;
             foreach(var coin in coins) coin.gameObject.SetActive(false);
             save.RefreshDay();
             Show(medals ? MedalPage() : 0);
@@ -221,10 +228,30 @@ namespace HijackHighway.UI
         }
         void Claim(int id,Button sender)
         {
+            // LoginIndex advances during Claim, so read the advertised amount first.
+            int amount=save.Prize(id);
+            bool finale=id==JsonSaveService.LoginSlot && save.LoginIndex==6;
             if(save.Claim(id,day))
             {
                 origin=id==21?box.rectTransform.anchoredPosition:((RectTransform)sender.transform).anchoredPosition;
-                burst=0;
+                if(id==21 || finale)
+                {
+                    burst=2;
+                    receiptStrip.gameObject.SetActive(false);
+                    wallet.rectTransform.localScale=Vector3.one;
+                    foreach(var coin in coins) coin.gameObject.SetActive(false);
+                    ui.ShowPrize(id==21?"DAILY CHEST":"DAY 7 BONUS",$"+{amount:N0} COINS",
+                        id==21?"3 JOBS COMPLETE":"WEEK COMPLETE",true);
+                }
+                else
+                {
+                    receipt.text=$"+{amount:N0} COINS";
+                    receiptStrip.gameObject.SetActive(true);
+                    receiptStrip.SetAsLastSibling();
+                    burst=0;
+                    if(ServiceLocator.TryGet<HijackHighway.Systems.Audio.IAudioService>(out var sound))
+                        sound.PlayUIClick();
+                }
             }
             Show(page);
         }
@@ -241,6 +268,16 @@ namespace HijackHighway.UI
             }
             if(burst>=1) return;
             burst+=Time.unscaledDeltaTime;
+            float tReceipt=Mathf.Clamp01(burst/.82f);
+            if(tReceipt<1)
+            {
+                float receiptScale=Mathf.Min(1f,Mathf.Min(tReceipt*7,(1-tReceipt)*6));
+                receiptStrip.anchoredPosition=origin+Vector2.up*(9+83*tReceipt);
+                receiptStrip.localScale=Vector3.one*receiptScale;
+            }
+            else receiptStrip.gameObject.SetActive(false);
+            float pulse=Mathf.Clamp01((burst-.55f)/.38f);
+            wallet.rectTransform.localScale=Vector3.one*(1+.11f*Mathf.Sin(pulse*Mathf.PI));
             for(int i=0;i<coins.Length;i++)
             {
                 float t=Mathf.Clamp01((burst-.024f*i)/.63f);

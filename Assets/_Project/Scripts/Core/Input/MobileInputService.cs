@@ -33,11 +33,13 @@ namespace HijackHighway.Core.Input
 
         public bool IsHoldingTouch { get; private set; }
         private bool inputEnabled = true;
+        private int reenabledFrame = -1;
         public bool IsInputEnabled
         {
             get => inputEnabled;
             set
             {
+                if (value && !inputEnabled) reenabledFrame = Time.frameCount;
                 inputEnabled = value;
                 if (!value) CancelGesture();
             }
@@ -66,6 +68,8 @@ namespace HijackHighway.Core.Input
 
         private void OnDisable() => CancelGesture();
 
+        private bool waitForAllTouchesUp;
+
         private void CancelGesture()
         {
             IsHoldingTouch = false;
@@ -79,7 +83,8 @@ namespace HijackHighway.Core.Input
 
         private void Update()
         {
-            if (!IsInputEnabled || Time.timeScale <= 0f)
+            // A Resume/Skip click must not also start a jump in this frame.
+            if (!IsInputEnabled || Time.frameCount == reenabledFrame || Time.timeScale <= 0f)
             {
                 CancelGesture();
                 return;
@@ -131,7 +136,23 @@ namespace HijackHighway.Core.Input
             bool handledByTouch = false;
             if (touch != null)
             {
+                // primaryTouch can outlive the first finger. Never treat a handoff as a tap.
+                int down = 0;
+                bool canceled = false;
+                foreach (var finger in touch.touches)
+                {
+                    if (finger.press.isPressed) down++;
+                    if (finger.press.wasReleasedThisFrame &&
+                        finger.phase.ReadValue() == UnityEngine.InputSystem.TouchPhase.Canceled)
+                        canceled = true;
+                }
                 var primary = touch.primaryTouch;
+                if (waitForAllTouchesUp || down > 1 || canceled)
+                {
+                    waitForAllTouchesUp = down > 0;
+                    CancelGesture();
+                    return;
+                }
                 bool pressed = primary.press.wasPressedThisFrame;
                 bool held = primary.press.isPressed;
                 bool released = primary.press.wasReleasedThisFrame;
@@ -201,6 +222,12 @@ namespace HijackHighway.Core.Input
                 OnJumpRequested?.Invoke();
             }
 
+            if (waitForAllTouchesUp || UnityEngine.Input.touchCount > 1)
+            {
+                waitForAllTouchesUp = UnityEngine.Input.touchCount > 0;
+                CancelGesture();
+                return;
+            }
             if (UnityEngine.Input.touchCount > 0)
             {
                 UnityEngine.Touch t = UnityEngine.Input.GetTouch(0);

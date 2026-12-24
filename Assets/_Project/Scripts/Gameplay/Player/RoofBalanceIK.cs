@@ -4,14 +4,26 @@ using UnityEngine;
 namespace HijackHighway.Gameplay.Player
 {
     // Unity sends IK callbacks to the Animator object, not the parent controller.
-    [RequireComponent(typeof(Animator))]
+    // Runs after the cars have moved (their Update has the default order).
+    [RequireComponent(typeof(Animator)), DefaultExecutionOrder(50)]
     public sealed class RoofBalanceIK : MonoBehaviour
     {
         internal PlayerController Rider;
         internal float Compression;
+        internal bool Landing;                                       // the clip of the flight may still be fading out
         private Animator rig;
 
         private void Awake() => rig = GetComponent<Animator>();
+
+        // RidingState places the rider before the car moves on, so he trailed it by one frame of travel and
+        // jerked back and forth on the roof whenever the frame time changed. Put him on the roof of this frame.
+        private void Update()
+        {
+            if (Rider == null || GameSessionManager.Instance?.CurrentState != SessionState.Playing) return;
+            var car = Rider.CurrentVehicle;
+            if (Rider.CurrentState != Rider.RidingState || car == null || !car.IsPlayerHijacked) return;
+            Rider.transform.SetPositionAndRotation(car.RiderPosition,car.RoofPivot.rotation);
+        }
 
         private void OnAnimatorIK(int layer)
         {
@@ -33,7 +45,7 @@ namespace HijackHighway.Gameplay.Player
             var feet = (left + right) * .5f;
             float leftY = roof.y + Mathf.Clamp(rig.leftFeetBottomHeight,.065f,.21f);
             float rightY = roof.y + Mathf.Clamp(rig.rightFeetBottomHeight,.065f,.21f);
-            float height = Mathf.Clamp(Mathf.Min(leftY-left.y,rightY-right.y),-.32f,.12f);
+            float height = Mathf.Clamp(Mathf.Min(leftY-left.y,rightY-right.y),-.32f,Landing ? 2f : .12f);
             Vector3 shift = Vector3.ClampMagnitude(new Vector3(roof.x-feet.x,0,roof.z-feet.z),.28f);
             rig.bodyPosition += shift + Vector3.up * (height - Compression);
             Plant(AvatarIKGoal.LeftFoot,left+shift,leftY);

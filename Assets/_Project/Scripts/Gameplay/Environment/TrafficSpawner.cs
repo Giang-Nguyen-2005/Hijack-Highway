@@ -105,7 +105,7 @@ namespace HijackHighway.Gameplay.Environment
         }
 
         private GameObject learnerSedan, learnerHatch, learnerSports;
-        private int nextSportsAt = 300;
+        private float nextSportsAt;
 
         private void BuildCompleteVehicleRoster()
         {
@@ -207,7 +207,7 @@ namespace HijackHighway.Gameplay.Environment
             for(int i=0;i<activeVehicles.Count;i++)
             {
                 var v=activeVehicles[i];
-                if(!v || !v.isActiveAndEnabled || v.IsPlayerHijacked || v.IsRampAirborne || v.Bypassing) continue;
+                if(!v || !v.isActiveAndEnabled || v.IsPlayerHijacked || v.IsRampAirborne) continue;
                 Vector3 delta=point-v.transform.position;
                 if(Mathf.Abs(delta.x)<1.8f) v.TrafficRamp(v.IsOncomingTraffic ? -delta.z : delta.z);
             }
@@ -227,7 +227,7 @@ namespace HijackHighway.Gameplay.Environment
                 if(!roadCamera || !roadCamera.isActiveAndEnabled) roadCamera=Camera.main;
                 float z=playerTransform.position.z;
                 boundaryZ=z+Mathf.Max(60f,maxSpawnAheadDistance);
-                if(!roadCamera) return boundaryZ=z+130f;
+                if(!roadCamera) return boundaryZ=Mathf.Max(boundaryZ,z+130f);
                 GeometryUtility.CalculateFrustumPlanes(roadCamera,viewPlanes);
                 // Solve for the last visible point across the entire road, allowing for camera bank.
                 float end=float.PositiveInfinity;
@@ -296,7 +296,9 @@ namespace HijackHighway.Gameplay.Environment
 
         // Other systems query offers through the spawner even before Start has run.
         internal bool WingsActive => rareRides?.WingsActive == true;
+        internal void UseWings() => rareRides?.UseWings();
         internal bool RushOffer => rareRides?.RushOffer == true;
+        internal void SinkProps(float x, float from, float to, float half) { if (props) props.SinkProps(x, from, to, half); }
         internal int OfferKind => rareRides?.OfferKind ?? 0;
         internal bool GrappleActive => rareRides?.GrappleActive == true;
         internal void UseGrapple() => rareRides?.UseGrapple();
@@ -323,7 +325,7 @@ namespace HijackHighway.Gameplay.Environment
             if (playerTransform == null) return;
 
             float startCarZ = Mathf.Max(playerTransform.position.z, 15.0f);
-            if (saveService != null && !saveService.Data.tutorialCompleted)
+            if (saveService != null && saveService.Data.GuidedOpening)
             {
                 // A predictable opening lane. The normal traffic guarantee remains active.
                 float near = playerTransform.position.x < 0 ? -1.9f : 1.9f;
@@ -574,10 +576,12 @@ namespace HijackHighway.Gameplay.Environment
             rodeoCaptureData = null;
             if (ScoreManager.IntroRoute && !oncoming)
             {
-                if (!ScoreManager.LearningControls && learnerSports != null &&
-                    ScoreManager.DiscoveryMetres >= nextSportsAt)
+                // Best distance can stay constant through an entire retry.
+                // Space the learner cars by actual progress in this run.
+                float progress = ScoreManager.Instance ? ScoreManager.Instance.CurrentDistanceScore : 0;
+                if (ScoreManager.AutoSkillsOpen && learnerSports != null && progress >= nextSportsAt)
                 {
-                    nextSportsAt = ScoreManager.DiscoveryMetres + 100;
+                    nextSportsAt = progress + 100f;
                     return learnerSports;
                 }
                 var basic = Random.value < .5f ? learnerSedan : learnerHatch;

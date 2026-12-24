@@ -34,6 +34,7 @@ namespace HijackHighway.Gameplay.Environment
         private float cooldownUntil, announceAt, wingsUntil, rushAt, grappleUntil, lastCatchX;
         private bool hasLastCatch;
         internal bool WingsActive => Time.time < wingsUntil;
+        internal void UseWings() => wingsUntil = 0f;
         internal bool GrappleActive => Time.time < grappleUntil;
         internal void UseGrapple() => grappleUntil = 0f;
         internal bool RushOffer => reward == Reward.Rush;
@@ -43,7 +44,8 @@ namespace HijackHighway.Gameplay.Environment
             marked.SpawnVersion == version && marked.CanBeHijacked ? marked : null;
         internal bool ReservedRide => marked != null || rushAt > 0 ||
             (playerController != null && playerController.JumpingState != null &&
-             (playerController.JumpingState.IsRush || playerController.JumpingState.IsSwinging));
+             (playerController.JumpingState.IsRush || playerController.JumpingState.IsSwinging ||
+              playerController.JumpingState.IsSkyfangFlight));
 
         internal void Reset()
         {
@@ -147,12 +149,17 @@ namespace HijackHighway.Gameplay.Environment
             if (playerController == null || Time.deltaTime <= 0 || GameSessionManager.Instance == null ||
                 GameSessionManager.Instance.CurrentState != SessionState.Playing) return;
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-            // Test shortcut: G grants Grapple at once.
+            // Test shortcuts: G grants Grapple, W grants Blue Wings at once.
             if (UnityEngine.InputSystem.Keyboard.current?.gKey.wasPressedThisFrame == true)
             {
                 grappleUntil = Time.time + GrappleDuration;
                 GrappleRig.Ensure(playerController);
                 HighwayActionDirector.RareMessage("SKY SWING / RELEASE TO LAUNCH", GrappleTint);
+            }
+            if (UnityEngine.InputSystem.Keyboard.current?.wKey.wasPressedThisFrame == true)
+            {
+                wingsUntil = Time.time + WingsDuration;
+                HighwayActionDirector.RareMessage($"WINGSUIT {WingsDuration}s / DRAG & RELEASE", Color.cyan);
             }
 #endif
             var road = HighwayActionDirector.Instance;

@@ -54,6 +54,7 @@ namespace HijackHighway.Gameplay.Player
         private readonly Material spriteMat, screenMat, dustMat;
         private readonly MaterialPropertyBlock props = new MaterialPropertyBlock();
         private readonly Mesh quad, frame, chunk;
+        private readonly PaperRingVFX paperRings;
         private Camera view;
         private int layer;
         private Vector3 player, playerVelocity;
@@ -64,7 +65,8 @@ namespace HijackHighway.Gameplay.Player
 
         internal bool Busy =>
             outAge < OutSeconds || slashAge < SlashSeconds || launchAge < LaunchSeconds || trailFade < TrailFadeSeconds ||
-            shockAge < ShockSeconds || AnyLive(tears) || AnyLive(stars) || AnyLive(shards) || AnyLive(dust);
+            shockAge < ShockSeconds || AnyLive(tears) || AnyLive(stars) || AnyLive(shards) || AnyLive(dust)
+            || (paperRings != null && paperRings.Busy);
 
         internal GrappleComicFX()
         {
@@ -95,6 +97,8 @@ namespace HijackHighway.Gameplay.Player
             quad = Own(BuildQuad());
             frame = Own(BuildFrame());
             chunk = Own(BuildChunk());
+            paperRings = new PaperRingVFX();
+            if (!paperRings.Ready) { paperRings.Dispose(); paperRings = null; }
             trail = new Ribbon(TrailPoints, Own(new Mesh { name = "Launch trail" }));
             slash = new Ribbon(SlashPoints, Own(new Mesh { name = "Release slash" }));
             for (int i = 0; i < tears.Length; i++) tears[i].age = 9f;
@@ -106,6 +110,7 @@ namespace HijackHighway.Gameplay.Player
 
         internal void Dispose()
         {
+            paperRings?.Dispose();
             foreach (var o in owned) if (o != null) Object.Destroy(o);
             owned.Clear();
             Active = false;
@@ -320,10 +325,15 @@ namespace HijackHighway.Gameplay.Player
         private readonly Tear[] tears = new Tear[4];
         private const float TearSeconds = .34f;
 
-        /// A speed gate: two chevron banks, the middle left clear. Reveals from the opening outward on approach.
-        internal void Gate(Vector3 p, bool gold, float fade, float scale)
+        /// A speed gate: V9 2D Paper-Cut diorama ring (falls back to legacy chevron banks if sheet is missing).
+        internal void Gate(Vector3 p, bool gold, float fade, float scale, float turn = 0f, float closing = 0f)
         {
             if (fade <= .01f) return;
+            if (paperRings != null)
+            {
+                paperRings.Draw(view, layer, p, gold, fade, scale, turn, closing);
+                return;
+            }
             float h = 5.2f * scale, w = h * .5f;
             float breathe = .06f * scale * Mathf.Sin(Time.unscaledTime * 7f + p.z * .3f);
             float off = 2.05f * scale + .36f * w + breathe;
@@ -342,11 +352,23 @@ namespace HijackHighway.Gameplay.Player
             }
         }
 
-        /// The rider crossed a gate: both banks rip outward like paper and crumble into ink.
+
+        /// The rider crossed a gate: fires V8 Concept 1 WOW pass-through + runner slipstream wrap.
         internal void TearGate(Vector3 p, bool gold, float scale)
         {
+            if (paperRings != null)
+            {
+                paperRings.Pass(p, gold, scale);
+                return;
+            }
             int slot = Oldest(tears);
             tears[slot] = new Tear { point = p, gold = gold, scale = scale, age = 0f, roll = Random.Range(14f, 26f) };
+        }
+
+        /// The rider flew past a gate without collecting it: fades the ring without grading the swing.
+        internal void MissGate(Vector3 p, bool gold, float scale)
+        {
+            paperRings?.Miss(p, gold, scale);
         }
 
         private void DrawTears(float dt)
@@ -386,7 +408,7 @@ namespace HijackHighway.Gameplay.Player
         internal void Perfect(bool superLaunch)
         {
             perfectStamp = Time.unscaledTime;
-            AddStar(Vector3.zero, superLaunch ? 5.2f : 3.4f, superLaunch ? .26f : .21f, true);
+            AddStar(Vector3.zero, superLaunch ? 5.2f : 1.9f, superLaunch ? .26f : .14f, true);   // small, so it does not cover him
             if (!superLaunch) return;
             launchAge = 0f;
             trailFade = 0f;
@@ -575,6 +597,7 @@ namespace HijackHighway.Gameplay.Player
                 Paint(RibbonCell, slashGold ? Gold : Lime, 2f, slashAge / SlashSeconds * 1.05f, slashAge / SlashSeconds, 1f);
                 Graphics.RenderMesh(Params(spriteMat, slash.bounds), slash.mesh, 0, Matrix4x4.identity);
             }
+            paperRings?.DrawGone(view, layer, dt);
             DrawTears(dt);
             DrawLaunch(dt, launching);
             DrawStars(dt);

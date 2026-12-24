@@ -89,8 +89,8 @@ namespace HijackHighway.Gameplay.Managers
         public static int StuntPrice(Stunt id)
         {
             int price = id switch {
-                Stunt.Shoes => 60, Stunt.Gloves => 75, Stunt.Landing => 125,
-                Stunt.Gold => 150, _ => 0
+                Stunt.Shoes => 1200, Stunt.Gloves => 1600, Stunt.Landing => 2400,
+                Stunt.Gold => 3200, _ => 0
             };
             return price * (1 + StuntLevel(id));
         }
@@ -102,17 +102,14 @@ namespace HijackHighway.Gameplay.Managers
             var d = save.Data;
             int cost = StuntPrice(id), rank = StuntLevel(id);
             if (cost <= 0 || d.totalCoins < cost || rank >= MaxRank(id)) return false;
-            switch (id)
+            return id switch
             {
-                case Stunt.Shoes: d.springShoes = rank+1; break;
-                case Stunt.Gloves: d.magneticGloves = rank+1; break;
-                case Stunt.Landing: d.explosiveLanding = rank+1; break;
-                case Stunt.Gold: d.goldenTouch = rank+1; break;
-                default: return false;
-            }
-            d.totalCoins -= cost;
-            save.SaveAll();
-            return true;
+                Stunt.Shoes => save.BuyLevel(ref d.springShoes, rank + 1, cost),
+                Stunt.Gloves => save.BuyLevel(ref d.magneticGloves, rank + 1, cost),
+                Stunt.Landing => save.BuyLevel(ref d.explosiveLanding, rank + 1, cost),
+                Stunt.Gold => save.BuyLevel(ref d.goldenTouch, rank + 1, cost),
+                _ => false
+            };
         }
 
         public static int GetFuelLevel()
@@ -142,7 +139,7 @@ namespace HijackHighway.Gameplay.Managers
         public static int GetUpgradeCost(int currentLevel)
         {
             int rank = Mathf.Max(0, currentLevel - 1);
-            return 35 + rank * 30 + rank * rank * 14;
+            return 150 + rank * 100 + rank * rank * 300;
         }
 
         public static int FuelBonusPercent(int level) => (Mathf.Clamp(level, 1, 10) - 1) * 3;
@@ -165,18 +162,18 @@ namespace HijackHighway.Gameplay.Managers
         internal static int IncomePercent(int level)
         {
             int ranks = Mathf.Clamp(level - 1, 0, 9);
-            return 10 * (ranks + Mathf.Min(3, ranks));
+            return 5 * ranks;
         }
 
-        // Tenths preserve fractional payouts on single coins.
+        // 200 units per coin preserve 5% steps even during the 1.5x Fever bonus.
         internal static int ApplyIncomeBonus(int rawCoins, bool golden, ref int carry)
         {
-            int tenths = rawCoins * (10 + IncomePercent(GetIncomeLevel()) / 10);
-            if (ActiveFeverPowerupTimer > 0f) tenths = tenths * 3 / 2;
-            if (golden) tenths *= 2;
-            tenths += carry;
-            carry = tenths % 10;
-            return tenths / 10;
+            int units = rawCoins * (100 + IncomePercent(GetIncomeLevel())) * 2;
+            if (ActiveFeverPowerupTimer > 0f) units = units * 3 / 2;
+            if (golden) units *= 2;
+            units += carry;
+            carry = units % 200;
+            return units / 200;
         }
 
         private static bool TryGetData(out PlayerSaveData data)

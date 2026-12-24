@@ -118,13 +118,26 @@ namespace HijackHighway.UI
                 if(next==null || v.UnlockPriceCoins<next.UnlockPriceCoins) next=v;
             }
             float fraction=1;
-            if(scoreManager && scoreManager.ScoutUnlocked) garageGoal.text="STREET THIEF   /   SKIN UNLOCKED!";
+            if(scoreManager && scoreManager.MissionLook != null)
+                garageGoal.text=scoreManager.ScoutUnlocked ? $"{scoreManager.MissionLook} + STREET THIEF UNLOCKED!" :
+                    $"{scoreManager.MissionLook}   /   SKIN UNLOCKED!";
+            else if(scoreManager && scoreManager.ScoutUnlocked) garageGoal.text="STREET THIEF   /   SKIN UNLOCKED!";
+            else if(scoreManager && scoreManager.IsMissionCompleted && data.NextLook(false, out fraction) is string progress)
+                garageGoal.text = $"MISSION +{scoreManager.MissionRewardCoins}   /   {progress}";
+            else if(scoreManager && scoreManager.Coaching && data.PurchasedUpgrades == 0)
+            {
+                int price = CasualUpgradeHelper.GetUpgradeCost(1);
+                fraction = Mathf.Clamp01((float)data.totalCoins / price);
+                garageGoal.text = fraction >= 1f
+                    ? "FIRST UPGRADE READY  /  HOME > UPGRADES"
+                    : $"FIRST UPGRADE  /  {data.totalCoins:N0} OF {price:N0} COINS";
+            }
             else if(next==null) garageGoal.text="GARAGE COMPLETE!";
             else
             {
                 fraction=Mathf.Clamp01((float)data.totalCoins/next.UnlockPriceCoins);
                 garageGoal.text=next.VehicleName.ToUpperInvariant()+"   /   "+(fraction>=1 ? "READY TO UNLOCK" :
-                    $"{data.totalCoins} / {next.UnlockPriceCoins} COINS");
+                    $"{data.totalCoins:N0} / {next.UnlockPriceCoins:N0} COINS");
             }
             goalFill.rectTransform.localScale=new Vector3(fraction,1,1);
         }
@@ -301,6 +314,7 @@ namespace HijackHighway.UI
                 {
                     CrashFailureReason.MissedCatch => "TAP WHEN A CAR IS IN THE RING",
                     CrashFailureReason.FailedJump => "LINE UP WITH A CAR BEFORE YOU JUMP",
+                    CrashFailureReason.OutOfFuel when scoreManager.Coaching => "LOW FUEL? RELEASE TO JUMP, THEN TAP TO CATCH",
                     CrashFailureReason.OutOfFuel => "SWITCH CARS BEFORE THE TANK RUNS DRY",
                     _ => "JUMP EARLY TO CLEAR BLOCKED LANES"
                 };
@@ -402,8 +416,13 @@ namespace HijackHighway.UI
         {
             if(this==null || !isActiveAndEnabled || hasClaimedDoubleCoins || scoreManager==null ||
                 GameSessionManager.Instance==null || GameSessionManager.Instance.CurrentState!=SessionState.GameOver) return;
-            hasClaimedDoubleCoins = true;
             int doubledTotal = scoreManager.ClaimDoubleRunCoinsBonus();
+            if (!scoreManager.Doubled)
+            {
+                if (doubleCoinsAdButton) doubleCoinsAdButton.interactable = true;
+                return;
+            }
+            hasClaimedDoubleCoins = true;
             RefreshGarageGoal();
             if (coinsEarnedText != null)
             {

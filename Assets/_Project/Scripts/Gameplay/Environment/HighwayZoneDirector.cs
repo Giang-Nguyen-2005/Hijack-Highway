@@ -196,7 +196,7 @@ namespace HijackHighway.Gameplay.Environment
                 while (paidInterval < dist / RewardInterval)
                 {
                     paidInterval++;
-                    earned += scoreManager.AddCoinsWithMultiplier(20 + paidInterval * 15);
+                    earned += scoreManager.AddCoinsWithMultiplier(20 + Mathf.Min(paidInterval, 4) * 15);
                 }
                 if (calculatedZone > CurrentZoneNumber)
                 {

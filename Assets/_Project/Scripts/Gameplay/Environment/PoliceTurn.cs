@@ -9,6 +9,7 @@ namespace HijackHighway.Gameplay.Environment
     public partial class HighwayActionDirector
     {
         internal static event System.Action<int> TurnPrompted;
+        internal static event System.Action ExitRefueled;
         internal static event System.Action<int> TurnResolved;
         private PoliceJunction junction;
         private float steer, lastInput, turnClock, centre, startX, approachSpeed, patrolZ;
@@ -37,6 +38,13 @@ namespace HijackHighway.Gameplay.Environment
         internal bool HasControl(BaseVehicle car) => car==approachCar && TurnInputActive;
         public bool Prompt => choosing && grade==0;
         internal bool Reserved(float z) => JunctionLive && z>=centre-33 && z<=centre+46;
+
+        // Forget the partial swipe, never undo a turn that was already committed.
+        internal void CancelTurnInput()
+        {
+            steer = 0f;
+            lastInput = -1f;
+        }
 
         public bool TryTurn(float dx)
         {
@@ -82,18 +90,15 @@ namespace HijackHighway.Gameplay.Environment
             return Mathf.Min(remaining,step);
         }
 
-        private void MissExit(float z)
+        private void MissExit()
         {
-            choosing=false;
-            missed=true;
-            TurnHint=null;
+            if (missed) return;
+            missed = true;
+            choosing = false;
+            TurnHint = null;
             TurnResolved?.Invoke(0);
-            junction.OpenStraight(z-centre);
-            misses=Mathf.Min(3,misses+1);
-            pressure=Mathf.Min(1,pressure+.32f);
-            retryDelay=4;
-            ObjectiveText="MISSED EXIT / KEEP DRIVING";
-            OnActionBannerGlobal?.Invoke("NEXT EXIT AHEAD!",Color.yellow);
+            // Missing the exit ends the run independently of vehicle damage protection.
+            playerController.FailPoliceExit();
         }
 
         private bool TickBlock()
@@ -122,19 +127,14 @@ namespace HijackHighway.Gameplay.Environment
             bool ready=riding && !current.IsRampAirborne;
             ChaseStep(current,ready);
             if(!pursuing) return false;
-            if(missed)
-            {
-                junction.OpenStraight(playerController.transform.position.z-centre);
-                if(playerController.transform.position.z>centre+38) ClearBlock();
-                return true;
-            }
+            if (missed) return true;
             if(playerController.Traffic?.ReservedRide == true && !JunctionLive) return true;
-            if(!EscapeOpen || retryDelay>0 || CameraController.Instance==null || !HighwayScenery.Available) return true;
+            if(!EscapeOpen || CameraController.Instance==null || !HighwayScenery.Available) return true;
             // Ramp flight remains a ride. A manual jump keeps the route until the actual fork.
             if(!riding)
             {
                 if(JunctionLive && playerController.transform.position.z>=centre-10)
-                    MissExit(playerController.transform.position.z);
+                    MissExit();
                 return true;
             }
             if(!JunctionLive && !ready) return true;
@@ -192,7 +192,7 @@ namespace HijackHighway.Gameplay.Environment
             TurnHint=null;
             if(grade==0)
             {
-                MissExit(z);
+                MissExit();
                 return true;
             }
             drifting=true;
@@ -231,6 +231,11 @@ namespace HijackHighway.Gameplay.Environment
             int result=grade;
             Rebase();
             approachCar.GrantTemporaryInvulnerability(1.1f);
+            if (approachCar.TryGetComponent<VehicleRageController>(out var tank))
+            {
+                tank.RefillFuel();
+                ExitRefueled?.Invoke();
+            }
             ClearBlock();
             Escaped(score,result);
         }

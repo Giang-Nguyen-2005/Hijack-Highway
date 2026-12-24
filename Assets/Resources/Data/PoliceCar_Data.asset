@@ -15,7 +15,7 @@ MonoBehaviour:
   vehicleName: Police Car
   vehicleIcon: {fileID: 21300000, guid: 38a280a603f43154a892cfc4f83c1d6e, type: 3}
   unlockTier: 2
-  unlockPriceCoins: 150
+  unlockPriceCoins: 3300
   captureHoldSeconds: 4.5
   baseSpeed: 22
   steerSensitivity: 14.5

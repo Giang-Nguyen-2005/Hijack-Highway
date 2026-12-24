@@ -92,7 +92,8 @@ namespace HijackHighway.Editor
             shop.importAnimation=true;
             shop.materialImportMode=ModelImporterMaterialImportMode.None;
             // Keep every key: the intro must end exactly on the idle's first frame and planted feet must not drift.
-            shop.animationCompression=ModelImporterAnimationCompression.Off;
+            shop.animationCompression=ModelImporterAnimationCompression.Optimal;
+            shop.animationRotationError=shop.animationPositionError=.05f;
             // The takes only exist once the rig imports cleanly, so import the rig first, then pick the clips.
             shop.SaveAndReimport();
             var clips=shop.defaultClipAnimations;

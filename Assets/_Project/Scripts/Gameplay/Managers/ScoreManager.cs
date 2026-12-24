@@ -36,19 +36,35 @@ namespace HijackHighway.Gameplay.Managers
         public int SmashedCount { get; private set; }
         public float AirSeconds { get; private set; }
         public bool NewRecord { get; private set; }
-        public int RecordBonus { get; private set; }
+        public int RecordBonus => ledger.RecordBonus;
+        public string MissionLook { get; private set; }
         public bool ScoutUnlocked { get; private set; }
         public bool Doubled { get; private set; }
-        private int paidCoins;
+        private readonly RunLedger ledger = new RunLedger();
         private float checkpointAge;
         private readonly int[] checkpointTotals = new int[6];
-        private bool countedRun;
-        private readonly int[] committed=new int[6];
         internal void RecordSmash() { if(isTracking) SmashedCount++; }
         public int CurrentRunCoins { get; private set; }
         public int HighScore { get; private set; }
         public int PreviousBest { get; private set; }
         private int priorRuns = 3;
+        private int priorCatches;
+        private float learningSeconds;
+        private int coachHints;
+        internal const int FuelTip = 1, SkillTip = 2, NearMissTip = 4, ChainTip = 8;
+        internal bool Coaching => learningSeconds < 600f && DiscoveryMetres < HighwayZoneDirector.METERS_PER_ZONE;
+        internal bool NeedsHint(int bit) => Coaching && (coachHints & bit) == 0;
+        internal void MarkHint(int bit) => coachHints |= bit;
+
+        // Cumulative practice may unlock toys, never hazards or pursuit.
+        private static bool Practised(float seconds, int catches) =>
+            Instance && Instance.learningSeconds >= seconds &&
+            Instance.priorCatches + Instance.TotalHijacksThisRun >= catches;
+        internal static bool AutoSkillsOpen => !LearningControls || Practised(120f, 3);
+        internal static bool RampsOpen => DiscoveryMetres >= 400 || Practised(240f, 5);
+        internal static bool PickupsOpen => DiscoveryMetres >= 500 || Practised(360f, 8);
+        internal bool OpeningMission => mission != null && mission.FirstSet && !mission.Complete;
+        internal MissionMetric? CoachingMetric => OpeningMission ? mission.Metric : null;
 
         // Snapshot at run start so a revive keeps the same assistance.
         public static float BeginnerCatchAssist
@@ -88,7 +104,7 @@ namespace HijackHighway.Gameplay.Managers
         private float startZ;
         public float DistanceOriginZ => startZ;
         private bool isTracking = true;
-        private bool hasSavedCurrentRun;
+        private bool runEnded;
 
         private void Awake()
         {
@@ -112,6 +128,10 @@ namespace HijackHighway.Gameplay.Managers
         {
             PreviousBest = HighScore = profile.Data.highScoreDistance;
             priorRuns = profile.Data.totalRunsPlayed;
+            priorCatches = profile.Data.careerStats != null && profile.Data.careerStats.Length > 1
+                ? profile.Data.careerStats[1] : 0;
+            learningSeconds = Mathf.Clamp(profile.Data.learningSeconds, 0f, 600f);
+            coachHints = profile.Data.coachHints;
         }
 
         private void Start()
@@ -164,8 +184,12 @@ namespace HijackHighway.Gameplay.Managers
                 GameSessionManager.Instance?.CurrentState != SessionState.Playing) return;
 
             // Persist deltas, never end the run or count a revive as a new run.
+            if (learningSeconds < 600f)
+                learningSeconds = Mathf.Min(600f, learningSeconds + Mathf.Min(Time.unscaledDeltaTime, .25f));
             checkpointAge += Time.unscaledDeltaTime;
-            if (checkpointAge >= 30f && Time.timeScale >= .95f) Checkpoint();
+            // Prefer full speed, but a long chain of jumps must not defer saving indefinitely.
+            if (checkpointAge >= 15f || (checkpointAge >= 12f && Time.timeScale >= .95f))
+                Checkpoint();
             if (HijackComboCount > 0 && ChainTime >= chainDeadline) BreakHijackChain();
             if (chainRemaining > 0f)
             {
@@ -342,15 +366,16 @@ namespace HijackHighway.Gameplay.Managers
             if (mission == null || !mission.Report(metric, total)) return;
             // Fixed contract payout matches the number shown before the run.
             CurrentRunCoins += MissionRewardCoins;
-            OnCoinsChangedGlobal?.Invoke(CurrentRunCoins);
-
             if (TryGetProfile(out var jsonSave))
             {
                 jsonSave.Data.completedMissionsCount++;
+                MissionLook = jsonSave.Data.GrantLooks();
                 Checkpoint();
             }
 
-            OnMissionCompletedGlobal?.Invoke($"MISSION COMPLETE! +{MissionRewardCoins} COINS");
+            OnCoinsChangedGlobal?.Invoke(CurrentRunCoins);
+            string label = MissionRewardCoins >= 400 ? "SET COMPLETE!" : "MISSION COMPLETE!";
+            OnMissionCompletedGlobal?.Invoke($"{label} +{MissionRewardCoins} COINS");
         }
 
         public void AddCoins(int amount)
@@ -374,7 +399,7 @@ namespace HijackHighway.Gameplay.Managers
         public void ResumeTrackingAfterRevive()
         {
             isTracking = true;
-            hasSavedCurrentRun = false;
+            runEnded = false;
         }
 
         public void StopTrackingAndSave()
@@ -382,8 +407,8 @@ namespace HijackHighway.Gameplay.Managers
             isTracking = false;
             NearMissChain = 0;
             chainRemaining = 0f;
-            if (hasSavedCurrentRun) return;
-            hasSavedCurrentRun = true;
+            if (runEnded) return;
+            runEnded = true;
             Checkpoint();
         }
 
@@ -394,6 +419,8 @@ namespace HijackHighway.Gameplay.Managers
             if (TryGetProfile(out var jsonSave))
             {
                 var data = jsonSave.Data;
+                data.learningSeconds = Mathf.Max(data.learningSeconds, learningSeconds);
+                data.coachHints |= coachHints;
 
                 if (CurrentDistanceScore > data.highScoreDistance)
                 {
@@ -404,15 +431,15 @@ namespace HijackHighway.Gameplay.Managers
 
                 if (jsonSave.UnlockScout()) ScoutUnlocked = true;
                 // Use the pre-run best, even after a pause checkpoint. Never pay twice on revive.
-                if (hasSavedCurrentRun && RecordBonus == 0 && CurrentDistanceScore >= 100 &&
-                    CurrentDistanceScore > PreviousBest)
+                int bonus = ledger.AwardRecord(runEnded, CurrentDistanceScore, PreviousBest);
+                if (bonus > 0)
                 {
-                    RecordBonus = 25 + 5 * Mathf.Min(10, (CurrentDistanceScore - PreviousBest) / 100);
-                    CurrentRunCoins += RecordBonus;
+                    CurrentRunCoins += bonus;
                     OnCoinsChangedGlobal?.Invoke(CurrentRunCoins);
                 }
                 // A revive continues this same run.
-                jsonSave.RefreshDay();
+                // Rotate daily counters and apply the ledger in the same write.
+                jsonSave.RefreshDay(persist: false);
                 checkpointAge=0;
                 var totals=checkpointTotals;
                 totals[0]=CurrentDistanceScore;
@@ -421,20 +448,8 @@ namespace HijackHighway.Gameplay.Managers
                 totals[3]=PerfectCount;
                 totals[4]=Mathf.RoundToInt(AirSeconds*1000);
                 totals[5]=SmashedCount;
-                for(int i=0;i<totals.Length;i++)
-                {
-                    int delta=Mathf.Max(0,totals[i]-committed[i]);
-                    data.careerStats[i]+=delta;
-                    data.dailyStats[i]+=delta;
-                    committed[i]+=delta;
-                }
-                data.totalCoins+=Mathf.Max(0,CurrentRunCoins-paidCoins);
-                paidCoins=CurrentRunCoins;
-                if(hasSavedCurrentRun && !countedRun)
-                {
-                    data.totalRunsPlayed++;
-                    countedRun=true;
-                }
+                ledger.Apply(runEnded, CurrentRunCoins, totals, data.dailyStats,
+                    data.careerStats, ref data.totalCoins, ref data.totalRunsPlayed);
                 jsonSave.SaveAll();
             }
         }
@@ -446,17 +461,12 @@ namespace HijackHighway.Gameplay.Managers
         {
             if (CurrentRunCoins <= 0) return 0;
 
-            if(Doubled || !hasSavedCurrentRun) return CurrentRunCoins;
-            Doubled=true;
-            int bonus = CurrentRunCoins;
+            if(Doubled || !runEnded) return CurrentRunCoins;
+            if (!TryGetProfile(out _)) return CurrentRunCoins;
+            Doubled = true;
             CurrentRunCoins *= 2;
-            paidCoins+=bonus;
-
-            if (TryGetProfile(out var jsonSave))
-            {
-                jsonSave.Data.totalCoins += bonus;
-                jsonSave.SaveAll();
-            }
+            // Share the checkpoint watermark with death and revive.
+            Checkpoint();
 
             OnCoinsChangedGlobal?.Invoke(CurrentRunCoins);
             return CurrentRunCoins;

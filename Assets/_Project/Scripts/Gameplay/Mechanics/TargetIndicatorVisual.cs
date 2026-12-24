@@ -147,11 +147,17 @@ namespace HijackHighway.Gameplay.Mechanics
                     if (jump.FinalDrop)
                         DrawAim(jump);
                 }
+                else if (jump.IsSkyfangFlight)
+                {
+                    // Show the landing ring while swooping to aim a Plunge or gliding to the final catch.
+                    if (jump.IsSkyfangSwoop || jump.IsSkyfangFinalDrop)
+                        DrawAim(jump);
+                }
                 else if (!jump.IsRush && !jump.IsSwinging) DrawAim(jump);
                 if (jumpAge < PuffDuration) DrawLaunch(jumpAge / PuffDuration);
                 Sample(WindAnchor);
                 DrawWind(jump);
-                if (jump.HasWings || jump.FinalDrop) DrawWings(jump);
+                if ((jump.HasWings && !jump.IsSkyfangFlight) || jump.FinalDrop) DrawWings(jump);
                 jumpAge += Time.unscaledDeltaTime;
                 lockAge += Time.unscaledDeltaTime;
             }

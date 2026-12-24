@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using HijackHighway.Core;
+using HijackHighway.Data;
 using UnityEngine;
 
 namespace HijackHighway.Systems.Save
@@ -9,14 +10,41 @@ namespace HijackHighway.Systems.Save
     [Serializable]
     public class PlayerSaveData
     {
+        public int saveFormat;
         public int highScoreDistance;
         public int rewardDay, dailyMask, medalMask;
         public int lastLoginClaimDay, loginStep, jobRotation;
         public int[] dailyStats = new int[6], careerStats = new int[6];
         public int totalCoins = 50; // Small starter gift so new players feel welcomed
         public int completedMissionsCount;
+        internal int PurchasedUpgrades => Mathf.Clamp(fuelUpgradeLevel, 1, 10)
+            + Mathf.Clamp(magnetUpgradeLevel, 1, 10) + Mathf.Clamp(incomeUpgradeLevel, 1, 10) - 3;
+
+        internal string GrantLooks() => ProfileRules.GrantLooks(ownedLooks, completedMissionsCount, PurchasedUpgrades);
+
+        internal string NextLook(bool tuning, string lookId = null) => NextLook(tuning, out _, lookId);
+
+        internal string NextLook(bool tuning, out float fraction, string lookId = null)
+        {
+            fraction = 1f;
+            foreach (var m in ProfileRules.Milestones)
+            {
+                if (lookId != null ? m.id != lookId : m.tuning != tuning) continue;
+                if (ownedLooks.Contains(m.id)) continue;
+                int count = m.tuning ? PurchasedUpgrades : completedMissionsCount;
+                fraction = Mathf.Clamp01((float)count / m.goal);
+                string progress = $"{count}/{m.goal} {(m.tuning ? "UPGRADES" : "MISSIONS")}";
+                return lookId == null ? $"{m.name}  /  {progress}" : $"FREE AT {progress}  /  OR BUY NOW";
+            }
+            return null;
+        }
         public int totalRunsPlayed;
         public bool tutorialCompleted;
+        // Capped active play only. Older profiles retain all distance-based unlocks.
+        public float learningSeconds;
+        public int coachHints;
+        internal bool GuidedOpening => !tutorialCompleted ||
+            (totalRunsPlayed < 3 && highScoreDistance < 300 && learningSeconds < 120f);
         public bool bgmEnabled = true;
         public bool sfxEnabled = true;
         public bool hapticsEnabled = true;
@@ -30,6 +58,7 @@ namespace HijackHighway.Systems.Save
         public int magnetUpgradeLevel = 1;
         public int incomeUpgradeLevel = 1;
         public int springShoes, magneticGloves, explosiveLanding, doubleJump, goldenTouch;
+        public int saveEnd;
     }
 
     /// <summary>
@@ -38,7 +67,7 @@ namespace HijackHighway.Systems.Save
     /// </summary>
     public class JsonSaveService : MonoBehaviour, ISaveService
     {
-        internal void RefreshDay()
+        internal void RefreshDay(bool persist = true)
         {
             if (cachedData == null) return;
             int day=(int)(DateTime.Now.Date.Ticks/TimeSpan.TicksPerDay);
@@ -51,7 +80,7 @@ namespace HijackHighway.Systems.Save
             cachedData.jobRotation=1;
             cachedData.dailyMask=0;
             Array.Clear(cachedData.dailyStats,0,6);
-            SaveAll();
+            if (persist) SaveAll();
         }
 
         internal static readonly string[] Goals={"DRIVE","HIJACK CARS","NEAR MISSES","PERFECT HIJACKS","AIR TIME","SMASH CARS"};
@@ -83,7 +112,8 @@ namespace HijackHighway.Systems.Save
             (cachedData.jobRotation == 0 ? 4 : 3 + (cachedData.rewardDay + slot) % 3) / 4 :
             firstTier[Metric(slot)] * ((slot-3)/6==0 ? 1 : (slot-3)/6==1 ? 5 : 20);
         internal int Prize(int slot) => slot == LoginSlot ? LoginCoins[Mathf.Min(6, LoginIndex)] :
-            slot==21 ? 80 : slot<3 ? (cachedData.jobRotation == 0 ? 30 : 25 + 10 * ((cachedData.rewardDay + slot) % 3)) : 50*((slot-3)/6+1);
+            slot==21 ? 350 : slot<3 ? (cachedData.jobRotation == 0 ? 30 : 80 + 20 * ((cachedData.rewardDay + slot) % 3)) :
+            slot < 9 ? 150 : slot < 15 ? 400 : 800;
         internal int Progress(int slot)
         {
             int m=Metric(slot);
@@ -110,8 +140,7 @@ namespace HijackHighway.Systems.Save
             else if(slot<3) cachedData.dailyMask|=1<<slot;
             else cachedData.medalMask|=1<<(slot-3);
             cachedData.totalCoins+=prize;
-            SaveAll();
-            if(lastCommitted==JsonUtility.ToJson(cachedData,true)) return true;
+            if (TrySave()) return true;
             cachedData.totalCoins-=prize;
             cachedData.dailyMask=daily;
             cachedData.medalMask=medals;
@@ -123,10 +152,40 @@ namespace HijackHighway.Systems.Save
         private const string SAVE_FILE_NAME = "save_data.json";
         private string saveFilePath;
         private PlayerSaveData cachedData;
+        private const int CurrentFormat = 1;
+        private const int EndMarker = 70401;
+        private string Previous => saveFilePath + ".prev";
+        private string Staging => Pending + ".write";
         private string Backup => saveFilePath + ".bak";
         private string Pending => saveFilePath + ".tmp";
         private string lastCommitted;
         private bool readBlocked;
+        internal bool SaveFailed { get; private set; }
+        internal bool PurchaseCancelled { get; private set; }
+        internal bool ReadBlocked => readBlocked;
+        // A retry writes the existing profile, never replays a checkpoint or purchase.
+        // Scene reloads destroy this service, but must not discard earned progress.
+        private static PlayerSaveData carriedProfile;
+        private static string carriedBaseline, carriedPath;
+        private static readonly List<string> pendingCaptures = new List<string>();
+        internal static event Action<string> CaptureSaved;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetSession()
+        {
+            carriedProfile = null;
+            carriedBaseline = carriedPath = null;
+            pendingCaptures.Clear();
+            CaptureSaved = null;
+        }
+
+        internal static bool RecordCapture(string id)
+        {
+            if (string.IsNullOrWhiteSpace(id)) return false;
+            if (!pendingCaptures.Contains(id)) pendingCaptures.Add(id);
+            return ServiceLocator.TryGet<ISaveService>(out var service) &&
+                service is JsonSaveService save && save && save.TrySave();
+        }
 
         public PlayerSaveData Data => cachedData;
 
@@ -134,48 +193,83 @@ namespace HijackHighway.Systems.Save
         {
             saveFilePath = Path.Combine(Application.persistentDataPath, SAVE_FILE_NAME);
             ServiceLocator.Register<ISaveService>(this);
-            LoadSaveData();
-            RefreshDay();
-            if (UnlockScout()) SaveAll();
-            // Legacy Double Jump / Roof Bounce used the same key as Wingsuit.
-            if (cachedData.doubleJump > 0)
+            if (carriedProfile != null && carriedPath == saveFilePath)
             {
-                int level = Mathf.Clamp(cachedData.doubleJump, 0, 3);
-                cachedData.totalCoins += 350 * level * (level + 1) / 2;
-                cachedData.doubleJump = 0;
-                SaveAll();
+                cachedData = carriedProfile;
+                lastCommitted = carriedBaseline;
+                carriedProfile = null;
+                SaveFailed = true;
             }
+            else LoadSaveData();
+            cachedData.saveFormat = CurrentFormat;
+            cachedData.saveEnd = EndMarker;
+            // Resolve against the same catalog as TrafficSpawner before UI and traffic Start.
+            bool changed = RepairEquippedVehicle(cachedData);
+            if (ProfileRules.RefundLegacyJump(ref cachedData.totalCoins, ref cachedData.doubleJump))
+                changed = true;
+            if (UnlockScout()) changed = true;
+            if (cachedData.GrantLooks() != null) changed = true;
+            RefreshDay();
+            if (changed || SaveFailed || pendingCaptures.Count > 0) TrySave();
         }
 
-        private void OnApplicationPause(bool pauseStatus)
+        private static bool RepairEquippedVehicle(PlayerSaveData data)
         {
-            if (pauseStatus)
+            if (data.equippedVehicleId == "Taxi") return false;
+            foreach (var vehicle in Resources.LoadAll<VehicleDataSO>("Data"))
             {
-                SaveAll();
+                if (!vehicle || !vehicle.VehiclePrefab || vehicle.VehicleName != data.equippedVehicleId)
+                    continue;
+                if (vehicle.UnlockPriceCoins <= 0 || data.unlockedVehicleIds.Contains(vehicle.VehicleName))
+                    return false;
             }
+            // Keep retired unlock IDs so a later catalog update can restore ownership.
+            data.equippedVehicleId = "Taxi";
+            return true;
         }
 
         private void OnDestroy()
         {
-            ServiceLocator.Unregister<ISaveService>();
+            if (SaveFailed && !readBlocked)
+            {
+                carriedProfile = cachedData;
+                carriedBaseline = lastCommitted;
+                carriedPath = saveFilePath;
+            }
+            if (ServiceLocator.TryGet<ISaveService>(out var current) && ReferenceEquals(current, this))
+                ServiceLocator.Unregister<ISaveService>();
         }
 
         private static PlayerSaveData Decode(string json)
         {
-            // Older saves already contained these fields. Missing arrays are migrated in RefreshDay.
+            // Legacy files have no format marker. Preserve the field initializers they relied on.
             if (string.IsNullOrWhiteSpace(json) || !json.TrimEnd().EndsWith("}") ||
                 !json.Contains("\"totalCoins\"") || !json.Contains("\"equippedVehicleId\""))
                 throw new ArgumentException("Incomplete player save.");
             var data = new PlayerSaveData();
-            JsonUtility.FromJsonOverwrite(json,data);
-            if(data.totalCoins<0 || data.highScoreDistance<0 || data.totalRunsPlayed<0 ||
-                string.IsNullOrWhiteSpace(data.equippedVehicleId))
+            JsonUtility.FromJsonOverwrite(json, data);
+            if (data.saveFormat > CurrentFormat)
+                throw new NotSupportedException("Save created by a newer version. Update the game.");
+            if (data.saveFormat == 0 && (json.Contains("\"saveFormat\"") || json.Contains("\"saveEnd\"")))
+                throw new ArgumentException("Invalid save format marker.");
+            if (data.saveFormat < 0 || (data.saveFormat != 0 &&
+                (data.saveEnd != EndMarker || data.careerStats?.Length != 6 || data.dailyStats?.Length != 6 ||
+                 data.ownedLooks == null || data.unlockedVehicleIds == null ||
+                 !json.Contains("\"ownedLooks\"") || !json.Contains("\"unlockedVehicleIds\"") ||
+                 !json.Contains("\"careerStats\"") || !json.Contains("\"dailyStats\""))))
+                throw new ArgumentException("Incomplete profile data.");
+            if (data.totalCoins < 0 || data.highScoreDistance < 0 || data.totalRunsPlayed < 0 ||
+                data.completedMissionsCount < 0 || float.IsNaN(data.learningSeconds) ||
+                float.IsInfinity(data.learningSeconds))
                 throw new ArgumentException("Invalid player save values.");
-            if(data.ownedLooks==null) data.ownedLooks=new List<string>();
-            if(!data.ownedLooks.Contains("graffiti")) data.ownedLooks.Add("graffiti");
-            if(string.IsNullOrEmpty(data.equippedLook) || !data.ownedLooks.Contains(data.equippedLook)) data.equippedLook="graffiti";
-            if(data.unlockedVehicleIds==null) data.unlockedVehicleIds=new List<string>();
-            if(!data.unlockedVehicleIds.Contains("Taxi")) data.unlockedVehicleIds.Add("Taxi");
+
+            data.ownedLooks ??= new List<string>();
+            if (!data.ownedLooks.Contains("graffiti")) data.ownedLooks.Add("graffiti");
+            if (string.IsNullOrEmpty(data.equippedLook) || !data.ownedLooks.Contains(data.equippedLook) ||
+                ProfileRules.Retired(data.equippedLook))
+                data.equippedLook = "graffiti";
+            data.unlockedVehicleIds ??= new List<string>();
+            if (!data.unlockedVehicleIds.Contains("Taxi")) data.unlockedVehicleIds.Add("Taxi");
             return data;
         }
 
@@ -183,39 +277,67 @@ namespace HijackHighway.Systems.Save
         {
             try
             {
-                // An interrupted promotion can leave a complete temp file but no primary.
-                foreach(string path in new[]{saveFilePath, Pending, Backup})
+                Directory.CreateDirectory(Application.persistentDataPath);
+                // An inaccessible profile is not an empty slot. Only a missing file can be skipped.
+                bool damaged = false;
+                bool badPrimary = false;
+                foreach (string path in new[] { saveFilePath, Pending, Backup, Previous })
                 {
-                    if(!File.Exists(path)) continue;
-                    string json=File.ReadAllText(path);
-                    try { cachedData=Decode(json); }
-                    catch(ArgumentException ex)
+                    string json;
+                    try { json = File.ReadAllText(path); }
+                    catch (FileNotFoundException) { continue; }
+                    PlayerSaveData candidate;
+                    try { candidate = Decode(json); }
+                    catch (ArgumentException ex)
                     {
-                        // Preserve the original bytes for manual recovery, even if both copies fail.
-                        string archive=path+".corrupt-"+Guid.NewGuid().ToString("N");
-                        File.Move(path,archive);
-                        Debug.LogWarning($"[Save] {ex.Message} Moved unreadable file to {archive}");
+                        damaged = true;
+                        if (path == saveFilePath) badPrimary = true;
+                        Debug.LogWarning($"[Save] Invalid {path}: {ex.Message}");
                         continue;
                     }
-                    if(path==saveFilePath) lastCommitted=json;
-                    else
+
+                    cachedData = candidate;
+                    if (path != saveFilePath)
                     {
-                        if(path==Pending) File.Move(path,saveFilePath);
-                        else File.Copy(path,saveFilePath);
-                        lastCommitted=json;
+                        // Leave the known-good source in place until a durable copy is installed.
+                        WriteStaging(json);
+                        if (badPrimary) Archive(saveFilePath);
+                        File.Move(Staging, saveFilePath);
                         Debug.LogWarning($"[Save] Recovered progress from {path}");
                     }
+                    lastCommitted = json;
                     return;
                 }
-                cachedData=new PlayerSaveData();
+                if (damaged)
+                    throw new InvalidDataException("No readable profile. Original files preserved.");
+                cachedData = new PlayerSaveData();
             }
-            catch(Exception ex)
+            catch (Exception ex)
             {
-                // Storage failures must not trigger a reset on the next pause.
-                readBlocked=true;
-                if(cachedData==null) cachedData=new PlayerSaveData();
-                Debug.LogError($"[Save] Storage inaccessible. Saving suspended until reload. {ex.Message}");
+                readBlocked = SaveFailed = true;
+                cachedData ??= new PlayerSaveData();
+                Debug.LogError($"[Save] Saving suspended until reload. {ex.Message}");
             }
+        }
+
+        private static void Archive(string path)
+        {
+            File.Move(path, path + ".corrupt-" + Guid.NewGuid().ToString("N"));
+        }
+
+        private void WriteStaging(string json)
+        {
+            byte[] bytes = System.Text.Encoding.UTF8.GetBytes(json);
+            using (var stream = new FileStream(Staging, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(bytes, 0, bytes.Length);
+#if UNITY_WEBGL && !UNITY_EDITOR
+                stream.Flush();
+#else
+                stream.Flush(true);
+#endif
+            }
+            if (File.ReadAllText(Staging) != json) throw new IOException("Incomplete temporary save.");
         }
 
         public void Save<T>(string key, T data)
@@ -228,15 +350,19 @@ namespace HijackHighway.Systems.Save
             return defaultValue;
         }
 
-        public bool HasKey(string key) => File.Exists(saveFilePath) || File.Exists(Backup) || File.Exists(Pending);
+        public bool HasKey(string key) => File.Exists(saveFilePath) || File.Exists(Backup) || File.Exists(Previous) || File.Exists(Pending);
 
         public void DeleteKey(string key)
         {
-            foreach(string path in new[]{Pending,Backup,saveFilePath})
+            foreach(string path in new[]{Staging,Pending,Previous,Backup,saveFilePath})
                 if(File.Exists(path)) File.Delete(path);
-            cachedData=new PlayerSaveData();
+            cachedData=new PlayerSaveData { saveFormat = CurrentFormat, saveEnd = EndMarker };
             lastCommitted=null;
             readBlocked=false;
+            PurchaseCancelled=false;
+            SaveFailed=false;
+            carriedProfile=null;
+            pendingCaptures.Clear();
         }
 
         internal event Action VehicleEquipped;
@@ -272,8 +398,8 @@ namespace HijackHighway.Systems.Save
                 collection.Add(id);
             }
             equipped = id;
-            SaveAll();
-            if (lastCommitted == JsonUtility.ToJson(cachedData, true)) return true;
+            if (TrySave()) return true;
+            PurchaseCancelled = buying;
             equipped = previous;
             if (buying)
             {
@@ -283,34 +409,118 @@ namespace HijackHighway.Systems.Save
             return false;
         }
 
-        public void SaveAll()
+        internal string LastUpgradeLook { get; private set; }
+
+        private bool SaveUpgrade()
         {
-            if (cachedData == null || readBlocked) return;
+            var owned = cachedData.ownedLooks;
+            int previous = owned.Count;
+            string reward = cachedData.GrantLooks();
+            bool saved = false;
+            try
+            {
+                saved = TrySave();
+                if (saved) LastUpgradeLook = reward;
+                return saved;
+            }
+            finally
+            {
+                if (!saved && owned.Count > previous) owned.RemoveRange(previous, owned.Count - previous);
+            }
+        }
+
+        internal bool BuyLevel(ref int level, int next, int cost)
+        {
+            if (readBlocked || cachedData == null || cost <= 0 ||
+                cachedData.totalCoins < cost || next <= level) return false;
+            LastUpgradeLook = null;
+            bool saved = ProfileRules.BuyLevel(ref cachedData.totalCoins, ref level, next, cost, SaveUpgrade);
+            PurchaseCancelled = !saved;
+            return saved;
+        }
+
+        public void SaveAll() => TrySave();
+
+        internal bool TrySave()
+        {
+            bool verify = SaveFailed;
+            SaveFailed = true;
+            if (cachedData == null || readBlocked) return false;
+            foreach (string id in pendingCaptures)
+                if (!cachedData.unlockedVehicleIds.Contains(id)) cachedData.unlockedVehicleIds.Add(id);
 
             try
             {
                 string json = JsonUtility.ToJson(cachedData, true);
-                if(json==lastCommitted && File.Exists(saveFilePath)) return;
-                if(File.Exists(saveFilePath) && File.ReadAllText(saveFilePath)!=lastCommitted)
-                {
-                    Debug.LogError("[Save] Primary file changed outside the session. Refusing to overwrite it.");
-                    return;
-                }
-                File.WriteAllText(Pending,json);
-                if(File.ReadAllText(Pending)!=json) throw new IOException("Incomplete temp write.");
-                // Same-directory renames also work on platforms without File.Replace.
-                if(File.Exists(saveFilePath))
-                {
-                    if(File.Exists(Backup)) File.Delete(Backup);
-                    File.Move(saveFilePath,Backup);
-                }
-                File.Move(Pending,saveFilePath);
-                lastCommitted=json;
-                if(!File.Exists(Backup)) File.Copy(saveFilePath,Backup);
+                bool hasPrimary = File.Exists(saveFilePath);
+                if (json != lastCommitted || !hasPrimary || pendingCaptures.Count > 0 || verify)
+                    WriteVerified(json, hasPrimary);
             }
             catch (Exception ex)
             {
                 Debug.LogError($"[JsonSaveService] Failed to write save file: {ex.Message}");
+                return false;
+            }
+
+            PurchaseCancelled = false;
+            SaveFailed = false;
+            // Observers run after commit. A UI failure must never roll back a durable purchase.
+            if (pendingCaptures.Count > 0)
+            {
+                var saved = pendingCaptures.ToArray();
+                pendingCaptures.Clear();
+                foreach (var id in saved)
+                {
+                    try { CaptureSaved?.Invoke(id); }
+                    catch (Exception ex) { Debug.LogException(ex); }
+                }
+            }
+            return true;
+        }
+
+        private void WriteVerified(string json, bool hasPrimary)
+        {
+            if (hasPrimary && File.ReadAllText(saveFilePath) != lastCommitted)
+                throw new IOException("Primary changed outside this session. Refusing to overwrite.");
+            if (!hasPrimary && lastCommitted != null &&
+                (!File.Exists(Backup) || File.ReadAllText(Backup) != lastCommitted))
+                throw new IOException("Missing primary and matching backup.");
+
+            // Even an unchanged profile must exercise the write path on explicit retry.
+            // A cancelled purchase may already have restored the exact original JSON.
+            // Legacy .tmp is recoverable. Never recover an uncommitted purchase as a save.
+            WriteStaging(json);
+            if (hasPrimary)
+            {
+                // Never rotate a newer profile supplied by another writer during staging.
+                if (File.ReadAllText(saveFilePath) != lastCommitted)
+                    throw new IOException("Primary changed during save.");
+                if (File.Exists(Pending)) File.Move(Pending, Pending + ".legacy-" + Guid.NewGuid().ToString("N"));
+                if (File.Exists(Backup))
+                {
+                    if (File.Exists(Previous)) File.Delete(Previous);
+                    File.Move(Backup, Previous);
+                }
+                File.Move(saveFilePath, Backup);
+            }
+            try { File.Move(Staging, saveFilePath); }
+            catch (Exception)
+            {
+                // Keep the old primary available when promotion fails. Never replace
+                // a competing writer. If restoration fails, the backup stays recoverable.
+                if (hasPrimary && !File.Exists(saveFilePath))
+                {
+                    try { File.Move(Backup, saveFilePath); }
+                    catch (Exception restoreError) { Debug.LogWarning($"[Save] Restore failed: {restoreError.Message}"); }
+                }
+                throw;
+            }
+            lastCommitted = json;
+            // The primary is committed even if creating its first backup fails.
+            if (!File.Exists(Backup))
+            {
+                try { File.Copy(saveFilePath, Backup); }
+                catch (Exception ex) { Debug.LogWarning($"[Save] Backup unavailable: {ex.Message}"); }
             }
         }
     }

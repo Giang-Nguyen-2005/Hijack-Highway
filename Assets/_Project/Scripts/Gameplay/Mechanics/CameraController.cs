@@ -34,6 +34,9 @@ namespace HijackHighway.Gameplay.Mechanics
         [SerializeField] private float defaultShakeMagnitude = 0.4f;
 
         private Camera cachedCamera;
+        [Header("Rope swing view"), Range(0f, .5f)]
+        [SerializeField] private float ropeCloser = .24f;
+        private float ropeNear;
         private PlayerController playerController;
         private Vector3 velocity;
         private float shakeTimer, shakeDuration;
@@ -50,6 +53,11 @@ namespace HijackHighway.Gameplay.Mechanics
         private float catchTime = 1f;
         private float catchStrength;
         private Vector3 previousImpulse;
+
+        // Where the lens rides behind the runner; the shark skill hands it back there.
+        internal Vector3 HomeOffset => offset;
+        internal Vector3 HomeForward => Quaternion.Euler(basePitchEuler, baseYawEuler, 0f) * Vector3.forward;
+        internal float HomeFov => baseFov;
 
         public void PlayCatchImpulse(float strength)
         {
@@ -90,6 +98,7 @@ namespace HijackHighway.Gameplay.Mechanics
             if (targetTransform == null) return;
             bool frozen = Time.timeScale <= 0f;
             if (frozen && (GameSessionManager.Instance == null || !GameSessionManager.Instance.IsImpactFrozen)) return;
+            if (inFlight && playerController.JumpingState.IsSkyfangFlight) { FollowShark(playerController.JumpingState.Hunt, frozen); return; }
             // Remove the last presentation offset before smoothing the next frame.
             Vector3 follow = transform.position - previousImpulse;
             previousImpulse = Vector3.zero;
@@ -173,10 +182,32 @@ namespace HijackHighway.Gameplay.Mechanics
                 previousImpulse += (-transform.up + transform.forward * 1.75f)
                     * (Mathf.Lerp(.22f, .55f, catchStrength) * punch);
             }
+            // Kitsune Striker's tails and fox bring the lens closer along the same line of sight.
+            // On the rope the lens keeps its angle and only steps closer, so the rider reads better inside a ring.
+            bool roping = inFlight && playerController != null && playerController.JumpingState.IsSwinging && !playerController.JumpingState.FinalDrop;
+            ropeNear = Mathf.MoveTowards(ropeNear, roping ? 1f : 0f, Time.unscaledDeltaTime / .7f);
+            previousImpulse += (targetTransform.position + Vector3.up - smoothedPos) * Mathf.Max(HijackHighway.Gameplay.Player.KitsuneFoxfire.Near, ropeCloser * Mathf.SmoothStep(0f, 1f, ropeNear));
             transform.position = smoothedPos + previousImpulse;
 
             // 3. Dynamic FOV & Banking based on current vehicle speed, ramp airtime, Fever, and Highway Curves
             UpdateDynamicFovAndBank();
+        }
+
+        /// Skyfang Striker's skill films itself (SkyfangHunt.cs). The follow values are kept in step, so the usual view eases in from here.
+        private void FollowShark(SkyfangHunt hunt, bool frozen)
+        {
+            if (frozen) return;
+            previousImpulse = hunt.Shake;
+            transform.SetPositionAndRotation(hunt.Eye + previousImpulse,
+                Quaternion.LookRotation(hunt.Look - hunt.Eye) * Quaternion.Euler(0f, 0f, hunt.Bank));
+            if (cachedCamera != null) cachedCamera.fieldOfView = hunt.Fov + hunt.Punch;
+            var euler = transform.eulerAngles;
+            skyPitch = Mathf.DeltaAngle(basePitchEuler, euler.x);
+            skyYaw = Mathf.DeltaAngle(baseYawEuler, euler.y);
+            currentBankRoll = hunt.Bank;
+            velocity = hunt.EyeSpeed;
+            leadX = leadZ = verticalTrim = shakeTimer = 0f;
+            catchTime = 1f;
         }
 
         private void UpdateDynamicFovAndBank()
@@ -255,7 +286,8 @@ namespace HijackHighway.Gameplay.Mechanics
             bool swingCam = inFlight && playerController.JumpingState.IsSwinging;
             float framing = swingCam ? playerController.JumpingState.ChaseBlend : 0f;
             float pitchTarget = swingCam ? -1.7f * framing - 1.4f * playerController.JumpingState.SwingLoad
-                + .9f * playerController.JumpingState.SwingLaunch + overhead * 4f : 0f;
+                + .9f * playerController.JumpingState.SwingLaunch + overhead * 4f
+                : 0f;
             float turnEase = 1f - Mathf.Exp(-Time.unscaledDeltaTime * (framing < .99f ? 8f : 5f));
             skyPitch = Mathf.Lerp(skyPitch, pitchTarget, turnEase);
             skyYaw = Mathf.Lerp(skyYaw, -6.5f * framing, turnEase);

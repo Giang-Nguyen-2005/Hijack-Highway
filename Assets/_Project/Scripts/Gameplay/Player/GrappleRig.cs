@@ -31,7 +31,7 @@ namespace HijackHighway.Gameplay.Player
             return section;
         }
 
-        private const float RopeRadius = .105f, RetractSeconds = .19f;
+        private const float RopeRadius = .145f, RetractSeconds = .19f;
         private const string ArtPath = "Grapple/GrappleHook";
         private static readonly int ColorId = Shader.PropertyToID("_Color");
         private static readonly int StripeId = Shader.PropertyToID("_Stripe");
@@ -45,8 +45,7 @@ namespace HijackHighway.Gameplay.Player
         private PlayerController player;
         private Camera view;
         private Mesh rope, launcherMesh, markerMesh, beacon;
-        private Material cueMat, holdMat, shadowMat;
-        private Mesh shadowDisc;
+        private Material cueMat, holdMat;
         private static readonly int PulseId = Shader.PropertyToID("_Pulse");
         private static readonly int LengthId = Shader.PropertyToID("_CableLength");
         private float waveAge, flow;
@@ -67,7 +66,8 @@ namespace HijackHighway.Gameplay.Player
         private static readonly int GoldPulseId = Shader.PropertyToID("_GoldPulse");
         private bool wasPerfectWindow;
         private float goldPulseAge = 9f;
-        private bool[] skySeen, arcSeen;
+        private RopeInk ink;
+        private bool[] skySeen, arcSeen, skyMissed, arcMissed;
 
         internal static GrappleRig Ensure(PlayerController controller)
         {
@@ -98,6 +98,7 @@ namespace HijackHighway.Gameplay.Player
                 holdMat = Own(new Material(shader) { name = "Socket locked" });
                 cueMat.SetFloat(VertexTintId, 1f);
                 holdMat.SetFloat(VertexTintId, 1f);
+                ink = new RopeInk(shader);
             }
             rope = Own(BuildRope());
             beacon = Own(BuildBeacon());
@@ -124,6 +125,7 @@ namespace HijackHighway.Gameplay.Player
             SlowMoJumpingState.GrappleMoment -= OnMoment;
             foreach (var o in owned) if (o != null) Destroy(o);
             owned.Clear();
+            ink?.Dispose();
             comic?.Dispose();
             comic = null;
             HasMarkerModel = false;
@@ -209,7 +211,7 @@ namespace HijackHighway.Gameplay.Player
             if (comic != null)
             {
                 if (phase == SlowMoJumpingState.GrapplePhase.Latch || phase == SlowMoJumpingState.GrapplePhase.SuperLaunch)
-                    comic.Perfect(phase == SlowMoJumpingState.GrapplePhase.SuperLaunch);
+                    comic.Perfect(phase == SlowMoJumpingState.GrapplePhase.SuperLaunch && (player.VisualAnimator == null || player.VisualAnimator.Foxfire == null));
                 else if (phase == SlowMoJumpingState.GrapplePhase.Land || phase == SlowMoJumpingState.GrapplePhase.ComboLand)
                     comic.Land(point, phase == SlowMoJumpingState.GrapplePhase.ComboLand);
             }
@@ -220,6 +222,9 @@ namespace HijackHighway.Gameplay.Player
                 perfectAge = .12f; // impact frame 3 on release
             }
             if (!ServiceLocator.TryGet<IAudioService>(out var audio) || !audio.IsSFXEnabled) return;
+            // Kitsune Striker's rope has its own sounds (KitsuneFoxfire); only the landing thump is shared.
+            if (player.VisualAnimator != null && player.VisualAnimator.Foxfire != null &&
+                phase != SlowMoJumpingState.GrapplePhase.Land && phase != SlowMoJumpingState.GrapplePhase.ComboLand) return;
             var clip = phase == SlowMoJumpingState.GrapplePhase.Fire ? fireSound :
                 (phase == SlowMoJumpingState.GrapplePhase.Latch || phase == SlowMoJumpingState.GrapplePhase.SuperLaunch) ? latchSound : landSound;
             if (clip != null) audio.PlaySFX(clip, phase == SlowMoJumpingState.GrapplePhase.Fire ? .45f : .65f);
@@ -246,13 +251,115 @@ namespace HijackHighway.Gameplay.Player
             Graphics.RenderMesh(Params(material, new Bounds(center, Vector3.one * 3f)), mesh, 0, matrix);
         }
 
+#if UNITY_EDITOR
+        private const string GateMenu = "Hijack Highway/Debug/Green Hook Gates";
+        private static bool gateDebug, gateHit, gateTriggered;
+        private static Vector3 lastGate, crossing;
+        private static string gateResult, previewStatus;
+        private static float previewUntil;
+
+        [UnityEditor.MenuItem(GateMenu)]
+        private static void ToggleGateDebug()
+        {
+            gateDebug = !gateDebug;
+            gateResult = null;
+            previewUntil = 0f;
+        }
+
+        [UnityEditor.MenuItem(GateMenu, true)]
+        private static bool CheckGateDebug()
+        {
+            UnityEditor.Menu.SetChecked(GateMenu, gateDebug);
+            return true;
+        }
+
+        internal static void RecordGateCrossing(Vector3 point, Vector3 delta, bool gold, bool missed)
+        {
+            if (!gateDebug) return;
+            lastGate = point;
+            crossing = point + delta;
+            gateHit = !missed;
+            gateTriggered = false;
+            string result = missed ? "GATE MISS" : gold ? "GATE HIT +6" : "GATE HIT +3";
+            gateResult = $"{result}  |  {(gold ? "GOLD" : "GREEN")}  |  {delta.magnitude:F3} m";
+            Debug.Log($"[Green Hook] {gateResult}  dx {delta.x:F3}  dy {delta.y:F3}  z {point.z:F2}");
+        }
+
+        private static void DrawGateArea(Vector3 center)
+        {
+            var scale = new Vector3(SlowMoJumpingState.GateRadius * ringScale, SlowMoJumpingState.GateHeightRadius * ringScale, 1f);
+            using (new UnityEditor.Handles.DrawingScope(Matrix4x4.TRS(center, Quaternion.identity, scale)))
+                UnityEditor.Handles.DrawWireDisc(Vector3.zero, Vector3.forward, 1f);
+        }
+
+        private void OnDrawGizmos()
+        {
+            if (!gateDebug || !Application.isPlaying || player == null) return;
+            Color old = UnityEditor.Handles.color;
+            if (player.CurrentState is SlowMoJumpingState jump && jump.IsSwinging && !jump.FinalDrop)
+            {
+                foreach (var item in jump.skyRoute)
+                {
+                    if (item.taken || item.position.z < player.transform.position.z) continue;
+                    if (item.kind != SlowMoJumpingState.SkyPrize.Ring && item.kind != SlowMoJumpingState.SkyPrize.Gold) continue;
+                    UnityEditor.Handles.color = Color.cyan;
+                    DrawGateArea(item.position);
+                }
+            }
+            if (gateResult != null)
+            {
+                UnityEditor.Handles.color = gateHit ? Color.green : Color.red;
+                DrawGateArea(lastGate);
+                UnityEditor.Handles.DrawLine(lastGate, crossing);
+                UnityEditor.Handles.DrawWireDisc(crossing, Vector3.forward, .12f);
+            }
+            UnityEditor.Handles.color = old;
+        }
+
+        private void OnGUI()
+        {
+            if (!gateDebug || Event.current.type != EventType.Repaint) return;
+            float width = Mathf.Min(420f, Screen.width - 12f);
+            float x = (Screen.width - width) * .5f, y = Screen.height * .17f;
+            var style = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter,
+                fontSize = Mathf.Clamp((int)(width / 25f), 10, 16), fontStyle = FontStyle.Bold };
+            Color old = GUI.color;
+            GUI.color = new Color(.02f, .03f, .08f, .92f);
+            GUI.DrawTexture(new Rect(x, y, width, 78), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+            void Line(int row, string message, Color tint)
+            {
+                style.normal.textColor = tint;
+                GUI.Label(new Rect(x, y + 2 + 24 * row, width, 24), message, style);
+            }
+            Line(0, "GREEN HOOK   /   F8 OFF   /   F9 TEST", Color.white);
+            Line(1, gateResult ?? "WAITING FOR GATE", gateResult == null ? Color.white : gateHit ? Color.green : Color.red);
+            Line(2, Time.unscaledTime < previewUntil ? previewStatus :
+                gateResult == null || !gateHit ? "2.4 m" :
+                gateTriggered ? "VFX TRIGGERED" : "VFX NOT TRIGGERED", Color.yellow);
+            GUI.color = old;
+        }
+#endif
+
         private void LateUpdate()
         {
             if (player == null || ropeMat == null) return;
+#if UNITY_EDITOR
+            var keys = UnityEngine.InputSystem.Keyboard.current;
+            if (keys != null && keys.f8Key.wasPressedThisFrame) ToggleGateDebug();
+            bool previewGate = gateDebug && keys != null && keys.f9Key.wasPressedThisFrame;
+            if (previewGate)
+            {
+                previewUntil = Time.unscaledTime + 1.2f;
+                previewStatus = "TEST / SWING FIRST";
+            }
+#endif
             var traffic = player.Traffic;
             var jump = player.CurrentState as SlowMoJumpingState;
             bool swinging = jump != null && jump.IsSwinging;
             bool active = traffic != null && traffic.GrappleActive;
+            // Kitsune Striker throws fire from his hands: KitsuneFoxfire draws the rope, without launcher and hook.
+            bool flames = player.VisualAnimator != null && player.VisualAnimator.Foxfire != null;
             bool marker = HasMarkerModel && traffic != null && traffic.OfferKind == 3 && traffic.MarkedRide != null;
             if (!swinging && !active && !simLive && !marker && (!lockFx || (lockAge >= .6f && perfectAge >= .6f))
                 && (comic == null || !comic.Busy)) return;
@@ -271,26 +378,39 @@ namespace HijackHighway.Gameplay.Player
 
             Vector3 hand = player.JumpingState.HandPosition;
             RopeOrigin = hand;
-            if (active || swinging || simLive) DrawLauncher(hand);
+            if (!flames && (active || swinging || simLive)) DrawLauncher(hand);
             hand = RopeOrigin;
 
+#if UNITY_EDITOR
+            if (previewGate && swinging)
+            {
+                previewStatus = "TEST / VFX UNAVAILABLE";
+                if (comicOn)
+                {
+                    bool gold = keys.leftShiftKey.isPressed || keys.rightShiftKey.isPressed;
+                    var savedRandom = Random.state;
+                    try { comic.TearGate(transform.position + Vector3.up * .85f, gold, 1f); }
+                    finally { Random.state = savedRandom; }
+                    previewStatus = gold ? "TEST / GOLD VFX" : "TEST / GREEN VFX";
+                }
+            }
+#endif
             if (swinging && !jump.FinalDrop) DrawPrizes(jump);
             if (swinging)
             {
                 DrawMechanisms(jump);
                 if (comicOn) comic.Anchor(jump, dt);
                 else DrawBeacon(jump);
-                DrawShadow();
             }
             else if (comicOn) comic.AnchorOff();
-            if (comicOn) comic.Transient(dt, jump != null && jump.SuperLaunching);
+            if (comicOn) comic.Transient(dt, !flames && jump != null && jump.SuperLaunching);
             DrawFlash(perfectFx, perfectPoint, ref perfectAge, 4.8f, dt);
-            if (swinging && jump.SkyCast && !jump.HookLatched)
+            if (!flames && swinging && jump.SkyCast && !jump.HookLatched)
             {
                 lockPoint = jump.Pole(jump.AttachedPole);
                 lockAge = .12f * jump.HookTravel;
             }
-            else if (swinging && jump.HookLatched && !wasLatched)
+            else if (!flames && swinging && jump.HookLatched && !wasLatched)
             {
                 lockPoint = jump.Pole(jump.AttachedPole);
                 lockAge = .12f;
@@ -298,7 +418,7 @@ namespace HijackHighway.Gameplay.Player
             else if (!wasLatched && lockAge < .12f) lockAge = 1f;
             DrawFlash(lockFx, lockPoint, ref lockAge, 4.2f, dt);
             flow = Mathf.Repeat(flow + dt * 1.7f, 1f);
-            if (swinging && jump.HookVisible)
+            if (!flames && swinging && jump.HookVisible)
             {
                 // Sample both endpoints after the animated wrist has moved.
                 Vector3 anchor = jump.Pole(jump.AttachedPole);
@@ -342,10 +462,9 @@ namespace HijackHighway.Gameplay.Player
 
         private void PreparePrizes()
         {
-            skyCoin = Own(HighwayPropSpawner.BuildLowPolyCoinMesh(.58f, .14f, 12));
+            skyCoin = Own(HighwayPropSpawner.BuildLowPolyCoinMesh(.58f, .14f));
             skyHoop = Own(BuildHoop());
-            coinPaint = Own(new Material(hookMat) {name = "Sky coin"});
-            coinPaint.SetColor(ColorId, new Color(1f,.68f,.045f));
+            coinPaint = Own(HighwayPropSpawner.CreateCoinMaterial());
             mintPaint = Own(new Material(hookMat) {name = "Sky gate"});
             mintPaint.SetColor(ColorId, new Color(.06f,1f,.68f));
             mintPaint.SetFloat(VertexTintId, 1f);
@@ -397,19 +516,30 @@ namespace HijackHighway.Gameplay.Player
         }
 
         private static Color CableColor(SlowMoJumpingState jump) =>
-            jump.InPerfectWindow ? RopeGold : jump.SwingCombo >= 2 ? new Color(.05f,1f,.79f) : RopeLime;
+            jump.InPerfectWindow ? RopeGold : jump.NineTails ? (jump.PinkForm ? new Color(1f,.6f,.76f) : new Color(.25f,.72f,1f)) : jump.SwingCombo >= 2 ? new Color(.05f,1f,.79f) : RopeLime;
 
+        private static float ringScale = 1f;                        // larger for looks that ask for it
+        private int cueRing = -1;
+        private float cueProgress, cueSince;
+        private bool cueNow;
         private void DrawPrizes(SlowMoJumpingState jump)
         {
-            DrawRoute(jump.skyRoute, ref skySeen);
-            if (jump.HasBonusArc) DrawRoute(jump.bonusArc, ref arcSeen);
+            ringScale = jump.GateScale;
+            cueRing = jump.CueRing;
+            cueProgress = jump.CueProgress;
+            cueNow = cueRing >= 0 && jump.InPerfectWindow;
+            DrawRoute(jump.skyRoute, ref skySeen, ref skyMissed);
+            cueRing = -1;
+            if (jump.HasBonusArc) DrawRoute(jump.bonusArc, ref arcSeen, ref arcMissed);
         }
 
-        private void DrawRoute(SlowMoJumpingState.SkyPickup[] route, ref bool[] seen)
+        private void DrawRoute(SlowMoJumpingState.SkyPickup[] route, ref bool[] seen, ref bool[] missed)
         {
             float z = player.transform.position.z;
             float clock = Time.time;
+            bool ringAhead = false;
             if (seen == null || seen.Length != route.Length) seen = new bool[route.Length];
+            if (missed == null || missed.Length != route.Length) missed = new bool[route.Length];
             for (int index = 0; index < route.Length; index++)
             {
                 var item = route[index];
@@ -420,28 +550,69 @@ namespace HijackHighway.Gameplay.Player
                     // Gameplay already paid the prize; just tear the gate the frame it goes.
                     if (!seen[index] && comic != null && view != null && item.kind != SlowMoJumpingState.SkyPrize.Coin
                         && Mathf.Abs(p.z - z) < 14f)
+                    {
                         comic.TearGate(p, item.kind != SlowMoJumpingState.SkyPrize.Ring,
-                            item.kind == SlowMoJumpingState.SkyPrize.Bag ? .68f : 1f);
+                            item.kind == SlowMoJumpingState.SkyPrize.Bag ? .68f : ringScale);
+#if UNITY_EDITOR
+                        if (gateDebug && gateResult != null && gateHit && lastGate == p)
+                        {
+                            gateTriggered = true;
+                            Debug.Log($"[Green Hook] VFX TRIGGERED  z {p.z:F2}");
+                        }
+#endif
+                    }
                     seen[index] = true;
+                    missed[index] = false;
                     continue;
                 }
                 seen[index] = false;
-                if (p.z < z - 4f) continue;
-                float fade = Mathf.SmoothStep(0f, 1f, (64f - (p.z-z)) / 10f);
                 bool bag = item.kind == SlowMoJumpingState.SkyPrize.Bag;
+                bool gold = bag || item.kind == SlowMoJumpingState.SkyPrize.Gold;
+                // Trigger smooth dim-and-fade once an untaken ring passes behind the player
+                // instead of abruptly disappearing at z - 4f right in the middle of the camera view!
+                if (item.kind != SlowMoJumpingState.SkyPrize.Coin && p.z < z - .65f)
+                {
+                    if (!missed[index] && comic != null && view != null && p.z > z - 14f)
+                        comic.MissGate(p, gold, bag ? .68f : ringScale);
+                    missed[index] = true;
+                    continue;
+                }
+                missed[index] = false;
+                if (p.z < z - 22f) continue;
+                float fade = Mathf.SmoothStep(0f, 1f, (64f - (p.z-z)) / 10f);
+                if (item.kind != SlowMoJumpingState.SkyPrize.Coin)
+                {
+                    // Only the ring he is flying to stands out; the ones after it wait, faint.
+                    if (ringAhead) fade *= .38f;
+                    ringAhead = true;
+                }
                 if (item.kind == SlowMoJumpingState.SkyPrize.Coin)
                 {
                     Draw(skyCoin, coinPaint, Matrix4x4.TRS(p, Quaternion.Euler(0,clock*160f+p.z*4f,0), Vector3.one*fade));
                     continue;
                 }
-                bool gold = bag || item.kind == SlowMoJumpingState.SkyPrize.Gold;
-                if (comic != null && view != null) comic.Gate(p, gold, fade, bag ? .68f : 1f);
+                float size = bag ? .68f : ringScale, turn = 0f;
+                if (index == cueRing && comic != null && view != null)
+                {
+                    // Gold sweeps over the green ring; once it is all gold: let go now.
+                    cueSince = cueNow ? cueSince + Time.unscaledDeltaTime : 0f;
+                    if (cueNow)
+                    {
+                        gold = true;
+                        size *= 1.06f + .16f * Mathf.Exp(-cueSince * 11f);
+                    }
+                    else turn = Mathf.Clamp01(cueProgress);
+                }
+                Vector3 off = player.transform.position + Vector3.up * .9f - p;
+                // It only closes around a rider who is lined up with it.
+                float lined = bag ? 0f : 1f - Mathf.Clamp01((new Vector2(off.x, off.y).magnitude - 1.7f) / 1.3f);
+                if (comic != null && view != null) comic.Gate(p, gold, fade, size, turn, PaperRingVFX.Closing(-off.z) * lined);
                 else
                 {
                     var spin = Quaternion.AngleAxis(clock * (gold ? 58f : -30f), Vector3.forward);
                     var paint = gold ? goldPaint : mintPaint;
                     Graphics.RenderMesh(Params(paint, new Bounds(p, Vector3.one*6f)), skyHoop, 0,
-                        Matrix4x4.TRS(p, spin, Vector3.one * fade * (bag ? .68f : 1f)));
+                        Matrix4x4.TRS(p, spin, Vector3.one * fade * (bag ? .68f : ringScale)));
                 }
                 if (bag)
                 {
@@ -483,6 +654,17 @@ namespace HijackHighway.Gameplay.Player
                     var grow = Matrix4x4.TRS(pivot * (1f-a.visibility), Quaternion.identity,
                         Vector3.one * a.visibility);
                     for (int j = 0; j < model.poses.Length; j++) partMatrices[j] = grow * partMatrices[j];
+                }
+                // A courier behind the rider is right in front of the lens: shrink it onto its own hook, out of the way.
+                bool held = i == jump.AttachedPole;
+                if (drone && (dz < -1f || held))
+                {
+                    float left = Mathf.Max(held ? .3f : 0f, 1f - Mathf.SmoothStep(0f, 1f, (-1f - dz) / 5f));
+                    if (held) left = Mathf.Min(left, Mathf.Lerp(1f, .5f, jump.CueProgress));       // and off the ring that is about to turn gold
+                    if (left <= .001f) continue;
+                    var hook = a.world.inverse.MultiplyPoint3x4(jump.Pole(i));
+                    var fold = Matrix4x4.TRS(hook * (1f - left), Quaternion.identity, Vector3.one * left);
+                    for (int j = 0; j < model.poses.Length; j++) partMatrices[j] = fold * partMatrices[j];
                 }
                 // Only the anchor to take is lit lime; the rest stay a quiet ink blue.
                 Color signal = jump.AttachedPole == i ? CableColor(jump) :
@@ -594,6 +776,13 @@ namespace HijackHighway.Gameplay.Player
             ropeMat.SetFloat(LengthId, length);
         }
 
+        /// The brush outline, also used by KitsuneFoxfire for his rope of fire.
+        internal void InkRope(Vector3[] path, int count, float radius)
+        {
+            if (view == null) view = Camera.main;
+            ink?.Draw(path, count, radius, view, gameObject.layer);
+        }
+
         private void DrawRope()
         {
             const int Last = Points - 1;
@@ -602,6 +791,7 @@ namespace HijackHighway.Gameplay.Player
             float night = district != null ? Mathf.Clamp01(district.HeadlightWeight) : 0f;
             float radius = RopeRadius * (1.08f + .34f * night);
             ropeMat.SetFloat(NightId, night);
+            InkRope(pos, Points, radius);
             Vector3 normal = transform.right;
             for (int i = 0; i < Points; i++)
             {
@@ -663,36 +853,6 @@ namespace HijackHighway.Gameplay.Player
             mesh.uv = uv;
             mesh.triangles = tris;
             return mesh;
-        }
-
-        // A dark disc on the road under the rider: the steep chase camera flattens height, the shadow reads it back.
-        private void DrawShadow()
-        {
-            if (shadowDisc == null)
-            {
-                shadowDisc = new Mesh { name = "Grapple shadow" };
-                var v = new List<Vector3> { Vector3.zero };
-                var t = new List<int>();
-                const int seg = 20;
-                for (int i = 0; i <= seg; i++)
-                {
-                    float a = i * Mathf.PI * 2f / seg;
-                    v.Add(new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)));
-                    if (i > 0) { t.Add(0); t.Add(i + 1); t.Add(i); }
-                }
-                shadowDisc.SetVertices(v);
-                shadowDisc.SetTriangles(t, 0);
-                shadowDisc.RecalculateNormals();
-                shadowDisc.RecalculateBounds();
-                Own(shadowDisc);
-                shadowMat = Own(new Material(ropeMat.shader) { name = "Grapple shadow" });
-                shadowMat.SetColor(ColorId, new Color(.05f, .06f, .07f));
-                shadowMat.SetColor("_Glow", Color.black);
-                shadowMat.SetFloat(StripeId, 0f);
-            }
-            Vector3 at = player.transform.position;
-            float size = Mathf.Lerp(1.05f, .6f, Mathf.InverseLerp(2f, 14f, at.y));
-            Draw(shadowDisc, shadowMat, Matrix4x4.TRS(new Vector3(at.x, .07f, at.z), Quaternion.identity, new Vector3(size, 1f, size * 1.3f)));
         }
 
     }

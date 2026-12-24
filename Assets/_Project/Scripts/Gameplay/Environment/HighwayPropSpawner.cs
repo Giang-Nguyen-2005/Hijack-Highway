@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using HijackHighway.Core;
 using HijackHighway.Data;
+using HijackHighway.Gameplay.Managers;
 using HijackHighway.Gameplay.Player;
 using HijackHighway.Gameplay.Vehicles;
 using HijackHighway.Systems.Pool;
@@ -16,7 +17,7 @@ namespace HijackHighway.Gameplay.Environment
     /// - Launch Ramps built from real Road Concrete Tile + Traffic Cones (or custom MapPropLibrarySO.rampPrefab)
     /// - Turbo Boost Pads drawn with sleek glowing LineRenderer chevron arrows (>>>) on asphalt
     /// - Power-ups powered by real Polygonal Particles aura + glowing ring (or custom MapPropLibrarySO.powerupPrefab)
-    /// - Gold Coins using custom MapPropLibrarySO.coinPrefab or a crisp procedural 12-sided beveled coin mesh
+    /// - Gold Coins using custom MapPropLibrarySO.coinPrefab or a procedural 10-sided coin mesh
     /// </summary>
     public class HighwayPropSpawner : MonoBehaviour
     {
@@ -58,6 +59,9 @@ namespace HijackHighway.Gameplay.Environment
 #if UNITY_WEBGL && !UNITY_EDITOR
             PrimeRoadLighting();
 #endif
+#if !UNITY_EDITOR
+            StartCoroutine(PrimeEffects());
+#endif
             // Prepare the common coin rows before the first driving frame.
             if (pooler != null) pooler.CreatePool(coinTemplatePrefab, 24);
 
@@ -65,7 +69,7 @@ namespace HijackHighway.Gameplay.Environment
             {
                 nextSpawnZ = Mathf.Max(playerController.transform.position.z, 15f) + 28.0f;
                 if (ServiceLocator.TryGet<ISaveService>(out var save) && save is JsonSaveService js &&
-                    !js.Data.tutorialCompleted)
+                    js.Data.GuidedOpening)
                 {
                     guideEndZ = nextSpawnZ + 80f;
                     guideLane = playerController.transform.position.x < 0 ? -1.9f : 1.9f;
@@ -97,7 +101,7 @@ namespace HijackHighway.Gameplay.Environment
 
         private void SpawnSegmentProps(float baseZ)
         {
-            if (baseZ >= guideEndZ && HijackHighway.Gameplay.Managers.ScoreManager.LearningControls)
+            if (baseZ >= guideEndZ && !ScoreManager.RampsOpen)
             {
                 var easyLanes = GameConstants.LANE_X_POSITIONS;
                 float x = easyLanes[Random.Range(1, easyLanes.Length - 1)];
@@ -126,7 +130,7 @@ namespace HijackHighway.Gameplay.Environment
             {
                 float rampLaneX = lanes[primaryLane];
                 SpawnRampWithSkyCoinArc(rampLaneX, baseZ + 6f);
-                if (segmentCounter % 12 == 9)
+                if (ScoreManager.PickupsOpen && segmentCounter % 12 == 9)
                     SpawnPowerupOrb(rampLaneX, baseZ + 13f, CasualPowerupType.CoinMagnet, true);
             }
             else if (pattern == 2)
@@ -142,7 +146,7 @@ namespace HijackHighway.Gameplay.Environment
             {
                 int powerLane = (primaryLane + 1) % lanes.Length;
                 // Alternate a road pickup and a ramp reward every six eligible segments.
-                if (segmentCounter % 12 == 3)
+                if (ScoreManager.PickupsOpen && segmentCounter % 12 == 3)
                     SpawnPowerupOrb(lanes[powerLane], baseZ + 12f,
                         segmentCounter % 24 == 3 ? CasualPowerupType.Shield : CasualPowerupType.Shockwave);
                 for (int i = 0; i < 5; i++)
@@ -160,7 +164,7 @@ namespace HijackHighway.Gameplay.Environment
             }
 
             // Roadblock Barrier in a separate clear lane after 140m
-            if (baseZ > 140.0f && segmentCounter % 2 == 0)
+            if (!ScoreManager.LearningSkills && baseZ > 140.0f && segmentCounter % 2 == 0)
             {
                 int hazardLane = (primaryLane + 2) % lanes.Length;
                 Vector3 hPos = new Vector3(lanes[hazardLane], 0.0f, baseZ + Random.Range(8f, 16f));
@@ -252,6 +256,26 @@ namespace HijackHighway.Gameplay.Environment
         internal bool ClearForTruck(float x,float z)
         {
             return !Blocked(activeHazards,x,z) && !Blocked(activeRamps,x,z) && !Blocked(activeBoostPads,x,z);
+        }
+
+        /// Skyfang's shark pushes the ramps and roadblocks in its way under the water, so nothing sticks through its body.
+        internal void SinkProps(float x, float from, float to, float half)
+        {
+            Sink(activeRamps, x, from - 3f, to + 3f, half + 1f);      // a ramp is six metres long
+            Sink(activeHazards, x, from, to + .5f, half + 1f);
+        }
+
+        private static void Sink(List<GameObject> objects, float x, float from, float to, float half)
+        {
+            foreach (var obj in objects)
+            {
+                if (obj == null || !obj.activeSelf) continue;
+                var p = obj.transform.position;
+                if (Mathf.Abs(p.x - x) > half || p.z < from || p.z > to) continue;
+                p.y -= 20f * Time.deltaTime;
+                obj.transform.position = p;
+                if (p.y < -2.4f) obj.SetActive(false);               // the next recycling takes it back to the pool
+            }
         }
 
         private static bool Blocked(List<GameObject> objects,float x,float z)
@@ -375,15 +399,17 @@ namespace HijackHighway.Gameplay.Environment
         // One dynamic mesh for the procedural coins. Custom prefabs keep their own renderers.
         private Mesh trailMesh;
         private MeshRenderer trailRenderer;
-        private Vector3[] coinPositions, coinNormals;
+        private Vector3[] coinPositions;
+        private Vector2[] coinUV;
         private int[] coinIndices;
-        private readonly List<Vector3> trailPositions = new(2080), trailNormals = new(2080);
-        private readonly List<int> trailIndices = new(11520);
+        private readonly List<Vector3> trailPositions = new(1600);
+        private readonly List<Vector2> trailUV = new(1600);
+        private readonly List<int> trailIndices = new(8640);
 
         private void CreateTrail()
         {
             coinPositions = coinMesh.vertices;
-            coinNormals = coinMesh.normals;
+            coinUV = coinMesh.uv;
             coinIndices = coinMesh.triangles;
             var root = new GameObject("Coin trails", typeof(MeshFilter), typeof(MeshRenderer));
             root.transform.SetParent(transform, false);
@@ -400,27 +426,43 @@ namespace HijackHighway.Gameplay.Environment
         {
             if (!trailRenderer) return;
             trailPositions.Clear();
-            trailNormals.Clear();
-            trailIndices.Clear();
             var inverse = trailRenderer.transform.worldToLocalMatrix;
             foreach (var obj in activeCoins)
             {
                 if (!obj || !obj.activeInHierarchy) continue;
                 var matrix = inverse * obj.transform.localToWorldMatrix;
-                int offset = trailPositions.Count;
-                for (int i = 0; i < coinPositions.Length; i++)
-                {
+                // The rear ring is a translation of the front ring, even under magnet scaling.
+                int ring = coinPositions.Length / 2;
+                int start = trailPositions.Count;
+                Vector3 depth = matrix.MultiplyVector(coinPositions[ring] - coinPositions[0]);
+                for (int i = 0; i < ring; i++)
                     trailPositions.Add(matrix.MultiplyPoint3x4(coinPositions[i]));
-                    trailNormals.Add(matrix.MultiplyVector(coinNormals[i]).normalized);
-                }
-                foreach (int index in coinIndices) trailIndices.Add(offset + index);
+                for (int i = 0; i < ring; i++)
+                    trailPositions.Add(trailPositions[start + i] + depth);
             }
             trailRenderer.enabled = trailPositions.Count != 0;
             if (!trailRenderer.enabled) return;
-            trailMesh.Clear();
-            trailMesh.SetVertices(trailPositions);
-            trailMesh.SetNormals(trailNormals);
-            trailMesh.SetTriangles(trailIndices, 0);
+
+            // All coins share topology. Only positions change while the count is stable.
+            if (trailMesh.vertexCount != trailPositions.Count)
+            {
+                trailUV.Clear();
+                trailIndices.Clear();
+                for (int offset = 0; offset < trailPositions.Count; offset += coinPositions.Length)
+                {
+                    trailUV.AddRange(coinUV);
+                    foreach (int index in coinIndices) trailIndices.Add(offset + index);
+                }
+                trailMesh.Clear();
+                trailMesh.SetVertices(trailPositions);
+                trailMesh.SetUVs(0, trailUV);
+                trailMesh.SetTriangles(trailIndices, 0);
+            }
+            else
+            {
+                trailMesh.SetVertices(trailPositions);
+                trailMesh.RecalculateBounds();
+            }
         }
 
 #if UNITY_WEBGL && !UNITY_EDITOR
@@ -439,6 +481,37 @@ namespace HijackHighway.Gameplay.Environment
                 mesh, 0, Matrix4x4.Translate(pos));
             Destroy(mesh, 1f);
             Destroy(material, 1f);
+        }
+#endif
+
+#if !UNITY_EDITOR
+        // Effects first seen in the middle of a run. Each shader costs 10 to 40 ms the first time it draws, so they are
+        // drawn once here, one per frame, while the lobby is on screen. The list keeps them loaded.
+        private static readonly string[] EffectShaders =
+        {
+            "VFX/CatchInk", "VFX/BuffShell", "VFX/VehicleWreck", "VFX/HighwayV1/Flipbook", "VFX/HighwayPalette", "VFX/HighwayContact",
+            "VFX/HeistCoinGold", "VFX/GrappleRope", "Grapple/V2/HookFlash", "Grapple/PaperRing/PaperRingSmooth", "Grapple/Skyline/Skyline",
+            "Grapple/Comic/GrappleComic", "Grapple/Comic/GrappleComicScreen", "VFX/AirPatrolPaint", "VFX/AirPool", "VFX/PatrolBeam"
+        };
+        private static readonly List<Shader> readyShaders = new();
+
+        private static System.Collections.IEnumerator PrimeEffects()
+        {
+            if (readyShaders.Count > 0) yield break;
+            var mesh = new Mesh { vertices = new Vector3[3], triangles = new[] { 0, 1, 2 }, bounds = new Bounds(Vector3.zero, Vector3.one) };
+            readyShaders.Add(Shader.Find("Sprites/Default"));
+            foreach (var path in EffectShaders) readyShaders.Add(Resources.Load<Shader>(path));
+            foreach (var shader in readyShaders)
+            {
+                yield return null;
+                var camera = Camera.main;
+                if (!camera || !shader || !shader.isSupported) continue;
+                var material = new Material(shader);
+                Graphics.RenderMesh(new RenderParams(material) { camera = camera, shadowCastingMode = ShadowCastingMode.Off },
+                    mesh, 0, Matrix4x4.Translate(camera.transform.position + camera.transform.forward * (camera.nearClipPlane + 1)));
+                Destroy(material, 1f);
+            }
+            Destroy(mesh, 1f);
         }
 #endif
 
@@ -463,11 +536,8 @@ namespace HijackHighway.Gameplay.Environment
 
             var lineShader = Shader.Find("Sprites/Default");
             if (lineShader != null) propLines = new Material(lineShader);
-            Shader simpleLit = Shader.Find("Universal Render Pipeline/Simple Lit");
-            if (simpleLit == null) simpleLit = Shader.Find("Universal Render Pipeline/Lit");
-            if (simpleLit == null) simpleLit = Shader.Find("Standard");
 
-            // 1. Gold Coin (Custom Prefab from MapPropLibrarySO OR sleek 12-sided low-poly coin mesh)
+            // Custom prefab or batched stamped gold.
             coinTemplatePrefab = new GameObject("GoldCoin_Template");
             coinTemplatePrefab.transform.SetParent(templateRoot);
             if (propLib != null && propLib.coinPrefab != null)
@@ -476,9 +546,8 @@ namespace HijackHighway.Gameplay.Environment
             }
             else
             {
-                coinMesh = BuildLowPolyCoinMesh(0.46f, 0.12f, 12);
-                Material goldMat = coinGold = CreateMat(simpleLit, new Color(1.0f, 0.84f, 0.14f));
-                if (goldMat.HasProperty("_Smoothness")) goldMat.SetFloat("_Smoothness", 0.65f);
+                coinMesh = BuildLowPolyCoinMesh(.46f, .12f);
+                coinGold = CreateCoinMaterial();
                 CreateTrail();
             }
             coinTemplatePrefab.AddComponent<HighwayCoin>();
@@ -583,63 +652,61 @@ namespace HijackHighway.Gameplay.Environment
             }
         }
 
-        internal static Mesh BuildLowPolyCoinMesh(float radius, float halfThickness, int sides)
+        internal static Material CreateCoinMaterial()
         {
-            Mesh mesh = new Mesh { name = "LowPolyGoldCoin" };
-            List<Vector3> verts = new List<Vector3>();
-            List<int> tris = new List<int>();
-
-            int frontCenter = 0;
-            verts.Add(new Vector3(0f, 0f, -halfThickness));
-            int backCenter = 1;
-            verts.Add(new Vector3(0f, 0f, halfThickness));
-
-            int frontRingStart = verts.Count;
-            for (int i = 0; i < sides; i++)
+            return new Material(Resources.Load<Shader>("VFX/HeistCoinGold"))
             {
-                float a = (i / (float)sides) * Mathf.PI * 2f;
-                verts.Add(new Vector3(Mathf.Cos(a) * radius, Mathf.Sin(a) * radius, -halfThickness));
-            }
-
-            int backRingStart = verts.Count;
-            for (int i = 0; i < sides; i++)
-            {
-                float a = (i / (float)sides) * Mathf.PI * 2f;
-                verts.Add(new Vector3(Mathf.Cos(a) * radius, Mathf.Sin(a) * radius, halfThickness));
-            }
-
-            for (int i = 0; i < sides; i++)
-            {
-                int next = (i + 1) % sides;
-                // Front face
-                tris.Add(frontCenter);
-                tris.Add(frontRingStart + next);
-                tris.Add(frontRingStart + i);
-                // Back face
-                tris.Add(backCenter);
-                tris.Add(backRingStart + i);
-                tris.Add(backRingStart + next);
-                // Edge quad
-                int f0 = frontRingStart + i;
-                int f1 = frontRingStart + next;
-                int b0 = backRingStart + i;
-                int b1 = backRingStart + next;
-                tris.Add(f0); tris.Add(f1); tris.Add(b1);
-                tris.Add(f0); tris.Add(b1); tris.Add(b0);
-            }
-
-            mesh.SetVertices(verts);
-            mesh.SetTriangles(tris, 0);
-            mesh.RecalculateNormals();
-            return mesh;
+                name = "Heist gold",
+                mainTexture = Resources.Load<Texture2D>("VFX/HeistCoin")
+            };
         }
 
-        private Material CreateMat(Shader shader, Color col)
+        internal static Mesh BuildLowPolyCoinMesh(float radius, float halfThickness)
         {
-            Material m = new Material(shader);
-            m.color = col;
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", col);
-            return m;
+            const int sides = 10;
+            var verts = new List<Vector3>(2 * sides);
+            var uv = new List<Vector2>(2 * sides);
+            var tris = new List<int>(108);
+
+            // Two flat faces with a mirrored stamp and a solid amber edge.
+            for (int side = -1; side <= 1; side += 2)
+            {
+                int start = verts.Count;
+                for (int i = 0; i < sides; i++)
+                {
+                    float angle = i * (2f * Mathf.PI / sides);
+                    float x = Mathf.Cos(angle), y = Mathf.Sin(angle);
+                    verts.Add(new Vector3(radius * x, radius * y, side * halfThickness));
+                    // Store the face sign in U. The shader decodes it before interpolation.
+                    uv.Add(new Vector2(side * .5f - x * .4f, .5f + y * .4f));
+                }
+                for (int i = 1; i < sides - 1; i++)
+                {
+                    int a = start + i;
+                    if (side < 0) Triangle(start, a + 1, a);
+                    else Triangle(start, a, a + 1);
+                }
+            }
+
+            for (int a = 0; a < sides; a++)
+            {
+                int b = (a + 1) % sides;
+                Triangle(a, b, b + sides);
+                Triangle(a, b + sides, a + sides);
+            }
+
+            var mesh = new Mesh { name = "Heist gold" };
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uv);
+            mesh.SetTriangles(tris, 0);
+            return mesh;
+
+            void Triangle(int a, int b, int c)
+            {
+                tris.Add(a);
+                tris.Add(b);
+                tris.Add(c);
+            }
         }
     }
 }

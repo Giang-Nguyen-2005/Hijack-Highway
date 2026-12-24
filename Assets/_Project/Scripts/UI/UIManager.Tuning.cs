@@ -17,8 +17,9 @@ namespace HijackHighway.UI
         }
 
         private readonly UpgradeRow[] upgradeRows=new UpgradeRow[3];
+        private TextMeshProUGUI tuningPrize;
         private float tunePulse;
-        private int tunedIndex;
+        private int tunedIndex, tunedLevel;
 
         private void BuildTuning(Transform u)
         {
@@ -28,6 +29,7 @@ namespace HijackHighway.UI
             AddRow(0,"FUEL","Tank capacity","Fuel",Ice,294);
             AddRow(1,"MAGNET","Pickup radius","Magnet",new Color32(192,154,255,255),-26);
             AddRow(2,"INCOME","Coin earnings","Coin",Gold,-346);
+            tuningPrize=Copy(u,"",0,-551,914,65,38,Gold,true);
             Key(u,"DONE",0,-684,926,134,Gold,Home,null,55);
         }
 
@@ -72,8 +74,20 @@ namespace HijackHighway.UI
             if(tunePulse<=0) return;
             tunePulse=Mathf.Max(0,tunePulse-Time.unscaledDeltaTime);
             float pop=Mathf.Sin(tunePulse*Mathf.PI/.38f);
-            for(int i=0;i<upgradeRows.Length;i++)
-                upgradeRows[i].root.localScale=Vector3.one*(i==tunedIndex ? 1+.035f*pop : 1);
+            var row=upgradeRows[tunedIndex];
+            row.root.localScale=Vector3.one*(1+.035f*pop);
+            row.rank.rectTransform.localScale=Vector3.one*(1+.11f*pop);
+            row.cells[tunedLevel-1].rectTransform.localScale=new Vector3(1+.13f*pop,1+.8f*pop,1);
+        }
+
+        private void ResetTuningPulse()
+        {
+            if (tunePulse<=0) return;
+            var row=upgradeRows[tunedIndex];
+            row.root.localScale=Vector3.one;
+            row.rank.rectTransform.localScale=Vector3.one;
+            row.cells[tunedLevel-1].rectTransform.localScale=Vector3.one;
+            tunePulse=0;
         }
     }
 }

@@ -6,5 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Managers/RunMission.cs" Link="RunMission.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Managers/RunLedger.cs" Link="RunLedger.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Systems/Save/ProfileRules.cs" Link="ProfileRules.cs" />
   </ItemGroup>
 </Project>

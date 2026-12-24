@@ -58,7 +58,7 @@ namespace HijackHighway.UI
                 var image=layers[i]=new GameObject(LayerIds[i],typeof(RectTransform),typeof(RawImage)).GetComponent<RawImage>();
                 image.rectTransform.SetParent(panel,false);
                 image.raycastTarget=false;
-                image.rectTransform.sizeDelta=new Vector2(1024,342);
+                image.rectTransform.sizeDelta=new Vector2(1024,344);      // 342 plus a spare row on each side: compression needs a multiple of four
             }
             // Defer rare event textures until needed on the low-memory profile.
             if (MobileGraphics.Level > 0)

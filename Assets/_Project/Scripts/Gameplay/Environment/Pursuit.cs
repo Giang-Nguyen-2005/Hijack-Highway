@@ -15,8 +15,8 @@ namespace HijackHighway.Gameplay.Environment
 
         private enum TaskKind { Hijack, NearMiss, Speed, Disable }
         private TaskKind objective;
-        private int wanted, misses, progress, goal;
-        private float speedTime, diversion, pressure, retryDelay, cooldown, approachClock;
+        private int wanted, progress, goal;
+        private float speedTime, diversion, pressure, cooldown, approachClock;
         private bool pursuing, unlocked;
         private BaseVehicle former, decoy;
         private int formerVersion,decoyVersion;
@@ -160,9 +160,9 @@ namespace HijackHighway.Gameplay.Environment
         private void ResetChase()
         {
             pursuing = unlocked = false;
-            wanted = misses = progress = WantedTier = 0;
+            wanted = progress = WantedTier = 0;
             chaseSeconds = 0;
-            diversion = pressure = speedTime = retryDelay = cooldown = 0;
+            diversion = pressure = speedTime = cooldown = 0;
             former = decoy = null;
             ObjectiveText = null;
             patrol?.Hide();
@@ -191,7 +191,7 @@ namespace HijackHighway.Gameplay.Environment
                 int tier = chaseSeconds >= 14f ? 3 : chaseSeconds >= 7f ? 2 : 1;
                 if (tier != WantedTier) { WantedTier = tier; Describe(); }
             }
-            retryDelay -= dt;
+
             if (riding) { former = car; formerVersion=car.SpawnVersion; }
             if (!unlocked && objective==TaskKind.Speed)
             {
@@ -203,7 +203,7 @@ namespace HijackHighway.Gameplay.Environment
             diversion = Mathf.Max(0,diversion-dt);
             if (diversion<=0 || decoy==null || decoy.SpawnVersion!=decoyVersion || !decoy.isActiveAndEnabled || decoy.IsPlayerHijacked || !decoy.IsOperational)
                 decoy=null;
-            float gain=.079f+.018f*(WantedTier-1)+misses*.014f;
+            float gain=.079f+.018f*(WantedTier-1);
             pressure=Mathf.Clamp01(pressure+dt*(unlocked ? -.16f : diversion>0 ? -.1f : gain));
             if (patrol.Follow(playerController.transform.position,decoy,pressure,dt,playerController.Traffic))
             {
@@ -230,8 +230,8 @@ namespace HijackHighway.Gameplay.Environment
             }
             ResetChase();
             cooldown = 5;
-            OnActionBannerGlobal?.Invoke(result==3 ? $"PERFECT W{tier} +{coins} / FEVER" :
-                $"ESCAPED W{tier}! +{coins} COINS",Color.cyan);
+            OnActionBannerGlobal?.Invoke(result==3 ? $"PERFECT W{tier} +{coins} / FEVER + FUEL" :
+                $"ESCAPED W{tier}! +{coins} / FULL FUEL",Color.cyan);
         }
     }
 }

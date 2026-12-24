@@ -16,7 +16,11 @@ namespace HijackHighway.Gameplay.Vehicles
     [RequireComponent(typeof(BaseVehicle))]
     public class RodeoCaptureTag : MonoBehaviour, IPoolable
     {
-        public static event Action<string> OnVehicleCaptured;
+        public static event Action<string> OnVehicleCaptured
+        {
+            add => JsonSaveService.CaptureSaved += value;
+            remove => JsonSaveService.CaptureSaved -= value;
+        }
 
         private BaseVehicle vehicle;
         private TextMesh badgeText;
@@ -135,20 +139,13 @@ namespace HijackHighway.Gameplay.Vehicles
             isCaptured = true;
             isActiveCaptureTarget = false;
 
-            if (ServiceLocator.TryGet<ISaveService>(out var save) && save is JsonSaveService jsonSave)
-            {
-                if (!string.IsNullOrEmpty(targetVehicleName) && !jsonSave.Data.unlockedVehicleIds.Contains(targetVehicleName))
-                {
-                    jsonSave.Data.unlockedVehicleIds.Add(targetVehicleName);
-                    jsonSave.SaveAll();
-                }
-            }
-
+            bool saved = JsonSaveService.RecordCapture(targetVehicleName);
             if (badgeText != null)
             {
-                badgeText.text = $"UNLOCKED!\n{targetVehicleName.ToUpperInvariant()}";
-                badgeText.color = new Color(0.25f, 1f, 0.45f, 1f);
+                badgeText.text = saved ? $"UNLOCKED!\n{targetVehicleName.ToUpperInvariant()}" : "SAVE PENDING";
+                badgeText.color = saved ? new Color(0.25f, 1f, 0.45f) : Color.yellow;
             }
+            if (!saved) return;
 
             if (ServiceLocator.TryGet<IAudioService>(out var audio))
             {
@@ -160,7 +157,6 @@ namespace HijackHighway.Gameplay.Vehicles
                 fx.PlayHijackEffect(transform.position + Vector3.up * 1.5f);
             }
 
-            OnVehicleCaptured?.Invoke(targetVehicleName);
             Debug.Log($"[RodeoCapture] Player captured & unlocked '{targetVehicleName}' on the highway!");
         }
 

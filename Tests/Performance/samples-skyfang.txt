@@ -1,0 +1,618 @@
+Skyfang measurements, 24 Dec 2026. UNITY = probe inside the game, JS = main-thread time per drawn frame (ms). See Skyfang.md.
+
+== sky1
+UNITY lobby frames=304 fps=50.5 p50=20.0 p95=25.0 p99=28.0 max=29.0 over50=0 fxAvg=0.006 fxMax=0.16 verts=0 tris=0 allocPerFrame=0
+UNITY home frames=53 fps=52.7 p50=19.0 p95=27.0 p99=29.0 max=29.0 over50=0 fxAvg=0.005 fxMax=0.01 verts=0 tris=0 allocPerFrame=0
+UNITY warm frames=202 fps=50.5 p50=20.0 p95=26.0 p99=29.0 max=39.0 over50=0 fxAvg=0.005 fxMax=0.01 verts=0 tris=0 allocPerFrame=122
+UNITY drive frames=1016 fps=50.8 p50=20.0 p95=25.0 p99=28.0 max=34.0 over50=0 fxAvg=0.006 fxMax=0.40 verts=0 tris=0 allocPerFrame=141
+UNITY launch frames=55 fps=51.4 p50=20.0 p95=28.0 p99=28.0 max=28.0 over50=0 fxAvg=0.640 fxMax=2.64 verts=3354 tris=3272 allocPerFrame=0
+UNITY swoop frames=485 fps=50.4 p50=20.0 p95=25.0 p99=28.0 max=29.0 over50=0 fxAvg=0.318 fxMax=1.63 verts=1906 tris=1880 allocPerFrame=160
+UNITY dive frames=119 fps=50.9 p50=20.0 p95=27.0 p99=28.0 max=28.0 over50=0 fxAvg=0.205 fxMax=0.94 verts=1416 tris=1476 allocPerFrame=0
+UNITY hit frames=15 fps=48.1 p50=21.0 p95=29.0 p99=29.0 max=29.0 over50=0 fxAvg=0.765 fxMax=1.97 verts=3375 tris=3305 allocPerFrame=0
+UNITY vault frames=59 fps=50.4 p50=20.0 p95=28.0 p99=29.0 max=29.0 over50=0 fxAvg=0.462 fxMax=1.44 verts=3366 tris=3312 allocPerFrame=69
+UNITY leap frames=167 fps=51.0 p50=20.0 p95=27.0 p99=28.0 max=36.0 over50=0 fxAvg=0.562 fxMax=2.61 verts=3887 tris=5764 allocPerFrame=540
+UNITY ride frames=479 fps=50.9 p50=20.0 p95=26.0 p99=28.0 max=31.0 over50=0 fxAvg=0.568 fxMax=1.99 verts=4247 tris=6412 allocPerFrame=17
+UNITY after frames=180 fps=49.0 p50=20.0 p95=26.0 p99=31.0 max=135.0 over50=1 fxAvg=0.025 fxMax=2.35 verts=2232 tris=2090 allocPerFrame=1320
+UNITY toss frames=87 fps=50.5 p50=20.0 p95=25.0 p99=27.0 max=27.0 over50=0 fxAvg=0.763 fxMax=1.67 verts=3997 tris=6146 allocPerFrame=188
+JS lobby frames=304 busyAvg=5.59 p50=5.02 p95=9.29 max=14.52
+JS home frames=53 busyAvg=5.53 p50=5.08 p95=9.61 max=9.78
+JS warm frames=202 busyAvg=4.75 p50=4.16 p95=7.67 max=35.98
+JS drive frames=1016 busyAvg=5.52 p50=5.20 p95=8.72 max=28.72
+JS after frames=180 busyAvg=6.47 p50=5.26 p95=9.34 max=123.28
+JS launch frames=55 busyAvg=7.34 p50=6.75 p95=12.58 max=13.14
+JS swoop frames=485 busyAvg=6.16 p50=5.81 p95=9.58 max=13.92
+JS dive frames=119 busyAvg=5.84 p50=5.43 p95=8.91 max=10.43
+JS hit frames=15 busyAvg=6.20 p50=5.57 p95=10.26 max=10.26
+JS vault frames=59 busyAvg=5.80 p50=5.56 p95=8.86 max=9.36
+JS leap frames=167 busyAvg=6.11 p50=5.59 p95=8.85 max=25.07
+JS ride frames=479 busyAvg=6.85 p50=6.17 p95=11.00 max=22.94
+JS toss frames=86 busyAvg=8.63 p50=8.50 p95=13.14 max=19.64
+
+== sky2
+UNITY lobby frames=308 fps=51.3 p50=20.0 p95=24.0 p99=28.0 max=29.0 over50=0 fxAvg=0.005 fxMax=0.04 verts=0 tris=0 allocPerFrame=0
+UNITY home frames=52 fps=51.0 p50=20.0 p95=25.0 p99=29.0 max=29.0 over50=0 fxAvg=0.005 fxMax=0.02 verts=0 tris=0 allocPerFrame=0
+UNITY warm frames=202 fps=50.4 p50=20.0 p95=25.0 p99=29.0 max=42.0 over50=0 fxAvg=0.006 fxMax=0.06 verts=0 tris=0 allocPerFrame=122
+UNITY drive frames=1018 fps=50.9 p50=20.0 p95=25.0 p99=28.0 max=35.0 over50=0 fxAvg=0.006 fxMax=0.38 verts=0 tris=0 allocPerFrame=93
+UNITY launch frames=53 fps=51.1 p50=20.0 p95=26.0 p99=29.0 max=29.0 over50=0 fxAvg=0.496 fxMax=3.00 verts=3366 tris=3312 allocPerFrame=77
+UNITY swoop frames=493 fps=51.2 p50=20.0 p95=25.0 p99=28.0 max=39.0 over50=0 fxAvg=0.310 fxMax=1.35 verts=2060 tris=1998 allocPerFrame=133
+UNITY dive frames=123 fps=51.1 p50=20.0 p95=24.0 p99=28.0 max=29.0 over50=0 fxAvg=0.244 fxMax=0.83 verts=1416 tris=1476 allocPerFrame=67
+UNITY hit frames=15 fps=53.0 p50=19.0 p95=23.0 p99=23.0 max=23.0 over50=0 fxAvg=0.832 fxMax=2.60 verts=3375 tris=3305 allocPerFrame=0
+UNITY vault frames=60 fps=50.9 p50=19.0 p95=28.0 p99=28.0 max=28.0 over50=0 fxAvg=0.609 fxMax=1.94 verts=3366 tris=3312 allocPerFrame=68
+UNITY leap frames=164 fps=49.9 p50=20.0 p95=25.0 p99=29.0 max=29.0 over50=0 fxAvg=0.622 fxMax=2.34 verts=4037 tris=5904 allocPerFrame=325
+UNITY ride frames=519 fps=50.4 p50=20.0 p95=26.0 p99=29.0 max=30.0 over50=0 fxAvg=0.624 fxMax=2.89 verts=4255 tris=6424 allocPerFrame=39
+UNITY toss frames=88 fps=50.7 p50=20.0 p95=24.0 p99=28.0 max=28.0 over50=0 fxAvg=0.677 fxMax=2.38 verts=4417 tris=6506 allocPerFrame=2188
+UNITY after frames=180 fps=49.0 p50=20.0 p95=27.0 p99=40.0 max=126.0 over50=1 fxAvg=0.031 fxMax=2.90 verts=2214 tris=2076 allocPerFrame=614
+JS lobby frames=308 busyAvg=5.57 p50=4.94 p95=9.06 max=17.28
+JS home frames=52 busyAvg=4.63 p50=4.43 p95=6.67 max=8.99
+JS launch frames=53 busyAvg=6.06 p50=4.90 p95=10.38 max=24.58
+JS warm frames=202 busyAvg=5.07 p50=4.58 p95=8.52 max=39.70
+JS drive frames=1018 busyAvg=5.19 p50=4.91 p95=8.38 max=30.52
+JS after frames=180 busyAvg=5.92 p50=5.17 p95=8.62 max=114.37
+JS swoop frames=493 busyAvg=6.06 p50=5.59 p95=9.43 max=30.16
+JS dive frames=123 busyAvg=6.38 p50=5.98 p95=9.41 max=11.86
+JS hit frames=15 busyAvg=6.99 p50=7.25 p95=10.82 max=10.82
+JS vault frames=60 busyAvg=6.79 p50=6.28 p95=10.42 max=12.00
+JS leap frames=164 busyAvg=6.15 p50=5.68 p95=9.45 max=15.89
+JS ride frames=519 busyAvg=6.49 p50=6.00 p95=9.98 max=15.48
+JS toss frames=87 busyAvg=6.80 p50=6.00 p95=10.63 max=35.52
+
+== sky3
+UNITY lobby frames=304 fps=50.5 p50=20.0 p95=24.0 p99=28.0 max=30.0 over50=0 fxAvg=0.006 fxMax=0.19 verts=0 tris=0 allocPerFrame=0
+UNITY home frames=52 fps=50.9 p50=20.0 p95=25.0 p99=28.0 max=28.0 over50=0 fxAvg=0.006 fxMax=0.02 verts=0 tris=0 allocPerFrame=0
+UNITY warm frames=204 fps=50.8 p50=20.0 p95=24.0 p99=27.0 max=38.0 over50=0 fxAvg=0.005 fxMax=0.07 verts=0 tris=0 allocPerFrame=120
+UNITY drive frames=1181 fps=59.0 p50=16.0 p95=21.0 p99=23.0 max=34.0 over50=0 fxAvg=0.005 fxMax=0.28 verts=0 tris=0 allocPerFrame=121
+UNITY launch frames=61 fps=56.6 p50=17.0 p95=22.0 p99=28.0 max=28.0 over50=0 fxAvg=0.311 fxMax=0.98 verts=3342 tris=3232 allocPerFrame=0
+UNITY swoop frames=545 fps=56.6 p50=17.0 p95=21.0 p99=25.0 max=28.0 over50=0 fxAvg=0.221 fxMax=1.22 verts=1898 tris=1878 allocPerFrame=143
+UNITY dive frames=133 fps=54.8 p50=18.0 p95=21.0 p99=24.0 max=29.0 over50=0 fxAvg=0.148 fxMax=0.48 verts=1416 tris=1476 allocPerFrame=31
+UNITY hit frames=16 fps=55.4 p50=17.0 p95=28.0 p99=28.0 max=28.0 over50=0 fxAvg=0.440 fxMax=0.76 verts=3372 tris=3304 allocPerFrame=0
+UNITY vault frames=67 fps=57.4 p50=16.0 p95=21.0 p99=23.0 max=23.0 over50=0 fxAvg=0.370 fxMax=0.94 verts=3366 tris=3312 allocPerFrame=61
+UNITY leap frames=171 fps=51.9 p50=20.0 p95=22.0 p99=23.0 max=26.0 over50=0 fxAvg=0.464 fxMax=1.24 verts=3905 tris=5778 allocPerFrame=311
+UNITY ride frames=514 fps=51.7 p50=20.0 p95=22.0 p99=24.0 max=28.0 over50=0 fxAvg=0.415 fxMax=1.12 verts=4263 tris=6480 allocPerFrame=96
+UNITY toss frames=89 fps=51.7 p50=20.0 p95=22.0 p99=26.0 max=26.0 over50=0 fxAvg=0.489 fxMax=0.85 verts=4403 tris=6562 allocPerFrame=138
+UNITY after frames=217 fps=59.8 p50=16.0 p95=17.0 p99=20.0 max=91.0 over50=1 fxAvg=0.011 fxMax=1.22 verts=2196 tris=2062 allocPerFrame=1095
+JS lobby frames=304 busyAvg=5.70 p50=5.15 p95=9.23 max=13.23
+JS home frames=52 busyAvg=5.46 p50=5.15 p95=9.48 max=10.08
+JS warm frames=204 busyAvg=5.13 p50=4.48 p95=8.98 max=33.64
+JS drive frames=1181 busyAvg=4.04 p50=3.61 p95=6.68 max=30.45
+JS launch frames=61 busyAvg=4.24 p50=4.00 p95=6.07 max=6.55
+JS after frames=217 busyAvg=3.73 p50=3.15 p95=4.30 max=86.71
+JS swoop frames=545 busyAvg=4.31 p50=4.25 p95=5.72 max=10.99
+JS dive frames=133 busyAvg=4.13 p50=4.08 p95=5.65 max=7.80
+JS hit frames=16 busyAvg=4.25 p50=4.03 p95=5.59 max=5.59
+JS vault frames=67 busyAvg=4.55 p50=4.50 p95=5.79 max=8.33
+JS leap frames=171 busyAvg=4.76 p50=4.76 p95=5.75 max=7.87
+JS ride frames=514 busyAvg=4.98 p50=4.91 p95=6.17 max=21.68
+JS toss frames=88 busyAvg=5.18 p50=5.17 p95=6.19 max=9.52
+
+== sky4
+HITCH 76 ms in start 2.55s after it began, 0 m, use 0
+HITCH 1134 ms in start 3.69s after it began, 0 m, use 0
+HITCH 90 ms in after 3.60s after it began, 597 m, use 0
+HITCH 47 ms in leap 0.27s after it began, 1269 m, use 1
+UNITY lobby frames=307 fps=51.0 p50=20.0 p95=22.0 p99=28.0 max=29.0 over50=0 fxAvg=0.004 fxMax=0.09 verts=0 tris=0 allocPerFrame=0
+UNITY home frames=52 fps=51.3 p50=20.0 p95=22.0 p99=28.0 max=28.0 over50=0 fxAvg=0.003 fxMax=0.01 verts=0 tris=0 allocPerFrame=0
+UNITY warm frames=201 fps=50.1 p50=20.0 p95=26.0 p99=29.0 max=38.0 over50=0 fxAvg=0.005 fxMax=0.15 verts=0 tris=0 allocPerFrame=122
+UNITY drive frames=1023 fps=51.1 p50=20.0 p95=24.0 p99=28.0 max=30.0 over50=0 fxAvg=0.004 fxMax=0.06 verts=0 tris=0 allocPerFrame=140
+UNITY launch frames=54 fps=50.9 p50=19.0 p95=23.0 p99=35.0 max=35.0 over50=0 fxAvg=0.415 fxMax=1.44 verts=3354 tris=3272 allocPerFrame=0
+UNITY swoop frames=496 fps=51.5 p50=20.0 p95=23.0 p99=27.0 max=30.0 over50=0 fxAvg=0.306 fxMax=1.61 verts=1982 tris=1968 allocPerFrame=124
+UNITY dive frames=127 fps=51.7 p50=20.0 p95=23.0 p99=28.0 max=29.0 over50=0 fxAvg=0.225 fxMax=0.79 verts=1416 tris=1476 allocPerFrame=129
+UNITY hit frames=15 fps=51.9 p50=20.0 p95=26.0 p99=26.0 max=26.0 over50=0 fxAvg=0.612 fxMax=1.14 verts=3363 tris=3265 allocPerFrame=0
+UNITY vault frames=63 fps=53.0 p50=19.0 p95=22.0 p99=29.0 max=29.0 over50=0 fxAvg=0.573 fxMax=1.32 verts=3360 tris=3338 allocPerFrame=65
+UNITY leap frames=165 fps=50.2 p50=20.0 p95=24.0 p99=30.0 max=47.0 over50=1 fxAvg=0.763 fxMax=1.91 verts=3873 tris=5750 allocPerFrame=372
+UNITY ride frames=499 fps=51.3 p50=20.0 p95=24.0 p99=28.0 max=31.0 over50=0 fxAvg=0.629 fxMax=1.98 verts=4239 tris=6400 allocPerFrame=33
+UNITY toss frames=89 fps=51.6 p50=20.0 p95=24.0 p99=27.0 max=27.0 over50=0 fxAvg=0.790 fxMax=2.22 verts=4375 tris=6492 allocPerFrame=184
+UNITY after frames=183 fps=50.5 p50=20.0 p95=22.0 p99=30.0 max=90.0 over50=1 fxAvg=0.015 fxMax=1.32 verts=2232 tris=2090 allocPerFrame=313
+JS lobby frames=307 busyAvg=4.39 p50=4.03 p95=6.84 max=12.64
+JS home frames=52 busyAvg=3.93 p50=3.81 p95=5.45 max=6.70
+JS warm frames=201 busyAvg=4.67 p50=4.00 p95=7.62 max=32.41
+JS drive frames=1023 busyAvg=4.23 p50=3.70 p95=7.60 max=24.99
+JS after frames=183 busyAvg=4.51 p50=3.84 p95=6.89 max=80.07
+JS hit frames=15 busyAvg=7.00 p50=6.75 p95=11.35 max=11.35
+JS launch frames=54 busyAvg=5.38 p50=4.31 p95=9.97 max=26.53
+JS swoop frames=496 busyAvg=5.34 p50=4.70 p95=8.91 max=10.61
+JS dive frames=127 busyAvg=5.93 p50=5.87 p95=8.79 max=10.34
+JS vault frames=63 busyAvg=6.72 p50=7.05 p95=9.42 max=10.14
+JS leap frames=165 busyAvg=7.10 p50=6.95 p95=9.64 max=41.94
+JS toss frames=88 busyAvg=6.64 p50=5.99 p95=10.28 max=23.85
+JS ride frames=499 busyAvg=6.81 p50=6.78 p95=9.90 max=27.38
+
+== plain1
+HITCH 54 ms in start 2.56s after it began, 0 m, use 0
+HITCH 1015 ms in start 3.58s after it began, 0 m, use 0
+UNITY lobby frames=309 fps=51.4 p50=20.0 p95=23.0 p99=26.0 max=29.0 over50=0 fxAvg=0.000 fxMax=0.00 verts=0 tris=0 allocPerFrame=0
+UNITY home frames=54 fps=52.9 p50=20.0 p95=22.0 p99=23.0 max=23.0 over50=0 fxAvg=0.000 fxMax=0.00 verts=0 tris=0 allocPerFrame=0
+UNITY warm frames=205 fps=51.0 p50=20.0 p95=23.0 p99=27.0 max=38.0 over50=0 fxAvg=0.000 fxMax=0.00 verts=0 tris=0 allocPerFrame=120
+UNITY drive frames=1026 fps=51.3 p50=20.0 p95=23.0 p99=28.0 max=33.0 over50=0 fxAvg=0.000 fxMax=0.00 verts=0 tris=0 allocPerFrame=140
+UNITY glide frames=316 fps=51.9 p50=20.0 p95=22.0 p99=27.0 max=28.0 over50=0 fxAvg=0.000 fxMax=0.00 verts=0 tris=0 allocPerFrame=830
+UNITY after frames=469 fps=51.3 p50=20.0 p95=23.0 p99=29.0 max=34.0 over50=0 fxAvg=0.000 fxMax=0.00 verts=0 tris=0 allocPerFrame=725
+JS lobby frames=309 busyAvg=4.39 p50=4.09 p95=6.67 max=14.12
+JS home frames=54 busyAvg=4.72 p50=4.09 p95=7.98 max=10.93
+JS warm frames=205 busyAvg=3.58 p50=3.09 p95=5.50 max=30.82
+JS drive frames=1026 busyAvg=3.89 p50=3.48 p95=6.42 max=30.10
+JS after frames=468 busyAvg=4.20 p50=3.75 p95=6.94 max=21.80
+JS glide frames=316 busyAvg=4.90 p50=4.25 p95=8.13 max=35.05
+
+== plain2
+HITCH 68 ms in start 2.48s after it began, 0 m, use 0
+HITCH 1159 ms in start 3.64s after it began, 0 m, use 0
+HITCH 46 ms in drive 11.13s after it began, 271 m, use 0
+UNITY lobby frames=309 fps=51.5 p50=20.0 p95=23.0 p99=27.0 max=29.0 over50=0 fxAvg=0.000 fxMax=0.00 verts=0 tris=0 allocPerFrame=0
+UNITY home frames=52 fps=50.9 p50=20.0 p95=23.0 p99=28.0 max=28.0 over50=0 fxAvg=0.000 fxMax=0.00 verts=0 tris=0 allocPerFrame=0
+UNITY warm frames=209 fps=52.1 p50=20.0 p95=22.0 p99=28.0 max=32.0 over50=0 fxAvg=0.000 fxMax=0.00 verts=0 tris=0 allocPerFrame=118
+UNITY drive frames=1019 fps=50.9 p50=20.0 p95=23.0 p99=28.0 max=46.0 over50=1 fxAvg=0.000 fxMax=0.00 verts=0 tris=0 allocPerFrame=133
+UNITY glide frames=312 fps=51.9 p50=20.0 p95=23.0 p99=28.0 max=29.0 over50=0 fxAvg=0.000 fxMax=0.00 verts=0 tris=0 allocPerFrame=840
+UNITY after frames=471 fps=51.5 p50=20.0 p95=23.0 p99=28.0 max=44.0 over50=0 fxAvg=0.000 fxMax=0.00 verts=0 tris=0 allocPerFrame=183
+JS lobby frames=309 busyAvg=4.61 p50=4.21 p95=7.53 max=10.66
+JS warm frames=209 busyAvg=3.82 p50=3.36 p95=6.17 max=27.73
+JS after frames=470 busyAvg=4.79 p50=4.30 p95=7.77 max=31.11
+JS home frames=52 busyAvg=3.24 p50=3.11 p95=4.50 max=6.03
+JS drive frames=1019 busyAvg=4.91 p50=4.75 p95=7.76 max=41.33
+JS glide frames=312 busyAvg=4.72 p50=4.09 p95=7.98 max=22.69
+
+== noskill
+HITCH 62 ms in start 2.59s after it began, 0 m, use 0
+HITCH 834 ms in start 3.42s after it began, 0 m, use 0
+HITCH 46 ms in warm 2.69s after it began, 47 m, use 0
+UNITY lobby frames=312 fps=51.9 p50=20.0 p95=24.0 p99=27.0 max=30.0 over50=0 fxAvg=0.004 fxMax=0.02 verts=0 tris=0 allocPerFrame=0
+UNITY home frames=51 fps=50.7 p50=20.0 p95=24.0 p99=27.0 max=27.0 over50=0 fxAvg=0.007 fxMax=0.07 verts=0 tris=0 allocPerFrame=0
+UNITY warm frames=205 fps=51.2 p50=20.0 p95=22.0 p99=27.0 max=46.0 over50=1 fxAvg=0.004 fxMax=0.01 verts=0 tris=0 allocPerFrame=120
+UNITY drive frames=3090 fps=51.5 p50=20.0 p95=23.0 p99=28.0 max=32.0 over50=0 fxAvg=0.004 fxMax=0.13 verts=0 tris=0 allocPerFrame=208
+JS lobby frames=312 busyAvg=4.71 p50=4.13 p95=8.58 max=16.72
+JS home frames=51 busyAvg=6.07 p50=5.80 p95=9.16 max=13.50
+JS warm frames=205 busyAvg=4.61 p50=4.03 p95=7.23 max=38.53
+JS drive frames=3089 busyAvg=4.59 p50=4.06 p95=7.86 max=30.75
+
+== count1
+UNITY lobby frames=316 fps=52.6 p50=19.0 p95=22.0 p99=28.0 max=28.0 over50=0 fxAvg=0.004 fxMax=0.06 verts=0 tris=0 allocPerFrame=0
+UNITY shop frames=754 fps=53.9 p50=18.0 p95=22.0 p99=26.0 max=109.0 over50=1 fxAvg=0.004 fxMax=0.04 verts=0 tris=0 allocPerFrame=2798
+UNITY home frames=62 fps=61.5 p50=16.0 p95=18.0 p99=19.0 max=19.0 over50=0 fxAvg=0.006 fxMax=0.19 verts=0 tris=0 allocPerFrame=0
+UNITY warm frames=244 fps=60.8 p50=16.0 p95=18.0 p99=19.0 max=49.0 over50=0 fxAvg=0.004 fxMax=0.03 verts=0 tris=0 allocPerFrame=101
+UNITY drive frames=1157 fps=57.8 p50=16.0 p95=21.0 p99=25.0 max=31.0 over50=0 fxAvg=0.005 fxMax=0.85 verts=0 tris=0 allocPerFrame=131
+UNITY launch frames=55 fps=51.7 p50=20.0 p95=23.0 p99=28.0 max=28.0 over50=0 fxAvg=0.428 fxMax=1.25 verts=3354 tris=3272 allocPerFrame=74
+UNITY swoop frames=498 fps=51.6 p50=20.0 p95=22.0 p99=28.0 max=29.0 over50=0 fxAvg=0.319 fxMax=1.29 verts=1924 tris=1906 allocPerFrame=148
+UNITY dive frames=121 fps=51.1 p50=20.0 p95=23.0 p99=28.0 max=28.0 over50=0 fxAvg=0.212 fxMax=0.68 verts=1416 tris=1476 allocPerFrame=34
+UNITY hit frames=16 fps=54.2 p50=18.0 p95=22.0 p99=22.0 max=22.0 over50=0 fxAvg=0.703 fxMax=1.70 verts=3375 tris=3340 allocPerFrame=256
+UNITY vault frames=60 fps=51.2 p50=20.0 p95=22.0 p99=27.0 max=27.0 over50=0 fxAvg=0.556 fxMax=2.00 verts=3348 tris=3298 allocPerFrame=0
+UNITY ride frames=491 fps=52.0 p50=20.0 p95=22.0 p99=26.0 max=28.0 over50=0 fxAvg=0.551 fxMax=1.87 verts=4239 tris=6400 allocPerFrame=42
+UNITY leap frames=170 fps=51.8 p50=20.0 p95=25.0 p99=29.0 max=29.0 over50=0 fxAvg=0.639 fxMax=2.25 verts=4055 tris=5918 allocPerFrame=530
+UNITY toss frames=89 fps=51.3 p50=20.0 p95=23.0 p99=26.0 max=26.0 over50=0 fxAvg=0.777 fxMax=2.07 verts=3997 tris=6146 allocPerFrame=0
+UNITY after frames=184 fps=51.4 p50=20.0 p95=24.0 p99=31.0 max=49.0 over50=0 fxAvg=0.022 fxMax=2.04 verts=2196 tris=2062 allocPerFrame=1269
+JS lobby frames=316 busyAvg=4.93 p50=4.52 p95=5.66 max=100.68 calls=95 tris=72482 uploadKB=1136.7 gpuAvg=1.349 gpuP95=3.255 gpuN=316
+JS shop frames=754 busyAvg=4.44 p50=4.24 p95=6.26 max=15.35 calls=85 tris=73746 uploadKB=1170.6 gpuAvg=1.415 gpuP95=2.935 gpuN=754
+JS home frames=62 busyAvg=3.93 p50=3.70 p95=5.51 max=6.92 calls=95 tris=72467 uploadKB=1145.1 gpuAvg=1.542 gpuP95=3.010 gpuN=62
+JS warm frames=244 busyAvg=3.52 p50=3.03 p95=5.27 max=47.01 calls=76 tris=46228 uploadKB=596.6 gpuAvg=1.432 gpuP95=2.960 gpuN=244
+JS drive frames=1157 busyAvg=3.89 p50=3.49 p95=6.22 max=21.31 calls=103 tris=45975 uploadKB=621.1 gpuAvg=1.622 gpuP95=3.345 gpuN=1157
+JS after frames=184 busyAvg=5.91 p50=5.18 p95=8.89 max=40.16 calls=144 tris=51406 uploadKB=660.5 gpuAvg=2.591 gpuP95=5.675 gpuN=184
+JS launch frames=55 busyAvg=6.04 p50=5.76 p95=8.27 max=8.75 calls=143 tris=50202 uploadKB=802.3 gpuAvg=2.768 gpuP95=6.535 gpuN=55
+JS swoop frames=498 busyAvg=5.62 p50=5.15 p95=8.82 max=16.58 calls=112 tris=44978 uploadKB=755.7 gpuAvg=2.124 gpuP95=4.495 gpuN=498
+JS hit frames=16 busyAvg=6.26 p50=5.72 p95=9.43 max=9.43 calls=137 tris=49898 uploadKB=874.1 gpuAvg=3.057 gpuP95=11.215 gpuN=16
+JS toss frames=88 busyAvg=7.08 p50=6.53 p95=10.99 max=13.85 calls=137 tris=52993 uploadKB=926.5 gpuAvg=2.358 gpuP95=5.145 gpuN=88
+JS dive frames=121 busyAvg=5.55 p50=4.88 p95=8.69 max=12.12 calls=123 tris=45970 uploadKB=716.3 gpuAvg=2.179 gpuP95=4.270 gpuN=121
+JS vault frames=60 busyAvg=6.40 p50=5.53 p95=10.37 max=12.68 calls=129 tris=47720 uploadKB=792.5 gpuAvg=2.140 gpuP95=4.810 gpuN=60
+JS leap frames=170 busyAvg=6.54 p50=5.86 p95=10.66 max=13.64 calls=159 tris=52808 uploadKB=876.6 gpuAvg=2.150 gpuP95=4.765 gpuN=170
+JS ride frames=491 busyAvg=5.99 p50=5.48 p95=9.40 max=24.95 calls=124 tris=48532 uploadKB=867.9 gpuAvg=2.125 gpuP95=4.340 gpuN=491
+
+== count2
+UNITY lobby frames=310 fps=51.6 p50=20.0 p95=22.0 p99=26.0 max=29.0 over50=0 fxAvg=0.005 fxMax=0.03 verts=0 tris=0 allocPerFrame=0
+UNITY shop frames=723 fps=51.6 p50=20.0 p95=22.0 p99=27.0 max=118.0 over50=1 fxAvg=0.005 fxMax=0.16 verts=0 tris=0 allocPerFrame=2918
+UNITY home frames=52 fps=51.0 p50=19.0 p95=23.0 p99=48.0 max=48.0 over50=0 fxAvg=0.006 fxMax=0.03 verts=0 tris=0 allocPerFrame=0
+UNITY drive frames=1078 fps=53.9 p50=18.0 p95=23.0 p99=28.0 max=35.0 over50=0 fxAvg=0.005 fxMax=0.17 verts=0 tris=0 allocPerFrame=137
+UNITY launch frames=67 fps=61.2 p50=16.0 p95=18.0 p99=19.0 max=19.0 over50=0 fxAvg=0.328 fxMax=1.06 verts=3354 tris=3272 allocPerFrame=122
+UNITY warm frames=203 fps=50.7 p50=20.0 p95=23.0 p99=29.0 max=53.0 over50=1 fxAvg=0.005 fxMax=0.02 verts=0 tris=0 allocPerFrame=121
+UNITY swoop frames=591 fps=61.4 p50=16.0 p95=17.0 p99=18.0 max=25.0 over50=0 fxAvg=0.243 fxMax=1.39 verts=2076 tris=2014 allocPerFrame=125
+UNITY hit frames=18 fps=61.0 p50=16.0 p95=18.0 p99=18.0 max=18.0 over50=0 fxAvg=0.636 fxMax=1.24 verts=3375 tris=3305 allocPerFrame=0
+UNITY dive frames=154 fps=61.6 p50=16.0 p95=17.0 p99=18.0 max=18.0 over50=0 fxAvg=0.157 fxMax=0.37 verts=1416 tris=1476 allocPerFrame=80
+UNITY leap frames=202 fps=61.5 p50=16.0 p95=17.0 p99=18.0 max=18.0 over50=0 fxAvg=0.487 fxMax=2.00 verts=3905 tris=5778 allocPerFrame=264
+UNITY vault frames=72 fps=61.8 p50=16.0 p95=17.0 p99=18.0 max=18.0 over50=0 fxAvg=0.377 fxMax=1.13 verts=3354 tris=3298 allocPerFrame=0
+UNITY ride frames=609 fps=61.2 p50=16.0 p95=18.0 p99=18.0 max=24.0 over50=0 fxAvg=0.444 fxMax=2.06 verts=4263 tris=6480 allocPerFrame=40
+UNITY toss frames=105 fps=61.1 p50=16.0 p95=17.0 p99=19.0 max=21.0 over50=0 fxAvg=0.581 fxMax=1.89 verts=4361 tris=6468 allocPerFrame=78
+UNITY after frames=219 fps=61.5 p50=16.0 p95=17.0 p99=19.0 max=25.0 over50=0 fxAvg=0.013 fxMax=1.61 verts=2196 tris=2062 allocPerFrame=243
+JS lobby frames=310 busyAvg=6.14 p50=5.42 p95=8.83 max=110.73 calls=95 tris=72752 uploadKB=1136.7 gpuAvg=2.472 gpuP95=5.145 gpuN=310
+JS shop frames=723 busyAvg=5.50 p50=4.80 p95=9.31 max=39.77 calls=85 tris=73977 uploadKB=1169.1 gpuAvg=2.674 gpuP95=5.525 gpuN=723
+JS home frames=52 busyAvg=5.48 p50=4.85 p95=9.70 max=10.14 calls=95 tris=72740 uploadKB=1146.7 gpuAvg=2.280 gpuP95=4.130 gpuN=52
+JS warm frames=203 busyAvg=5.17 p50=4.00 p95=9.28 max=51.53 calls=76 tris=46525 uploadKB=597.6 gpuAvg=2.183 gpuP95=4.210 gpuN=203
+JS drive frames=1078 busyAvg=4.52 p50=3.96 p95=8.12 max=29.02 calls=101 tris=45047 uploadKB=619.9 gpuAvg=2.264 gpuP95=4.815 gpuN=1078
+JS after frames=219 busyAvg=3.54 p50=3.28 p95=4.80 max=19.92 calls=104 tris=46351 uploadKB=623.1 gpuAvg=1.695 gpuP95=3.275 gpuN=219
+JS launch frames=67 busyAvg=4.14 p50=3.87 p95=5.39 max=14.68 calls=131 tris=52244 uploadKB=787.2 gpuAvg=2.104 gpuP95=3.270 gpuN=67
+JS swoop frames=591 busyAvg=4.06 p50=3.79 p95=5.69 max=20.05 calls=103 tris=46778 uploadKB=745.6 gpuAvg=2.026 gpuP95=3.640 gpuN=591
+JS hit frames=18 busyAvg=5.12 p50=5.22 p95=6.78 max=6.78 calls=108 tris=47370 uploadKB=854.8 gpuAvg=2.685 gpuP95=4.295 gpuN=18
+JS ride frames=609 busyAvg=4.41 p50=4.09 p95=6.59 max=20.97 calls=121 tris=48526 uploadKB=865.4 gpuAvg=2.352 gpuP95=3.950 gpuN=609
+JS dive frames=154 busyAvg=4.07 p50=3.76 p95=6.36 max=9.20 calls=104 tris=45906 uploadKB=702.9 gpuAvg=2.108 gpuP95=3.900 gpuN=154
+JS vault frames=72 busyAvg=4.03 p50=3.79 p95=5.50 max=9.19 calls=113 tris=45934 uploadKB=775.1 gpuAvg=2.242 gpuP95=4.040 gpuN=72
+JS leap frames=202 busyAvg=4.15 p50=3.91 p95=5.54 max=10.39 calls=108 tris=51446 uploadKB=830.6 gpuAvg=2.116 gpuP95=4.225 gpuN=202
+JS toss frames=104 busyAvg=4.88 p50=4.47 p95=7.17 max=18.26 calls=140 tris=53312 uploadKB=933.9 gpuAvg=2.518 gpuP95=3.845 gpuN=104
+
+== slow4
+UNITY lobby frames=208 fps=34.6 p50=28.0 p95=35.0 p99=42.0 max=43.0 over50=0 fxAvg=0.026 fxMax=1.74 verts=0 tris=0 allocPerFrame=0
+UNITY home frames=34 fps=33.8 p50=29.0 p95=36.0 p99=36.0 max=36.0 over50=0 fxAvg=0.022 fxMax=0.17 verts=0 tris=0 allocPerFrame=0
+UNITY warm frames=162 fps=40.4 p50=25.0 p95=33.0 p99=44.0 max=44.0 over50=0 fxAvg=0.021 fxMax=0.38 verts=0 tris=0 allocPerFrame=152
+UNITY drive frames=813 fps=40.6 p50=24.0 p95=31.0 p99=37.0 max=72.0 over50=1 fxAvg=0.019 fxMax=0.21 verts=0 tris=0 allocPerFrame=176
+UNITY launch frames=32 fps=30.6 p50=31.0 p95=43.0 p99=45.0 max=45.0 over50=0 fxAvg=1.526 fxMax=2.37 verts=3342 tris=3232 allocPerFrame=128
+UNITY swoop frames=315 fps=32.7 p50=29.0 p95=41.0 p99=49.0 max=53.0 over50=1 fxAvg=1.009 fxMax=2.90 verts=1856 tris=1846 allocPerFrame=221
+UNITY dive frames=80 fps=33.0 p50=29.0 p95=38.0 p99=45.0 max=45.0 over50=0 fxAvg=0.700 fxMax=1.43 verts=1404 tris=1436 allocPerFrame=102
+UNITY hit frames=8 fps=26.2 p50=38.0 p95=41.0 p99=41.0 max=41.0 over50=0 fxAvg=2.833 fxMax=4.64 verts=3375 tris=3341 allocPerFrame=0
+UNITY vault frames=39 fps=33.2 p50=29.0 p95=38.0 p99=40.0 max=40.0 over50=0 fxAvg=1.426 fxMax=3.83 verts=3252 tris=3200 allocPerFrame=105
+UNITY leap frames=106 fps=32.1 p50=30.0 p95=40.0 p99=46.0 max=46.0 over50=0 fxAvg=2.033 fxMax=5.01 verts=4037 tris=5904 allocPerFrame=502
+UNITY ride frames=316 fps=32.7 p50=29.0 p95=40.0 p99=45.0 max=46.0 over50=0 fxAvg=1.756 fxMax=4.74 verts=4239 tris=6400 allocPerFrame=26
+UNITY toss frames=54 fps=30.7 p50=30.0 p95=44.0 p99=71.0 max=71.0 over50=2 fxAvg=2.068 fxMax=3.68 verts=4249 tris=6402 allocPerFrame=379
+UNITY after frames=147 fps=39.7 p50=24.0 p95=32.0 p99=57.0 max=128.0 over50=2 fxAvg=0.078 fxMax=6.05 verts=2214 tris=2076 allocPerFrame=390
+JS lobby frames=208 busyAvg=21.54 p50=20.69 p95=27.24 max=35.57
+JS home frames=34 busyAvg=22.27 p50=21.95 p95=27.13 max=28.80
+JS warm frames=162 busyAvg=17.73 p50=17.09 p95=23.64 max=50.45
+JS drive frames=813 busyAvg=17.70 p50=17.03 p95=24.30 max=66.39
+JS after frames=147 busyAvg=18.13 p50=16.85 p95=22.89 max=121.81
+JS launch frames=32 busyAvg=25.47 p50=23.84 p95=34.51 max=35.18
+JS swoop frames=315 busyAvg=23.56 p50=22.85 p95=32.80 max=45.36
+JS dive frames=80 busyAvg=23.25 p50=21.88 p95=32.91 max=38.83
+JS hit frames=8 busyAvg=29.16 p50=28.63 p95=37.20 max=37.20
+JS vault frames=39 busyAvg=22.68 p50=22.24 p95=27.34 max=35.86
+JS leap frames=106 busyAvg=23.99 p50=22.90 p95=33.61 max=42.62
+JS ride frames=316 busyAvg=23.45 p50=23.04 p95=30.90 max=42.30
+JS toss frames=53 busyAvg=25.51 p50=23.05 p95=45.76 max=86.35
+
+== slow4b
+UNITY lobby frames=195 fps=32.5 p50=29.0 p95=41.0 p99=44.0 max=48.0 over50=1 fxAvg=0.022 fxMax=0.22 verts=0 tris=0 allocPerFrame=0
+UNITY home frames=35 fps=34.3 p50=28.0 p95=35.0 p99=35.0 max=35.0 over50=0 fxAvg=0.018 fxMax=0.17 verts=0 tris=0 allocPerFrame=0
+UNITY warm frames=131 fps=32.7 p50=28.0 p95=44.0 p99=59.0 max=93.0 over50=5 fxAvg=0.030 fxMax=0.81 verts=0 tris=0 allocPerFrame=313
+UNITY drive frames=746 fps=37.3 p50=26.0 p95=38.0 p99=47.0 max=66.0 over50=9 fxAvg=0.020 fxMax=0.28 verts=0 tris=0 allocPerFrame=137
+UNITY launch frames=30 fps=28.9 p50=34.0 p95=47.0 p99=47.0 max=47.0 over50=2 fxAvg=1.639 fxMax=3.09 verts=3342 tris=3232 allocPerFrame=546
+UNITY swoop frames=321 fps=33.1 p50=29.0 p95=40.0 p99=52.0 max=61.0 over50=6 fxAvg=1.055 fxMax=4.46 verts=1886 tris=1888 allocPerFrame=242
+UNITY dive frames=81 fps=32.5 p50=28.0 p95=44.0 p99=62.0 max=62.0 over50=4 fxAvg=0.680 fxMax=1.42 verts=1416 tris=1476 allocPerFrame=101
+UNITY hit frames=9 fps=28.5 p50=36.0 p95=45.0 p99=45.0 max=45.0 over50=0 fxAvg=3.313 fxMax=6.22 verts=3381 tris=3343 allocPerFrame=455
+UNITY vault frames=33 fps=27.5 p50=35.0 p95=47.0 p99=51.0 max=51.0 over50=3 fxAvg=2.244 fxMax=5.23 verts=3354 tris=3272 allocPerFrame=124
+UNITY leap frames=115 fps=34.7 p50=28.0 p95=37.0 p99=39.0 max=46.0 over50=1 fxAvg=1.883 fxMax=6.97 verts=4055 tris=5918 allocPerFrame=463
+UNITY ride frames=291 fps=27.6 p50=34.0 p95=55.0 p99=71.0 max=75.0 over50=48 fxAvg=2.382 fxMax=9.03 verts=4263 tris=6480 allocPerFrame=282
+UNITY toss frames=46 fps=26.5 p50=37.0 p95=48.0 p99=52.0 max=52.0 over50=5 fxAvg=2.443 fxMax=4.20 verts=4261 tris=6392 allocPerFrame=267
+UNITY after frames=125 fps=33.4 p50=28.0 p95=42.0 p99=62.0 max=148.0 over50=4 fxAvg=0.103 fxMax=8.93 verts=2196 tris=2062 allocPerFrame=786
+JS lobby frames=195 busyAvg=23.63 p50=22.68 p95=33.38 max=38.69
+JS home frames=35 busyAvg=22.98 p50=22.47 p95=28.34 max=42.81
+JS warm frames=131 busyAvg=23.46 p50=21.03 p95=40.91 max=78.60
+JS drive frames=746 busyAvg=19.95 p50=18.42 p95=30.88 max=55.29
+JS after frames=125 busyAvg=22.78 p50=20.86 p95=32.93 max=142.11
+JS launch frames=30 busyAvg=27.39 p50=26.51 p95=37.75 max=38.51
+JS swoop frames=321 busyAvg=22.98 p50=21.85 p95=32.94 max=51.52
+JS dive frames=81 busyAvg=23.65 p50=21.25 p95=39.67 max=56.46
+JS hit frames=9 busyAvg=30.42 p50=32.38 p95=41.19 max=41.19
+JS vault frames=33 busyAvg=29.20 p50=28.03 p95=40.45 max=41.05
+JS leap frames=115 busyAvg=21.27 p50=20.45 p95=29.13 max=33.16
+JS ride frames=291 busyAvg=29.35 p50=26.41 p95=49.42 max=70.00
+JS toss frames=45 busyAvg=30.86 p50=30.82 p95=41.41 max=71.10
+
+== slow4c
+UNITY lobby frames=180 fps=29.9 p50=32.0 p95=48.0 p99=56.0 max=69.0 over50=15 fxAvg=0.023 fxMax=0.59 verts=0 tris=0 allocPerFrame=137
+UNITY home frames=29 fps=28.8 p50=34.0 p95=52.0 p99=60.0 max=60.0 over50=5 fxAvg=0.027 fxMax=0.17 verts=0 tris=0 allocPerFrame=141
+UNITY warm frames=133 fps=33.2 p50=28.0 p95=45.0 p99=51.0 max=81.0 over50=6 fxAvg=0.025 fxMax=0.78 verts=0 tris=0 allocPerFrame=277
+UNITY drive frames=693 fps=34.6 p50=28.0 p95=37.0 p99=47.0 max=65.0 over50=7 fxAvg=0.023 fxMax=2.39 verts=0 tris=0 allocPerFrame=148
+UNITY launch frames=31 fps=29.9 p50=35.0 p95=43.0 p99=43.0 max=43.0 over50=0 fxAvg=1.740 fxMax=3.53 verts=3342 tris=3232 allocPerFrame=132
+UNITY swoop frames=287 fps=29.4 p50=33.0 p95=46.0 p99=61.0 max=67.0 over50=18 fxAvg=1.347 fxMax=7.38 verts=1874 tris=1854 allocPerFrame=285
+UNITY dive frames=73 fps=29.2 p50=34.0 p95=47.0 p99=50.0 max=50.0 over50=4 fxAvg=0.878 fxMax=3.08 verts=1416 tris=1476 allocPerFrame=112
+UNITY hit frames=7 fps=21.3 p50=50.0 p95=63.0 p99=63.0 max=63.0 over50=4 fxAvg=3.748 fxMax=12.46 verts=3366 tris=3302 allocPerFrame=585
+UNITY vault frames=30 fps=25.3 p50=38.0 p95=54.0 p99=56.0 max=56.0 over50=6 fxAvg=2.104 fxMax=5.83 verts=3354 tris=3272 allocPerFrame=273
+UNITY leap frames=94 fps=28.4 p50=35.0 p95=43.0 p99=48.0 max=48.0 over50=1 fxAvg=2.762 fxMax=6.69 verts=4055 tris=5918 allocPerFrame=871
+UNITY ride frames=276 fps=27.4 p50=35.0 p95=54.0 p99=64.0 max=67.0 over50=32 fxAvg=2.121 fxMax=10.02 verts=4247 tris=6412 allocPerFrame=267
+UNITY toss frames=44 fps=25.4 p50=35.0 p95=67.0 p99=78.0 max=78.0 over50=7 fxAvg=2.831 fxMax=8.90 verts=4267 tris=6416 allocPerFrame=186
+UNITY after frames=109 fps=29.1 p50=32.0 p95=49.0 p99=76.0 max=172.0 over50=9 fxAvg=0.168 fxMax=13.07 verts=2400 tris=2244 allocPerFrame=2706
+JS lobby frames=180 busyAvg=26.54 p50=23.99 p95=41.02 max=62.96
+JS home frames=29 busyAvg=28.18 p50=25.27 p95=48.61 max=54.24
+JS warm frames=133 busyAvg=22.97 p50=21.24 p95=37.72 max=61.45
+JS drive frames=693 busyAvg=21.55 p50=20.59 p95=29.21 max=55.34
+JS after frames=109 busyAvg=27.22 p50=24.64 p95=42.11 max=163.39
+JS launch frames=31 busyAvg=25.80 p50=25.62 p95=33.14 max=36.71
+JS swoop frames=287 busyAvg=27.05 p50=25.53 p95=39.53 max=80.28
+JS dive frames=73 busyAvg=27.02 p50=24.90 p95=39.44 max=65.73
+JS hit frames=7 busyAvg=36.33 p50=31.77 p95=58.58 max=58.58
+JS vault frames=30 busyAvg=31.67 p50=28.94 p95=47.86 max=55.30
+JS leap frames=94 busyAvg=28.46 p50=27.56 p95=36.90 max=41.19
+JS ride frames=276 busyAvg=29.95 p50=28.42 p95=46.37 max=58.35
+JS toss frames=43 busyAvg=31.86 p50=28.87 p95=57.11 max=71.42
+
+== slow4plain
+UNITY lobby frames=194 fps=32.2 p50=28.0 p95=49.0 p99=76.0 max=80.0 over50=13 fxAvg=0.000 fxMax=0.00 verts=0 tris=0 allocPerFrame=127
+UNITY home frames=36 fps=35.7 p50=28.0 p95=34.0 p99=35.0 max=35.0 over50=0 fxAvg=0.000 fxMax=0.00 verts=0 tris=0 allocPerFrame=0
+UNITY warm frames=146 fps=36.4 p50=26.0 p95=44.0 p99=63.0 max=67.0 over50=6 fxAvg=0.000 fxMax=0.00 verts=0 tris=0 allocPerFrame=196
+UNITY drive frames=732 fps=36.6 p50=26.0 p95=42.0 p99=56.0 max=64.0 over50=21 fxAvg=0.000 fxMax=0.00 verts=0 tris=0 allocPerFrame=229
+UNITY glide frames=224 fps=37.1 p50=27.0 p95=40.0 p99=48.0 max=53.0 over50=4 fxAvg=0.000 fxMax=0.00 verts=0 tris=0 allocPerFrame=256
+UNITY after frames=320 fps=34.7 p50=27.0 p95=46.0 p99=56.0 max=71.0 over50=21 fxAvg=0.000 fxMax=0.00 verts=0 tris=0 allocPerFrame=998
+JS lobby frames=194 busyAvg=23.64 p50=20.06 p95=40.23 max=69.83
+JS home frames=36 busyAvg=21.06 p50=19.84 p95=26.25 max=35.24
+JS warm frames=146 busyAvg=20.58 p50=18.23 p95=32.21 max=67.09
+JS drive frames=732 busyAvg=20.48 p50=18.34 p95=34.25 max=57.72
+JS after frames=319 busyAvg=21.72 p50=19.12 p95=38.39 max=82.53
+JS glide frames=224 busyAvg=20.28 p50=18.74 p95=33.02 max=53.52
+
+== slow6b
+UNITY lobby frames=107 fps=17.7 p50=53.0 p95=91.0 p99=101.0 max=139.0 over50=79 fxAvg=0.034 fxMax=0.41 verts=0 tris=0 allocPerFrame=842
+UNITY home frames=20 fps=19.3 p50=50.0 p95=62.0 p99=66.0 max=66.0 over50=17 fxAvg=0.067 fxMax=0.19 verts=0 tris=0 allocPerFrame=819
+UNITY warm frames=82 fps=20.3 p50=46.0 p95=69.0 p99=139.0 max=139.0 over50=45 fxAvg=0.029 fxMax=0.31 verts=0 tris=0 allocPerFrame=1049
+UNITY drive frames=426 fps=21.3 p50=46.0 p95=67.0 p99=85.0 max=106.0 over50=218 fxAvg=0.046 fxMax=1.82 verts=0 tris=0 allocPerFrame=952
+UNITY launch frames=22 fps=17.8 p50=55.0 p95=73.0 p99=86.0 max=86.0 over50=19 fxAvg=2.773 fxMax=4.58 verts=4032 tris=3770 allocPerFrame=1303
+UNITY swoop frames=203 fps=17.5 p50=57.0 p95=81.0 p99=100.0 max=107.0 over50=169 fxAvg=2.008 fxMax=6.86 verts=1876 tris=1846 allocPerFrame=1352
+UNITY dive frames=50 fps=17.1 p50=56.0 p95=82.0 p99=98.0 max=98.0 over50=44 fxAvg=1.503 fxMax=5.01 verts=1416 tris=1476 allocPerFrame=2540
+UNITY hit frames=6 fps=16.4 p50=62.0 p95=68.0 p99=68.0 max=68.0 over50=6 fxAvg=4.147 fxMax=7.00 verts=3354 tris=3262 allocPerFrame=2048
+UNITY vault frames=24 fps=16.8 p50=57.0 p95=75.0 p99=88.0 max=88.0 over50=24 fxAvg=3.148 fxMax=7.38 verts=3354 tris=3298 allocPerFrame=1195
+UNITY leap frames=67 fps=17.2 p50=58.0 p95=73.0 p99=84.0 max=84.0 over50=63 fxAvg=4.144 fxMax=7.97 verts=3905 tris=5778 allocPerFrame=1406
+UNITY ride frames=192 fps=15.9 p50=60.0 p95=91.0 p99=111.0 max=121.0 over50=182 fxAvg=3.542 fxMax=8.76 verts=4269 tris=6538 allocPerFrame=1557
+UNITY toss frames=26 fps=13.7 p50=68.0 p95=128.0 p99=130.0 max=130.0 over50=26 fxAvg=4.563 fxMax=9.44 verts=4003 tris=6164 allocPerFrame=8507
+UNITY after frames=65 fps=16.6 p50=51.0 p95=102.0 p99=271.0 max=271.0 over50=50 fxAvg=0.335 fxMax=15.34 verts=3738 tris=3518 allocPerFrame=1827
+JS lobby frames=107 busyAvg=49.83 p50=47.39 p95=84.61 max=121.85
+JS home frames=20 busyAvg=48.27 p50=45.36 p95=59.69 max=88.23
+JS warm frames=82 busyAvg=42.49 p50=39.19 p95=56.20 max=113.86
+JS drive frames=426 busyAvg=40.27 p50=38.87 p95=57.78 max=81.94
+JS after frames=65 busyAvg=52.75 p50=46.23 p95=74.00 max=256.96
+JS launch frames=22 busyAvg=47.52 p50=46.61 p95=75.64 max=76.57
+JS swoop frames=203 busyAvg=50.49 p50=49.80 p95=72.91 max=92.53
+JS dive frames=50 busyAvg=51.66 p50=50.81 p95=74.17 max=82.29
+JS hit frames=6 busyAvg=55.01 p50=55.14 p95=60.61 max=60.61
+JS vault frames=24 busyAvg=53.06 p50=52.64 p95=59.15 max=73.90
+JS leap frames=67 busyAvg=51.76 p50=52.04 p95=65.20 max=72.30
+JS ride frames=192 busyAvg=56.08 p50=53.70 p95=80.09 max=125.81
+JS toss frames=25 busyAvg=64.52 p50=57.66 p95=108.88 max=119.47
+
+== ab_old1 (before the fixes, alternating with the next ones)
+HITCH 115 ms in start 2.58s after it began, 0 m, use 0
+HITCH 1165 ms in start 3.75s after it began, 0 m, use 0
+HITCH 144 ms in after 3.66s after it began, 313 m, use 0
+JS start frames=530 busyAvg=6.22 p50=0.87 p95=9.53 max=1362.57
+JS lobby frames=310 busyAvg=6.36 p50=6.11 p95=9.49 max=13.64
+JS home frames=51 busyAvg=7.75 p50=7.67 p95=9.75 max=13.99
+JS warm frames=203 busyAvg=4.52 p50=3.99 p95=6.90 max=30.56
+JS drive frames=408 busyAvg=5.88 p50=5.95 p95=7.77 max=13.73
+JS after frames=181 busyAvg=7.10 p50=6.08 p95=8.58 max=136.37
+JS launch frames=26 busyAvg=4.08 p50=3.78 p95=5.39 max=6.11
+JS swoop frames=248 busyAvg=6.28 p50=6.71 p95=8.50 max=9.48
+JS dive frames=65 busyAvg=6.47 p50=6.66 p95=8.85 max=9.81
+JS hit frames=8 busyAvg=4.28 p50=4.20 p95=5.48 max=5.48
+JS vault frames=30 busyAvg=4.96 p50=4.39 p95=7.74 max=9.05
+JS leap frames=84 busyAvg=5.47 p50=4.84 p95=8.38 max=9.40
+JS ride frames=240 busyAvg=7.08 p50=7.34 p95=9.09 max=10.92
+JS toss frames=43 busyAvg=7.97 p50=8.06 p95=9.43 max=10.00
+
+== ab_new1 (after)
+HITCH 100 ms in start 2.54s after it began, 0 m, use 0
+HITCH 1135 ms in start 3.67s after it began, 0 m, use 0
+HITCH 50 ms in after 3.56s after it began, 308 m, use 0
+JS lobby frames=313 busyAvg=5.73 p50=5.02 p95=9.09 max=11.53
+JS start frames=532 busyAvg=5.32 p50=0.55 p95=7.99 max=1296.41
+JS home frames=52 busyAvg=5.73 p50=5.38 p95=9.39 max=11.55
+JS dive frames=64 busyAvg=6.23 p50=6.45 p95=8.44 max=8.69
+JS warm frames=207 busyAvg=4.40 p50=3.73 p95=7.06 max=31.63
+JS drive frames=413 busyAvg=4.97 p50=4.87 p95=7.48 max=9.29
+JS after frames=181 busyAvg=6.12 p50=6.00 p95=8.39 max=40.59
+JS launch frames=27 busyAvg=7.25 p50=7.35 p95=9.23 max=9.33
+JS swoop frames=247 busyAvg=6.50 p50=6.78 p95=8.67 max=13.71
+JS vault frames=31 busyAvg=7.45 p50=7.53 p95=9.39 max=9.86
+JS ride frames=245 busyAvg=6.84 p50=7.08 p95=9.47 max=11.37
+JS hit frames=7 busyAvg=9.08 p50=8.75 p95=10.84 max=10.84
+JS leap frames=85 busyAvg=6.98 p50=7.45 p95=9.06 max=9.43
+JS toss frames=44 busyAvg=5.37 p50=5.06 p95=8.19 max=10.03
+
+== ab_old2 (before)
+HITCH 101 ms in start 2.56s after it began, 0 m, use 0
+HITCH 1173 ms in start 3.73s after it began, 0 m, use 0
+HITCH 57 ms in warm 2.69s after it began, 47 m, use 0
+HITCH 86 ms in after 3.60s after it began, 287 m, use 0
+JS start frames=527 busyAvg=5.97 p50=0.79 p95=9.13 max=1347.82
+JS lobby frames=313 busyAvg=5.77 p50=5.13 p95=9.30 max=13.61
+JS home frames=52 busyAvg=5.86 p50=5.22 p95=8.98 max=9.97
+JS warm frames=203 busyAvg=5.45 p50=4.90 p95=8.06 max=53.98
+JS drive frames=449 busyAvg=3.92 p50=3.43 p95=6.84 max=11.06
+JS after frames=216 busyAvg=4.14 p50=3.63 p95=5.44 max=80.34
+JS launch frames=32 busyAvg=3.33 p50=3.11 p95=4.16 max=7.99
+JS swoop frames=295 busyAvg=4.47 p50=4.28 p95=6.50 max=11.30
+JS dive frames=79 busyAvg=3.52 p50=3.33 p95=5.13 max=5.58
+JS hit frames=9 busyAvg=4.27 p50=4.17 p95=5.73 max=5.73
+JS vault frames=36 busyAvg=4.19 p50=3.94 p95=5.61 max=5.93
+JS leap frames=102 busyAvg=4.07 p50=3.84 p95=5.72 max=6.87
+JS ride frames=289 busyAvg=4.23 p50=4.04 p95=6.11 max=8.77
+JS toss frames=52 busyAvg=3.48 p50=3.38 p95=4.13 max=5.38
+
+== ab_new2 (after)
+HITCH 52 ms in start 2.54s after it began, 0 m, use 0
+HITCH 837 ms in start 3.37s after it began, 0 m, use 0
+HITCH 61 ms in after 3.57s after it began, 288 m, use 0
+JS start frames=599 busyAvg=4.56 p50=3.25 p95=7.94 max=946.15
+JS home frames=62 busyAvg=4.63 p50=4.07 p95=9.11 max=10.03
+JS warm frames=245 busyAvg=3.59 p50=3.24 p95=5.34 max=21.05
+JS drive frames=492 busyAvg=3.86 p50=3.68 p95=5.53 max=9.14
+JS after frames=215 busyAvg=4.48 p50=3.94 p95=7.45 max=54.22
+JS lobby frames=370 busyAvg=4.32 p50=3.86 p95=7.27 max=13.24
+JS swoop frames=296 busyAvg=4.26 p50=4.03 p95=6.17 max=9.38
+JS hit frames=9 busyAvg=4.14 p50=3.98 p95=5.42 max=5.42
+JS vault frames=36 busyAvg=4.25 p50=3.81 p95=6.91 max=6.98
+JS launch frames=32 busyAvg=5.19 p50=4.36 p95=9.26 max=9.38
+JS dive frames=78 busyAvg=4.36 p50=4.15 p95=6.03 max=6.84
+JS leap frames=101 busyAvg=4.09 p50=3.77 p95=6.11 max=7.53
+JS ride frames=288 busyAvg=4.28 p50=3.98 p95=6.36 max=10.36
+JS toss frames=52 busyAvg=5.06 p50=5.14 p95=6.45 max=6.50
+
+== new1 (after)
+HITCH 110 ms in start 2.66s after it began, 0 m, use 0
+HITCH 1197 ms in start 3.85s after it began, 0 m, use 0
+HITCH 50 ms in warm 2.68s after it began, 47 m, use 0
+HITCH 56 ms in drive 10.71s after it began, 263 m, use 0
+HITCH 47 ms in after 3.56s after it began, 598 m, use 0
+JS start frames=527 busyAvg=6.25 p50=0.83 p95=9.29 max=1405.82
+JS launch frames=54 busyAvg=7.58 p50=7.91 p95=9.63 max=14.63
+JS lobby frames=310 busyAvg=6.16 p50=5.95 p95=9.52 max=11.94
+JS home frames=53 busyAvg=6.22 p50=6.45 p95=8.77 max=9.21
+JS warm frames=201 busyAvg=5.58 p50=5.33 p95=7.84 max=48.63
+JS drive frames=1025 busyAvg=5.72 p50=5.79 p95=8.22 max=48.71
+JS after frames=180 busyAvg=6.82 p50=6.81 p95=8.27 max=37.75
+JS dive frames=128 busyAvg=6.08 p50=5.78 p95=8.69 max=22.88
+JS hit frames=16 busyAvg=8.03 p50=7.94 p95=10.27 max=10.27
+JS vault frames=60 busyAvg=6.79 p50=6.87 p95=9.52 max=10.89
+JS ride frames=507 busyAvg=7.07 p50=7.24 p95=9.97 max=16.92
+JS toss frames=89 busyAvg=8.14 p50=8.23 p95=10.61 max=28.18
+JS swoop frames=493 busyAvg=6.16 p50=5.84 p95=8.94 max=24.42
+JS leap frames=173 busyAvg=7.34 p50=7.62 p95=9.85 max=10.29
+
+== new2 (after)
+HITCH 105 ms in start 2.60s after it began, 0 m, use 0
+HITCH 1218 ms in start 3.81s after it began, 0 m, use 0
+HITCH 49 ms in warm 2.68s after it began, 47 m, use 0
+HITCH 48 ms in drive 10.77s after it began, 264 m, use 0
+JS start frames=525 busyAvg=6.40 p50=0.85 p95=9.52 max=1423.86
+JS lobby frames=308 busyAvg=6.13 p50=5.89 p95=9.26 max=12.72
+JS home frames=54 busyAvg=6.49 p50=6.25 p95=9.00 max=12.20
+JS warm frames=205 busyAvg=5.23 p50=4.53 p95=7.89 max=49.48
+JS drive frames=1033 busyAvg=5.72 p50=5.73 p95=7.81 max=43.81
+JS after frames=179 busyAvg=6.83 p50=6.48 p95=8.95 max=39.14
+JS swoop frames=498 busyAvg=6.46 p50=6.64 p95=8.80 max=25.62
+JS launch frames=56 busyAvg=7.30 p50=7.15 p95=11.33 max=15.13
+JS dive frames=124 busyAvg=7.34 p50=7.42 p95=9.20 max=10.86
+JS hit frames=16 busyAvg=7.11 p50=6.84 p95=9.71 max=9.71
+JS vault frames=60 busyAvg=7.29 p50=7.67 p95=9.33 max=9.99
+JS leap frames=166 busyAvg=6.40 p50=6.15 p95=9.38 max=10.07
+JS ride frames=493 busyAvg=7.61 p50=7.91 p95=9.84 max=13.44
+JS toss frames=88 busyAvg=7.69 p50=8.16 p95=10.70 max=13.70
+
+== new3 (after)
+HITCH 97 ms in start 2.60s after it began, 0 m, use 0
+HITCH 1289 ms in start 3.89s after it began, 0 m, use 0
+JS warm frames=203 busyAvg=5.59 p50=5.30 p95=8.07 max=33.63
+JS start frames=519 busyAvg=6.64 p50=0.84 p95=9.54 max=1481.76
+JS lobby frames=310 busyAvg=6.09 p50=5.93 p95=8.89 max=11.70
+JS home frames=53 busyAvg=6.41 p50=6.13 p95=10.33 max=10.47
+JS drive frames=1024 busyAvg=5.81 p50=5.79 p95=7.94 max=32.66
+JS after frames=185 busyAvg=6.75 p50=6.80 p95=9.10 max=40.17
+JS launch frames=56 busyAvg=8.00 p50=8.12 p95=9.94 max=10.03
+JS dive frames=129 busyAvg=7.03 p50=7.31 p95=8.77 max=10.35
+JS vault frames=60 busyAvg=5.74 p50=5.45 p95=8.48 max=9.81
+JS leap frames=169 busyAvg=6.98 p50=7.02 p95=9.72 max=11.88
+JS toss frames=87 busyAvg=6.48 p50=6.11 p95=9.83 max=11.20
+JS swoop frames=500 busyAvg=6.88 p50=7.12 p95=9.02 max=10.59
+JS hit frames=16 busyAvg=5.43 p50=5.25 p95=7.86 max=7.86
+JS ride frames=492 busyAvg=7.93 p50=8.03 p95=10.16 max=32.23
+
+== fixB (after, ramp=1)
+HITCH 81 ms in start 2.55s after it began, 0 m, use 0
+HITCH 1202 ms in start 3.76s after it began, 0 m, use 0
+HITCH 47 ms in warm 2.68s after it began, 47 m, use 0
+PIERCED 0 prop-frames
+JS start frames=531 busyAvg=6.24 p50=0.84 p95=9.28 max=1372.99
+JS warm frames=201 busyAvg=5.36 p50=4.64 p95=8.06 max=44.65
+JS after frames=181 busyAvg=5.65 p50=5.31 p95=7.63 max=38.88
+JS swoop frames=250 busyAvg=5.96 p50=5.68 p95=9.61 max=12.74
+JS dive frames=66 busyAvg=4.98 p50=4.27 p95=7.48 max=11.34
+JS vault frames=30 busyAvg=7.03 p50=7.19 p95=8.99 max=9.30
+JS lobby frames=309 busyAvg=6.10 p50=5.77 p95=8.89 max=11.44
+JS home frames=52 busyAvg=6.76 p50=6.36 p95=9.90 max=12.14
+JS drive frames=208 busyAvg=5.90 p50=5.88 p95=7.91 max=10.06
+JS launch frames=29 busyAvg=7.21 p50=7.07 p95=10.11 max=12.84
+JS hit frames=8 busyAvg=6.10 p50=5.73 p95=8.22 max=8.22
+JS ride frames=244 busyAvg=7.77 p50=8.10 p95=10.44 max=12.45
+JS leap frames=83 busyAvg=6.80 p50=7.08 p95=9.84 max=15.07
+JS toss frames=43 busyAvg=7.63 p50=7.80 p95=9.02 max=10.38
+
+== t_old1 (before compressing images and preparing effect shaders, alternating with the next ones)
+HITCH 86 ms in start 2.62s after it began, 0 m, use 0
+HITCH 1117 ms in start 3.73s after it began, 0 m, use 0
+JS lobby frames=309 busyAvg=5.54 p50=5.08 p95=9.58 max=16.74
+JS start frames=527 busyAvg=5.55 p50=0.82 p95=8.55 max=1298.50
+JS home frames=53 busyAvg=5.72 p50=5.19 p95=10.17 max=12.39
+JS after frames=181 busyAvg=4.81 p50=4.14 p95=8.87 max=29.83
+JS swoop frames=249 busyAvg=6.01 p50=5.49 p95=10.09 max=11.74
+JS dive frames=65 busyAvg=5.74 p50=5.45 p95=10.13 max=11.99
+JS hit frames=7 busyAvg=8.59 p50=8.56 p95=14.09 max=14.09
+JS leap frames=84 busyAvg=6.38 p50=6.12 p95=10.77 max=13.58
+JS ride frames=263 busyAvg=6.63 p50=6.03 p95=10.69 max=14.11
+JS warm frames=209 busyAvg=5.48 p50=4.74 p95=9.44 max=40.16
+JS drive frames=254 busyAvg=4.84 p50=4.47 p95=8.59 max=10.19
+JS launch frames=27 busyAvg=5.51 p50=5.46 p95=7.54 max=12.86
+JS vault frames=30 busyAvg=7.00 p50=6.47 p95=10.91 max=10.98
+JS toss frames=42 busyAvg=7.61 p50=6.19 p95=12.74 max=14.43
+
+== t_new1 (after)
+HITCH 79 ms in start 2.54s after it began, 0 m, use 0
+HITCH 1196 ms in start 3.74s after it began, 0 m, use 0
+HITCH 63 ms in start 3.99s after it began, 0 m, use 0
+HITCH 49 ms in start 4.08s after it began, 0 m, use 0
+HITCH 48 ms in start 4.12s after it began, 0 m, use 0
+HITCH 49 ms in start 4.20s after it began, 0 m, use 0
+JS start frames=519 busyAvg=6.71 p50=1.17 p95=11.47 max=1356.57
+JS warm frames=203 busyAvg=4.96 p50=4.32 p95=9.41 max=11.96
+JS drive frames=255 busyAvg=4.77 p50=4.45 p95=8.25 max=11.50
+JS lobby frames=308 busyAvg=5.48 p50=4.88 p95=10.39 max=12.90
+JS home frames=52 busyAvg=5.07 p50=4.84 p95=8.14 max=8.81
+JS after frames=181 busyAvg=5.13 p50=4.39 p95=9.07 max=16.93
+JS swoop frames=249 busyAvg=5.97 p50=5.36 p95=10.52 max=12.41
+JS vault frames=30 busyAvg=6.66 p50=5.92 p95=10.56 max=12.94
+JS leap frames=83 busyAvg=6.32 p50=5.76 p95=10.46 max=12.70
+JS ride frames=242 busyAvg=6.07 p50=5.33 p95=10.73 max=13.66
+JS launch frames=27 busyAvg=6.71 p50=6.48 p95=9.88 max=12.13
+JS dive frames=65 busyAvg=6.30 p50=5.69 p95=10.30 max=12.22
+JS hit frames=7 busyAvg=5.42 p50=4.77 p95=8.84 max=8.84
+JS toss frames=42 busyAvg=7.70 p50=7.58 p95=10.03 max=10.89
+
+== t_old2 (before)
+HITCH 87 ms in start 2.60s after it began, 0 m, use 0
+HITCH 1160 ms in start 3.76s after it began, 0 m, use 0
+HITCH 57 ms in after 3.56s after it began, 224 m, use 0
+JS start frames=527 busyAvg=6.05 p50=1.42 p95=9.74 max=1326.39
+JS lobby frames=308 busyAvg=5.72 p50=5.00 p95=10.03 max=14.43
+JS drive frames=256 busyAvg=4.37 p50=4.07 p95=6.86 max=10.42
+JS launch frames=27 busyAvg=6.10 p50=5.44 p95=11.28 max=11.58
+JS swoop frames=244 busyAvg=5.51 p50=5.02 p95=9.55 max=13.16
+JS dive frames=67 busyAvg=5.21 p50=4.67 p95=8.38 max=10.89
+JS hit frames=8 busyAvg=6.71 p50=5.27 p95=10.40 max=10.40
+JS leap frames=85 busyAvg=6.66 p50=5.89 p95=11.16 max=16.85
+JS toss frames=44 busyAvg=4.75 p50=4.64 p95=5.80 max=7.68
+JS home frames=53 busyAvg=5.28 p50=4.86 p95=10.19 max=11.93
+JS warm frames=203 busyAvg=5.29 p50=4.44 p95=9.61 max=38.01
+JS after frames=180 busyAvg=4.83 p50=3.95 p95=8.42 max=47.04
+JS vault frames=31 busyAvg=7.06 p50=5.99 p95=10.43 max=12.41
+JS ride frames=264 busyAvg=6.28 p50=5.52 p95=10.49 max=12.73
+
+== t_new2 (after)
+HITCH 70 ms in start 2.53s after it began, 0 m, use 0
+HITCH 1064 ms in start 3.59s after it began, 0 m, use 0
+HITCH 62 ms in start 3.84s after it began, 0 m, use 0
+JS start frames=525 busyAvg=6.46 p50=1.48 p95=10.98 max=1207.03
+JS home frames=52 busyAvg=5.11 p50=4.42 p95=9.80 max=13.16
+JS warm frames=207 busyAvg=5.30 p50=5.08 p95=9.13 max=11.42
+JS drive frames=256 busyAvg=4.93 p50=4.41 p95=8.56 max=11.98
+JS after frames=180 busyAvg=5.07 p50=4.50 p95=9.03 max=12.27
+JS launch frames=28 busyAvg=5.98 p50=5.06 p95=10.66 max=12.48
+JS lobby frames=307 busyAvg=5.59 p50=5.06 p95=8.95 max=10.84
+JS swoop frames=249 busyAvg=5.05 p50=4.61 p95=8.50 max=10.91
+JS leap frames=84 busyAvg=6.26 p50=5.84 p95=9.84 max=11.29
+JS dive frames=65 busyAvg=4.95 p50=4.25 p95=8.59 max=15.82
+JS hit frames=7 busyAvg=7.20 p50=6.92 p95=11.66 max=11.66
+JS vault frames=30 busyAvg=5.39 p50=4.74 p95=9.80 max=9.91
+JS ride frames=253 busyAvg=6.71 p50=6.07 p95=10.92 max=12.78
+JS toss frames=43 busyAvg=7.65 p50=7.05 p95=11.64 max=13.47
+
+== link3 (after, --shaders)
+HITCH 52 ms in start 2.50s after it began, 0 m, use 0
+HITCH 890 ms in start 3.39s after it began, 0 m, use 0
+HITCH 60 ms in start 3.61s after it began, 0 m, use 0
+HITCH 47 ms in start 3.72s after it began, 0 m, use 0
+JS start frames=586 busyAvg=4.84 p50=3.14 p95=6.33 max=996.25
+JS home frames=62 busyAvg=4.24 p50=4.02 p95=5.79 max=8.17
+JS warm frames=246 busyAvg=3.98 p50=3.67 p95=7.45 max=10.63
+JS lobby frames=371 busyAvg=4.05 p50=3.64 p95=6.36 max=10.39
+JS drive frames=123 busyAvg=3.69 p50=3.59 p95=5.01 max=6.12
+JS after frames=217 busyAvg=3.66 p50=3.53 p95=5.12 max=6.75
+JS swoop frames=275 busyAvg=4.12 p50=3.85 p95=6.05 max=10.45
+JS dive frames=69 busyAvg=4.29 p50=4.05 p95=7.11 max=11.29
+JS toss frames=44 busyAvg=5.62 p50=5.47 p95=8.24 max=8.63
+JS launch frames=34 busyAvg=4.36 p50=4.33 p95=5.69 max=6.36
+JS hit frames=9 busyAvg=4.02 p50=3.89 p95=5.27 max=5.27
+JS vault frames=33 busyAvg=6.07 p50=4.83 p95=13.16 max=13.25
+JS leap frames=85 busyAvg=5.93 p50=5.38 p95=10.17 max=13.96
+JS ride frames=250 busyAvg=5.28 p50=4.85 p95=8.63 max=13.00
+LINK after 9.1 ms len=2455 _MatrixVP,_ObjectToWorld,_POSITION0,_Position,_Color,_Target0
+
+== vn (after, graffiti, --shaders)
+HITCH 81 ms in start 2.56s after it began, 0 m, use 0
+HITCH 1292 ms in start 3.85s after it began, 0 m, use 0
+HITCH 63 ms in start 4.11s after it began, 0 m, use 0
+HITCH 48 ms in start 4.29s after it began, 0 m, use 0
+JS start frames=510 busyAvg=6.63 p50=1.17 p95=10.42 max=1456.02
+JS lobby frames=305 busyAvg=6.42 p50=5.66 p95=10.97 max=36.28
+JS shop frames=717 busyAvg=5.51 p50=4.78 p95=9.78 max=16.08
+JS home frames=52 busyAvg=6.57 p50=5.83 p95=11.06 max=19.66
+JS warm frames=202 busyAvg=5.13 p50=4.30 p95=9.39 max=14.66
+JS drive frames=205 busyAvg=5.61 p50=5.01 p95=10.02 max=12.97
+JS after frames=181 busyAvg=4.69 p50=4.51 p95=8.03 max=10.14
+JS glide frames=77 busyAvg=4.70 p50=4.34 p95=8.49 max=10.15

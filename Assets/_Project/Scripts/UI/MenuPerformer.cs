@@ -17,7 +17,7 @@ namespace HijackHighway.UI
         internal const string ShopIdle = "Shop_Idle", Equip = "Shop_Equip", Swap = "Shop_Swap", Shrug = "Shop_Shrug", Look = "Lobby_Look",
             Unlock = "Garage_Unlock", Approve = "Garage_Approve";
         // Mixamo menu clips, the Blender-polished dances, then the Skin Shop clips.
-        static readonly string[] ClipSets = { "Characters/ScoutMenu", "Characters/ScoutMenuDance", "Characters/ShopMotions", "Characters/RabbitShop", "Characters/RogueShop", "Characters/ChickenShop", "Characters/EmberShop" };
+        static readonly string[] ClipSets = { "Characters/ScoutMenu", "Characters/ScoutMenuDance", "Characters/ShopMotions", "Characters/RabbitShop", "Characters/RogueShop", "Characters/ChickenShop", "Characters/EmberShop", "Characters/KitsuneShop", "Characters/SkyfangShop" };
         readonly Transform actor, left, right, hand, head;
         readonly AnimationClip[] clips;
         readonly AnimationClipPlayable[] motions;
@@ -81,6 +81,11 @@ namespace HijackHighway.UI
         Vector3 release, catchPoint;
         bool released;
         internal bool Busy => action >= 0;
+        // What plays over the idle (null for the idle alone) and how far it is, for effects timed to a clip.
+        internal string Playing => Busy ? playing : null;
+        internal float Elapsed => elapsed;
+        internal float IdleTime => idleTime;
+        string playing;
         internal bool Ready => graph.IsValid();
         internal Vector3 Center => floor + Vector3.up * .94f;
 
@@ -181,6 +186,14 @@ namespace HijackHighway.UI
         internal void StandOn(Vector3 point, Quaternion facing)
         {
             onRoof = true;
+            // Turn about the stand, not the model's own origin: an action keeps its offset from the stand,
+            // and one measured at another angle made the body slide a little when the idle took over.
+            if (showroom)
+            {
+                var turned = facing * Quaternion.Inverse(actor.rotation);
+                placement.position = point + turned * (placement.position - floor);
+                if (holding) held = turned * held;
+            }
             actor.rotation = facing;
             floor = point;
         }
@@ -231,6 +244,7 @@ namespace HijackHighway.UI
             if (next < 0 || next == idle) return;
             if (Busy) mixer.SetInputWeight(action,0f);
             action = next;
+            playing = key;
             elapsed = 0f;
             duration = clips[next].length;
             if (limit > 0) duration = Mathf.Min(duration,limit);
@@ -315,7 +329,6 @@ namespace HijackHighway.UI
             room = new GameObject("Record | Stage");
             room.transform.position = Vector3.down*460;
             var actor = Object.Instantiate(prefab,room.transform,false);
-            Gameplay.Player.RunnerLooks.Style(actor, Gameplay.Player.RunnerLooks.Selected);
             actor.transform.localRotation = Quaternion.Euler(0,165,0);
             foreach (var t in actor.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = 29;
             dancer = new MenuPerformer(actor);

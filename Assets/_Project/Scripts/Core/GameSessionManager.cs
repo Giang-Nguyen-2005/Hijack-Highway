@@ -38,6 +38,9 @@ namespace HijackHighway.Core
         /// </summary>
         public static bool AutoStartNextReload { get; set; }
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetLaunchMode() => AutoStartNextReload = false;
+
         public event Action<SessionState> OnSessionStateChanged;
 
         public SessionState CurrentState { get; private set; } = SessionState.WaitingToStart;
@@ -52,18 +55,35 @@ namespace HijackHighway.Core
         private void OnApplicationPause(bool paused)
         {
             backgrounded = paused;
-            if (paused) PauseGame();
+            if (!paused) return;
+            if (CurrentState == SessionState.Playing) PauseGame();
+            else PersistProgress();
         }
 
-        private void OnApplicationQuit()
+        // A scene change, a pause and a quit can occur back-to-back. RunLedger credits deltas only.
+        private void PersistProgress()
         {
-            if (CurrentState == SessionState.Playing && scoreManager != null) scoreManager.Checkpoint();
+            if (CurrentState == SessionState.Playing || CurrentState == SessionState.Paused)
+            {
+                if (!scoreManager) scoreManager = ScoreManager.Instance;
+                if (scoreManager)
+                {
+                    scoreManager.Checkpoint();
+                    return;
+                }
+            }
+            if (ServiceLocator.TryGet<ISaveService>(out var service) && service is JsonSaveService save && save)
+                save.SaveAll();
         }
+
+        private void OnApplicationQuit() => PersistProgress();
 
         private void OnApplicationFocus(bool focused)
         {
             lostFocus = !focused;
-            if (!focused) PauseGame();
+            if (focused) return;
+            if (CurrentState == SessionState.Playing) PauseGame();
+            else if (!backgrounded) PersistProgress();
         }
 
         private void Awake()
@@ -323,13 +343,14 @@ namespace HijackHighway.Core
                 playerController.RidingState?.CancelRelease();
                 playerController.JumpingState?.CancelBufferedInput();
             }
+            HighwayActionDirector.Instance?.CancelTurnInput();
             prePauseTimeScale = Time.timeScale > 0f ? Time.timeScale : 1f;
             prePauseFixedStep = Time.fixedDeltaTime;
             Time.timeScale = 0.0f;
             SetGameplayInputActive(false);
 
             CurrentState = SessionState.Paused;
-            if (scoreManager != null) scoreManager.Checkpoint();
+            PersistProgress();
             OnSessionStateChanged?.Invoke(CurrentState);
         }
 
@@ -362,6 +383,10 @@ namespace HijackHighway.Core
         public bool TriggerSecondChanceRevive()
         {
             if (CurrentState != SessionState.GameOver || HasUsedReviveThisRun || changingScene || reviving) return false;
+            // A delayed reward remains redeemable from Game Over after returning to the app.
+            if (backgrounded || lostFocus) return false;
+            if (!scoreManager) scoreManager = ScoreManager.Instance;
+            if (!scoreManager) return false;
             if (playerController == null) playerController = FindFirstObjectByType<PlayerController>();
             if (playerController == null) return false;
             reviving = true;
@@ -369,7 +394,7 @@ namespace HijackHighway.Core
             {
                 if (!playerController.TryRevivePlayer()) return false;
                 HasUsedReviveThisRun = true;
-                if (scoreManager != null) scoreManager.ResumeTrackingAfterRevive();
+                scoreManager.ResumeTrackingAfterRevive();
                 BaseVehicle.GlobalSpeedScale = DriveSpeed();
                 Time.fixedDeltaTime = GameConstants.DEFAULT_FIXED_DELTA_TIME;
                 Time.timeScale = 1f;
@@ -387,6 +412,7 @@ namespace HijackHighway.Core
             if (changingScene) return;
             changingScene = true;
             SetGameplayInputActive(false);
+            PersistProgress();
             AutoStartNextReload = true;
             Time.timeScale = 1.0f;
             Time.fixedDeltaTime = GameConstants.DEFAULT_FIXED_DELTA_TIME;
@@ -398,6 +424,7 @@ namespace HijackHighway.Core
             if (changingScene) return;
             changingScene = true;
             SetGameplayInputActive(false);
+            PersistProgress();
             AutoStartNextReload = false;
             Time.timeScale = 1.0f;
             Time.fixedDeltaTime = GameConstants.DEFAULT_FIXED_DELTA_TIME;

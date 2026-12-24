@@ -58,7 +58,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
 
         void Add(int value)
         {
-            if (!ScoreManager.LearningControls) energy = Mathf.Min(100, energy + value);
+            if (ScoreManager.AutoSkillsOpen) energy = Mathf.Min(100, energy + value);
         }
 
         internal void Pickup()
@@ -73,7 +73,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
 
         internal void Tick(PlayerController player)
         {
-            if (ScoreManager.LearningControls || energy < 100 || car == null || car != player.CurrentVehicle ||
+            if (!ScoreManager.AutoSkillsOpen || energy < 100 || car == null || car != player.CurrentVehicle ||
                 car.SpawnVersion != version || !car.IsOperational || !car.IsPlayerHijacked ||
                 !car.IsSkillReady || GameSessionManager.Instance?.CurrentState != SessionState.Playing ||
                 HighwayActionDirector.Instance?.TurnInputActive == true || car.IsRampAirborne) return;

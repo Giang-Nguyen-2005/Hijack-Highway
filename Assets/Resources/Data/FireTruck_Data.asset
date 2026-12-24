@@ -15,7 +15,7 @@ MonoBehaviour:
   vehicleName: Fire Truck
   vehicleIcon: {fileID: 21300000, guid: 7aee75d24cc85644f8a6e783eeb99057, type: 3}
   unlockTier: 3
-  unlockPriceCoins: 550
+  unlockPriceCoins: 59000
   captureHoldSeconds: 0
   baseSpeed: 18.5
   steerSensitivity: 12.5

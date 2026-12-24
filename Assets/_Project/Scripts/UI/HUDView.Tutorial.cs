@@ -33,7 +33,43 @@ namespace HijackHighway.UI
         private readonly Texture2D[] guideSheets = new Texture2D[4];
         private Camera guideCamera;
         private float guideClock, holdStart;
-        private bool trackingDrag, steered, skillHintShown;
+        private bool trackingDrag, steered;
+        private float nextCoachAt;
+
+        // One short tip in the existing status strip. No new overlays or time scaling.
+        private void CoachAfterCatch(HighwayActionDirector director)
+        {
+            if (!scoreManager || !scoreManager.Coaching || !playerController ||
+                playerController.CurrentState != playerController.RidingState ||
+                director?.JunctionLive == true || director?.Prompt == true ||
+                hudClock < actionUntil || hudClock < messageUntil ||
+                pendingNotice.Text != null || ftueHintText.transform.parent.gameObject.activeSelf) return;
+
+            var ride = playerController.CurrentVehicle;
+            if (!ride || !ride.IsOperational || ride.IsRampAirborne || !ride.IsPlayerHijacked) return;
+            if (currentFuelPercent > 0f && currentFuelPercent <= .38f &&
+                !CasualUpgradeHelper.HoldFuel && scoreManager.NeedsHint(ScoreManager.FuelTip))
+            {
+                Tip(ScoreManager.FuelTip, "LOW FUEL! HIJACK ANOTHER CAR");
+                return;
+            }
+            if (hudClock < nextCoachAt || currentFuelPercent < .55f) return;
+            if (ScoreManager.AutoSkillsOpen && scoreManager.NeedsHint(ScoreManager.SkillTip))
+                Tip(ScoreManager.SkillTip, "HIJACK TO CHARGE\nAUTO SKILL AT 100%");
+            else if (scoreManager.CoachingMetric == MissionMetric.NearMisses &&
+                     scoreManager.NeedsHint(ScoreManager.NearMissTip))
+                Tip(ScoreManager.NearMissTip, "PASS CLOSE WITHOUT HITTING");
+            else if (scoreManager.CoachingMetric == MissionMetric.BestChain &&
+                     scoreManager.NeedsHint(ScoreManager.ChainTip))
+                Tip(ScoreManager.ChainTip, "HIJACK AGAIN BEFORE THE CHAIN ENDS");
+        }
+
+        private void Tip(int bit, string text)
+        {
+            Notify(text, UIManager.Gold, NoticePriority.Coach, 2.1f);
+            scoreManager.MarkHint(bit);
+            nextCoachAt = hudClock + 9f;
+        }
 
 
         private void GuideCatch(CatchFeedback feedback)
@@ -42,17 +78,21 @@ namespace HijackHighway.UI
             if (ftueHintText == null || !ftueHintText.transform.parent.gameObject.activeSelf) return;
             ftueHintText.transform.parent.gameObject.SetActive(false);
             GameSessionManager.Instance?.SetGuideSpeed(1f);
-            Notify("FIRST HIJACK!", UIManager.Ice, NoticePriority.Goal, 1.75f);
+            nextCoachAt = hudClock + 5f;
+            Notify("FIRST HIJACK!  /  FRESH TANK", UIManager.Ice, NoticePriority.Goal, 1.65f);
             if (ServiceLocator.TryGet<ISaveService>(out var save) && save is JsonSaveService jsonSave)
             {
                 jsonSave.Data.tutorialCompleted = true;
-                jsonSave.SaveAll();
+                // LandCatch records the score before notifying this view.
+                if (ScoreManager.Instance) ScoreManager.Instance.Checkpoint();
+                else jsonSave.SaveAll();
             }
         }
 
         private void InitFTUEIfFirstRun()
         {
-            steered = trackingDrag = skillHintShown = false;
+            steered = trackingDrag = false;
+            nextCoachAt = hudClock + 2f;
             guideClock = nextGuideScan = focusTime = 0f;
             focusStage = 0;
             guideVehicle = null;
@@ -183,7 +223,7 @@ namespace HijackHighway.UI
             }
             // Lightweight cue until the optional gesture sheets are imported.
             if (target != null) point.y += 91f;
-            if (motion == GuideMotion.Drag) point.x += pulse*90f;
+            if (motion == GuideMotion.Drag && !target) point.x += pulse*62f;
             else point.y += pulse*10f;
             guideArrow.rectTransform.anchoredPosition = point;
             guideArrow.color = Color.white;
@@ -253,7 +293,8 @@ namespace HijackHighway.UI
                 {
                     ShowStep(1);
                     ftueHintText.text = Mathf.Abs(d.x)>2.6f ? (d.x<0 ? "DRAG LEFT" : "DRAG RIGHT") : "KEEP HOLDING";
-                    GuideAt(GuideMotion.Target,target);
+                    // Demonstrate the drag while keeping the target brackets on the car.
+                    GuideAt(Mathf.Abs(d.x)>2.6f ? GuideMotion.Drag : GuideMotion.Target,target);
                 }
                 else
                 {
@@ -269,7 +310,7 @@ namespace HijackHighway.UI
                 ShowStep(1);
                 Focus(1,.46f,3f);
                 ftueHintText.text = !held ? "HOLD TO DRIVE" : steered ? "KEEP HOLDING" : "DRAG TO STEER";
-                GuideAt(GuideMotion.Drag);
+                if (!held || !steered) GuideAt(GuideMotion.Drag);
             }
         }
     }

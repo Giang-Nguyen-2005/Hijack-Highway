@@ -52,6 +52,8 @@ The player reports 163.5 MiB during a drive and 204.9 MiB in the lobby (PC tier)
 - 22.5 MiB are 15 cut-in layers at 1024×342, stored as RGBA32. 342 is not a multiple of 4, so block compression falls back to uncompressed. [CutInPresenter](../../Assets/_Project/Scripts/UI/CutInPresenter.cs) preloads them on purpose to avoid a hitch at the first cut-in.
 - 34 MiB are other RGBA32 textures. StreetPrint Paper and Stickers are 1254×1254. CrashExplosion, FeverAura and Shockwave flipbooks have compression set to None.
 
+Update 24 Dec 2026: the cut-ins, StreetPrint sheets, PaperRing and HighwayV1 flipbooks are now compressed, see [Skyfang](Skyfang.md). The figures above are from before that change.
+
 Reaching 150 MB requires compressing or resizing these images. That trades some sharpness for memory, so it was left for a visual decision. Recommended order: resize cut-in layers to 1024×344 and StreetPrint sheets to 1256×1256, enable normal-quality compression for WebGL and Android, then compare the comic UI and flipbooks on a device.
 
 ## Repeat

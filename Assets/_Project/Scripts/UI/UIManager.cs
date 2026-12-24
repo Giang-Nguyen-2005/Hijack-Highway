@@ -51,6 +51,7 @@ namespace HijackHighway.UI
 
         private void HandleBack()
         {
+            if (prize != null && prize.Visible) { prize.Hide(); return; }
             if (resumeOverlay && resumeOverlay.activeSelf) { CancelResume(); return; }
             var session = GameSessionManager.Instance;
             if (!session) return;
@@ -299,8 +300,64 @@ namespace HijackHighway.UI
             RefreshTitleStats();
             if(gameOverView!=null && gameOverView.gameObject.activeSelf) gameOverView.RefreshGarageGoal();
         }
+        private JsonSaveService profileStore;
+        private RectTransform saveAlertRoot;
+        private CanvasGroup saveAlertGroup;
+        private Button saveAlert;
+        private TextMeshProUGUI saveAlertLabel;
+        private float saveRetryAt;
+
+        private void RefreshSaveAlert()
+        {
+            if (!profileStore && ServiceLocator.TryGet<ISaveService>(out var service))
+                profileStore = service as JsonSaveService;
+
+            if (!profileStore || !profileStore.SaveFailed)
+            {
+                if (saveAlertRoot && saveAlertRoot.gameObject.activeSelf) saveAlertRoot.gameObject.SetActive(false);
+                return;
+            }
+
+            bool driving = GameSessionManager.Instance &&
+                GameSessionManager.Instance.CurrentState == SessionState.Playing;
+            if (!saveAlert)
+            {
+                saveAlertRoot = Box(transform, "SaveStatus", 0, 0, 530, 82);
+                saveAlert = Key(saveAlertRoot, "SAVE PENDING", 0, 0, 530, 82, Gold, RetryProfileSave, null, 32);
+                saveAlertLabel = saveAlert.GetComponentInChildren<TextMeshProUGUI>(true);
+                saveAlertGroup = saveAlertRoot.gameObject.AddComponent<CanvasGroup>();
+            }
+            var rect = saveAlertRoot;
+            if (!rect.gameObject.activeSelf) rect.gameObject.SetActive(true);
+            if (rect.GetSiblingIndex() != transform.childCount - 1) rect.SetAsLastSibling();
+            bool blocked = profileStore.ReadBlocked;
+            bool cooling = Time.unscaledTime < saveRetryAt;
+            saveAlert.interactable = !driving && !blocked && !cooling;
+            saveAlertGroup.blocksRaycasts = !driving && !blocked;
+            var root = (RectTransform)transform;
+            float scale = Mathf.Min(1f, root.rect.width * .75f / 530f);
+            float bottom = Screen.safeArea.yMin / Mathf.Max(1, Screen.height);
+            var anchor = new Vector2(.5f, driving ? .76f : bottom);
+            if (rect.anchorMin != anchor || rect.anchorMax != anchor)
+                rect.anchorMin = rect.anchorMax = anchor;
+            rect.anchoredPosition = driving ? Vector2.zero : Vector2.up * (49f * scale);
+            rect.localScale = Vector3.one * scale;
+            saveAlertLabel.text = blocked ? "SAVE LOCKED - REOPEN TO RETRY" :
+                driving ? "UNSAVED - PAUSE TO RETRY" :
+                cooling ? "CHECK STORAGE - TRY AGAIN" :
+                profileStore.PurchaseCancelled ? "BUY CANCELLED - RETRY SAVE" : "SAVE FAILED - TAP TO RETRY";
+        }
+
+        private void RetryProfileSave()
+        {
+            if (!profileStore || !profileStore.SaveFailed || Time.unscaledTime < saveRetryAt) return;
+            if (!profileStore.TrySave()) saveRetryAt = Time.unscaledTime + 1.5f;
+            RefreshSaveAlert();
+        }
+
         private void LateUpdate()
         {
+            RefreshSaveAlert();
             if (mainTitleOverlay != null && mainTitleOverlay.activeInHierarchy)
                 lobby?.PinRider();
         }
@@ -313,6 +370,7 @@ namespace HijackHighway.UI
             if (Input.GetKeyDown(KeyCode.Escape)) HandleBack();
 #endif
             if (resumeOverlay && resumeOverlay.activeSelf) TickResume();
+            prize?.Tick(Time.unscaledDeltaTime);
             rewards?.Tick();
             if(pagePanel)
             {
@@ -337,6 +395,9 @@ namespace HijackHighway.UI
                     float tilt=(i%2==0?-1:1)*(1.5f+8f*(1-t))+Mathf.Sin(Time.unscaledTime*2+i*1.7f)*.65f;
                     stuntTags[i].localRotation=Quaternion.Euler(0,0,tilt);
                     float stamp=Mathf.Clamp01((Time.unscaledTime-stampedAt[i])/.34f);
+                    float kick = stamp < 1 ? Mathf.Sin(stamp*Mathf.PI) : 0;
+                    stuntIcons[i].localScale=Vector3.one*(1+.14f*kick);
+                    stuntIcons[i].localRotation=Quaternion.Euler(0,0,(i%2==0?-8:8)*kick);
                     stuntTags[i].localScale=Vector3.one*(UIStyleHelper.Entrance(t)+.056f*Mathf.Sin(t*Mathf.PI)+.07f*Mathf.Sin(stamp*Mathf.PI));
                 }
             }
@@ -353,6 +414,7 @@ namespace HijackHighway.UI
         private void HandleSessionStateChanged(SessionState state)
         {
             if (resumeOverlay) resumeOverlay.SetActive(false);
+            prize?.Hide();
             switch (state)
             {
                 case SessionState.WaitingToStart:
@@ -426,6 +488,7 @@ namespace HijackHighway.UI
             {
                 gameOverView.transform.SetAsLastSibling();
                 gameOverView.Setup(scoreManager);
+                ShowEarnedLooks();
             }
         }
 
@@ -506,7 +569,8 @@ namespace HijackHighway.UI
         private readonly TextMeshProUGUI[] stuntLabels = new TextMeshProUGUI[4];
 
         private readonly Image[,] stuntTicks=new Image[4,3];
-        private readonly float[] stampedAt=new float[4];
+        private readonly float[] stampedAt={-1f,-1f,-1f,-1f};
+        private readonly RectTransform[] stuntIcons=new RectTransform[4];
         private readonly RectTransform[] stuntTags=new RectTransform[4];
         private readonly Image[] stuntStamps=new Image[4];
         private void OpenStunts()
@@ -548,7 +612,7 @@ namespace HijackHighway.UI
                 var card=Print(body,tags[i],i%2==0?-247:247,i<2?404:-174,470,552,true).rectTransform;
                 stuntTags[i]=card;
                 Copy(card,titles[i],0,171,406,74,48,Ink,true);
-                Print(card,icons[i],0,28,246,218);
+                stuntIcons[i]=Print(card,icons[i],0,28,246,218).rectTransform;
                 stuntHints[i]=Copy(card,"",0,-103,422,56,30,Ink);
                 for(int k=0;k<3;k++)
                     stuntTicks[i,k]=Art(card,"Rank",(k-1)*57,-146,48,16,Ink,null);
@@ -560,7 +624,7 @@ namespace HijackHighway.UI
                     if (!CasualUpgradeHelper.BuyStunt(id)) return;
                     stampedAt[(int)id]=Time.unscaledTime;
                     pendingCheer = true;
-                    PlayClick();
+                    StampReward();
                     RefreshTitleStats();
                     RefreshStunts();
                 });
@@ -625,9 +689,17 @@ namespace HijackHighway.UI
                 if (titleBestText != null) titleBestText.text = $"{d.highScoreDistance:N0} m";
                 if (titleWalletText != null) titleWalletText.text = $"{d.totalCoins:N0}";
 
+                if (firstUpgradeTag)
+                {
+                    bool ready = d.tutorialCompleted && d.learningSeconds < 600f &&
+                        d.highScoreDistance < HighwayZoneDirector.METERS_PER_ZONE &&
+                        d.PurchasedUpgrades == 0 && d.totalCoins >= CasualUpgradeHelper.GetUpgradeCost(1);
+                    if (firstUpgradeTag.activeSelf != ready) firstUpgradeTag.SetActive(ready);
+                }
                 RefreshTuning(0, d.fuelUpgradeLevel, d.totalCoins);
                 RefreshTuning(1, d.magnetUpgradeLevel, d.totalCoins);
                 RefreshTuning(2, d.incomeUpgradeLevel, d.totalCoins);
+                if (tuningPrize) tuningPrize.text = d.NextLook(true) ?? "";
             }
 
             if (scoreManager == null) scoreManager = FindFirstObjectByType<ScoreManager>();
@@ -649,20 +721,23 @@ namespace HijackHighway.UI
             if (currentLv >= 10) return;
 
             int cost = CasualUpgradeHelper.GetUpgradeCost(currentLv);
-            if (d.totalCoins < cost) return;
-
-            PlayClick();
-            d.totalCoins -= cost;
-
-            if (statIndex == 0) d.fuelUpgradeLevel = currentLv + 1;
-            else if (statIndex == 1) d.magnetUpgradeLevel = currentLv + 1;
-            else d.incomeUpgradeLevel = currentLv + 1;
-
-            jsonSave.SaveAll();
+            bool bought = statIndex switch
+            {
+                0 => jsonSave.BuyLevel(ref d.fuelUpgradeLevel, currentLv + 1, cost),
+                1 => jsonSave.BuyLevel(ref d.magnetUpgradeLevel, currentLv + 1, cost),
+                2 => jsonSave.BuyLevel(ref d.incomeUpgradeLevel, currentLv + 1, cost),
+                _ => false
+            };
+            if (!bought) return;
+            StampReward();
+            ResetTuningPulse();
             tunedIndex=statIndex;
+            tunedLevel=currentLv+1;
             tunePulse=.38f;
             pendingCheer = true;
             RefreshTitleStats();
+            if (jsonSave.LastUpgradeLook != null)
+                ShowPrize("SKIN UNLOCKED", jsonSave.LastUpgradeLook, "UPGRADE REWARD");
         }
 
         // =========================================================================

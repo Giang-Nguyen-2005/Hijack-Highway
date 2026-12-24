@@ -75,7 +75,7 @@ namespace HijackHighway.Editor
                 speed: 22f, steer: 14.5f, fuelSeconds: 9.5f, targetWidth: 2.18f);
             EnsureAndWireDataAsset(
                 $"{RESOURCES_DATA_DIR}/PoliceCar_Data.asset", "Police Car",
-                VehicleUnlockTier.RodeoCapture, unlockCoins: 150, captureHoldSeconds: 4.5f,
+                VehicleUnlockTier.RodeoCapture, unlockCoins: 3300, captureHoldSeconds: 4.5f,
                 22f, 14.5f, 9.5f, "Siren Clear", policePrefab);
 
             GameObject rescuePrefab = CreateConfiguredVehiclePrefab<IceCreamTruck>(
@@ -84,7 +84,7 @@ namespace HijackHighway.Editor
                 speed: 17.5f, steer: 13.5f, fuelSeconds: 12.5f, targetWidth: 2.25f);
             EnsureAndWireDataAsset(
                 $"{RESOURCES_DATA_DIR}/IceCreamTruck_Data.asset", "Rescue Van",
-                VehicleUnlockTier.RodeoCapture, unlockCoins: 200, captureHoldSeconds: 4.5f,
+                VehicleUnlockTier.RodeoCapture, unlockCoins: 10500, captureHoldSeconds: 4.5f,
                 17.5f, 13.5f, 12.5f, "Coin Magnet + Bonus", rescuePrefab);
 
             // ================= 3. SHOP EXCLUSIVE VEHICLES (PREMIUM SKILLS) =================
@@ -94,7 +94,7 @@ namespace HijackHighway.Editor
                 speed: 16.5f, steer: 12.0f, fuelSeconds: 13.5f, targetWidth: 2.45f);
             EnsureAndWireDataAsset(
                 $"{RESOURCES_DATA_DIR}/Steamroller_Data.asset", "Monster Truck",
-                VehicleUnlockTier.ShopExclusive, unlockCoins: 300, captureHoldSeconds: 0f,
+                VehicleUnlockTier.ShopExclusive, unlockCoins: 36000, captureHoldSeconds: 0f,
                 16.5f, 12.0f, 13.5f, "Crush Obstacles", monsterPrefab);
 
             GameObject firePrefab = CreateConfiguredVehiclePrefab<FireTruckVehicle>(
@@ -103,7 +103,7 @@ namespace HijackHighway.Editor
                 speed: 18.5f, steer: 12.5f, fuelSeconds: 13f, targetWidth: 2.40f);
             EnsureAndWireDataAsset(
                 $"{RESOURCES_DATA_DIR}/FireTruck_Data.asset", "Fire Truck",
-                VehicleUnlockTier.ShopExclusive, unlockCoins: 400, captureHoldSeconds: 0f,
+                VehicleUnlockTier.ShopExclusive, unlockCoins: 59000, captureHoldSeconds: 0f,
                 18.5f, 12.5f, 13f, "Hydro Cannon + Refuel", firePrefab);
 
             GameObject sportsPrefab = CreateConfiguredVehiclePrefab<SportsCarVehicle>(
@@ -112,7 +112,7 @@ namespace HijackHighway.Editor
                 speed: 24f, steer: 15.5f, fuelSeconds: 9f, targetWidth: 2.15f);
             EnsureAndWireDataAsset(
                 $"{RESOURCES_DATA_DIR}/SportsCar_Data.asset", "Hyper Bolid",
-                VehicleUnlockTier.ShopExclusive, unlockCoins: 500, captureHoldSeconds: 0f,
+                VehicleUnlockTier.ShopExclusive, unlockCoins: 79000, captureHoldSeconds: 0f,
                 24f, 15.5f, 9f, "Hyper Nitro + 2x Coins", sportsPrefab);
 
             GameObject vipPrefab = CreateConfiguredVehiclePrefab<VipGoldVehicle>(
@@ -121,7 +121,7 @@ namespace HijackHighway.Editor
                 speed: 19.5f, steer: 12.5f, fuelSeconds: 15f, targetWidth: 2.20f);
             EnsureAndWireDataAsset(
                 $"{RESOURCES_DATA_DIR}/VipLimo_Data.asset", "VIP Limo",
-                VehicleUnlockTier.ShopExclusive, unlockCoins: 650, captureHoldSeconds: 0f,
+                VehicleUnlockTier.ShopExclusive, unlockCoins: 103000, captureHoldSeconds: 0f,
                 19.5f, 12.5f, 15f, "Money Printer + Magnet", vipPrefab);
 
             GameObject militaryPrefab = CreateConfiguredVehiclePrefab<TankVehicle>(
@@ -130,7 +130,7 @@ namespace HijackHighway.Editor
                 speed: 17f, steer: 11.5f, fuelSeconds: 14.5f, targetWidth: 2.38f);
             EnsureAndWireDataAsset(
                 $"{RESOURCES_DATA_DIR}/BattleTank_Data.asset", "Armored Military",
-                VehicleUnlockTier.ShopExclusive, unlockCoins: 800, captureHoldSeconds: 0f,
+                VehicleUnlockTier.ShopExclusive, unlockCoins: 128000, captureHoldSeconds: 0f,
                 17f, 11.5f, 14.5f, "Armor + Cannon Blast", militaryPrefab);
 
             // ================= 4. CIVILIAN TRAFFIC FLEET (FREE ON ROAD, NOT IN SHOP) =================

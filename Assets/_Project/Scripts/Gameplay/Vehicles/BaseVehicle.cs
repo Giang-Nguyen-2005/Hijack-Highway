@@ -193,9 +193,11 @@ namespace HijackHighway.Gameplay.Vehicles
 
         internal void YieldTraffic() => yieldUntil=Time.time+.25f;
 
+        private float lastTrafficStep;
+
         internal void TrafficRamp(float dz)
         {
-            if(IsPlayerHijacked || IsRampAirborne || !IsOperational || dz>3f || dz<-.6f) return;
+            if(IsPlayerHijacked || IsRampAirborne || !IsOperational || dz>3f || dz < -Mathf.Max(.6f, lastTrafficStep - 3f)) return;
             bool sport=this is Subclasses.SportsCarVehicle;
             baseGroundY=transform.position.y;
             bool monster=this is Subclasses.Steamroller;
@@ -400,6 +402,7 @@ namespace HijackHighway.Gameplay.Vehicles
             FuelFailure = false;
             SpawnVersion++;
             TrafficWreck=Bypassing=false;
+            lastTrafficStep = 0f;
             armorHits = StartingArmor;
             singleShield = false;
             wheelTravel = 0;
@@ -545,6 +548,8 @@ namespace HijackHighway.Gameplay.Vehicles
             float deltaZ = CurrentForwardSpeed * slipFactor * directionSign * Time.deltaTime;
             var route=HijackHighway.Gameplay.Environment.HighwayActionDirector.Instance;
             if (IsPlayerHijacked && route!=null) deltaZ=route.Step(this,deltaZ);
+            // Cover the ramp entrance even if one long frame crossed the whole trigger.
+            lastTrafficStep = IsPlayerHijacked ? 0f : Mathf.Abs(deltaZ);
             transform.Translate(Vector3.forward * deltaZ, Space.World);
 
 

@@ -26,6 +26,7 @@ namespace HijackHighway.Editor
             "Assets/Art/Characters/Rabbit/ThiefAnimator.controller",
             "Assets/Art/Characters/Rogue/ThiefAnimator.controller",
             "Assets/Art/Characters/Ember/ThiefAnimator.controller",
+            "Assets/Art/Characters/Kitsune/ThiefAnimator.controller",
         };
 
         [InitializeOnLoadMethod]
@@ -144,6 +145,10 @@ namespace HijackHighway.Editor
             var look = System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(AssetDatabase.GetAssetPath(graph)));
             var own = AssetDatabase.LoadAllAssetsAtPath(Folder+look+"Hijack.fbx").OfType<AnimationClip>()
                 .FirstOrDefault(c => !c.name.StartsWith("__preview__"));
+            if (!own) own = RunMoves.Take(look,"Hijack");
+            // Kitsune Striker keeps all his takes in one file.
+            if (!own) own = AssetDatabase.LoadAllAssetsAtPath("Assets/Art/Characters/"+look+"/"+look+"Gameplay.fbx").OfType<AnimationClip>()
+                .FirstOrDefault(c => c.name == look+"_Hijack");
             var landing = own ? own : clips["Hijack_Grab"];
             var hijack = Ensure(root,"Hijack",landing,new Vector3(620,60),ref changed);
             if (riding && hijack.transitions.Length == 0)

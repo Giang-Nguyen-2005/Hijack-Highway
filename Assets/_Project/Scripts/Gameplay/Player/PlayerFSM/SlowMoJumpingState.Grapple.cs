@@ -8,6 +8,8 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
 {
     public partial class SlowMoJumpingState
     {
+        internal static event System.Action SwingGraded;
+        private int swingBeats, perfectBeats;
         internal enum GrapplePhase { Fire, Latch, Land, SuperLaunch, ComboLand }
         internal static event System.Action<Vector3, GrapplePhase> GrappleMoment;
         internal const float LandingLead = 5f / 60f;
@@ -17,7 +19,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
         // boost, a short slow motion and coins. After the last pole the rider drops onto a car below.
         internal const int PoleCount = 8;
         private const float Gravity = 29f, MaxSpeed = 40f, HookFlight = .12f, FreeGravity = 22f;
-        private const float PerfectFrom = -3f, PerfectTo = 54f, ChainSeconds = 12f, MinRope = 6.5f;
+        private const float PerfectFrom = -22f, PerfectTo = 54f, ChainSeconds = 15f, MinRope = 6.5f;
         private readonly Vector3[] poles = new Vector3[PoleCount];
         private Vector3 velocity, fireStart;
         private int attached = -1, lastPole, perfects, bestSwing;
@@ -27,9 +29,12 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
         internal int SwingCombo => perfects;
         internal bool HasBonusArc => bestSwing >= 4;
         internal bool SuperLaunching => IsSwinging && !chainOver && boostLeft > 0f;
-        private float ropeLength, hookAge, chainAge, freeAge, slowUntil, cruise;
+        private float ropeLength, hookAge, chainAge, freeAge, slowUntil, cruise, slowScale = .55f;
         private bool chainOver, ownSteer, prevHold, earnedPerfect, finalePlayed;
         private float holdTime, glideAge, goldGrace, pressBuffer;
+        private bool earlyRelease;
+        // The swing never slows down for the gold moment; it opens early and forgives a hasty or a late finger instead.
+        private const float EarlyDegrees = 24f, LateSeconds = .13f, FirstLateSeconds = .30f;
 
         public bool IsSwinging { get; private set; }
         public BaseVehicle SwingTarget => null;
@@ -42,7 +47,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
         internal Vector3 Pole(int index) => poles[index];
         internal int AttachedPole => IsSwinging ? attached : -1;
         /// The socket the next hold will grab, for the highlight.
-        internal int NextPole => IsSwinging && attached < 0 && !chainOver && !finalePlayed ? FindPole(Controller.transform.position) : -1;
+        internal int NextPole => IsSwinging && !foxRun && attached < 0 && !chainOver && !finalePlayed ? FindPole(Controller.transform.position) : -1;
         internal bool SkyCast => IsSwinging && attached >= 0;
         internal bool FreeFlight => IsSwinging && attached < 0;
         internal float SkyLift => IsSwinging ? Mathf.InverseLerp(2f, 10f, Controller.transform.position.y) : 0f;
@@ -69,12 +74,20 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
         }
         private bool GoldAngle => HookLatched && velocity.z > 0f && SwingAngle >= PerfectFrom && SwingAngle <= PerfectTo;
         internal bool InPerfectWindow => GoldAngle || (HookLatched && goldGrace > 0f);
-        internal float SwingProgress => SkyCast ? Mathf.InverseLerp(-50f, 60f, SwingAngle) : Mathf.Clamp01(freeAge / .8f);
+        /// The ring this hook throws him at. It turns gold while letting go is Perfect.
+        internal int CueRing => HookLatched && !chainOver && !finalePlayed && attached < PoleCount - 1 && !skyRoute[4 * attached + 2].taken
+            ? 4 * attached + 2 : -1;
+        /// 0 to 1 while the swing runs up to that moment.
+        internal float CueProgress => Mathf.InverseLerp(-80f, PerfectFrom, SwingAngle);
+        internal float SwingProgress =>
+ SkyCast ? Mathf.InverseLerp(-50f, 60f, SwingAngle) : Mathf.Clamp01(freeAge / .8f);
 
         internal Vector3 HandPosition
         {
             get
             {
+                var fire = nineTails && Controller.VisualAnimator != null ? Controller.VisualAnimator.Foxfire : null;
+                if (fire != null) return fire.RopeHand;
                 var hand = Controller.VisualAnimator != null ? Controller.VisualAnimator.RightHand : null;
                 return hand != null ? hand.position : Controller.transform.position + Vector3.up * 1.45f;
             }
@@ -107,8 +120,9 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             perfects = 0;
             finalePlayed = earnedPerfect = false;
             bestSwing = 0;
+            swingBeats = perfectBeats = 0;
             boostLeft = flipLeft = 0f;
-            chainAge = freeAge = 0f;
+            chainAge = freeAge = slowUntil = 0f;
             chainOver = false;
             fireStart = Controller.transform.position;
             desiredX = fireStart.x;
@@ -133,6 +147,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
                 Controller.InputService.OnSteerInput += SteerSwing;
                 ownSteer = true;
             }
+            BeginNineTails();
             BuildSkyRoute();
             int openingPole = FindPole(fireStart);
             if (openingPole >= 0) Attach(openingPole);
@@ -174,7 +189,9 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
         {
             attached = index;
             hookAge = goldGrace = pressBuffer = 0f;
+            earlyRelease = false;
             lastPole = index;
+            ChooseHand(index);
             Vector3 gap = poles[index] - Controller.transform.position;
             gap.x = 0f;
             ropeLength = Mathf.Max(MinRope, gap.magnitude);
@@ -186,35 +203,40 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
         private void Release(bool manual)
         {
             bool perfect = manual && InPerfectWindow;
+            // Count timed-out hooks, but not a forced detach at the finale.
+            if (!finalePlayed) swingBeats++;
             attached = -1;
             freeAge = goldGrace = 0f;
             if (!perfect) perfects = 0;
+            if (!perfect && !finalePlayed) GradeTails(false);
             if (perfect)
             {
+                perfectBeats++;
                 earnedPerfect = true;
                 perfects++;
+                GildRing(lastPole);
+                bool transformed = GradeTails(true);
                 // Aim for the next crest even on the descending edge of the gold window.
                 float height = Controller.transform.position.y;
                 float lift = Mathf.Sqrt(2f * FreeGravity * Mathf.Max(0f, 10.4f - height));
                 velocity.y = Mathf.Clamp(Mathf.Max(velocity.y, lift), 4.5f, 14f);
-                velocity.z = Mathf.Min(MaxSpeed, velocity.z * 1.06f);
-                slowUntil = Time.unscaledTime + .19f;
+                velocity.z = Mathf.Min(MaxSpeed * Pace, velocity.z * 1.06f);
                 bool milestone = perfects > bestSwing;
                 bestSwing = Mathf.Max(bestSwing, perfects);
-                bool launch = milestone && perfects == 5;
-                if (milestone && perfects == 3) flipLeft = .42f;
+                bool launch = nineTails ? transformed : milestone && perfects == 5;
+                if (milestone && perfects == 3 && !nineTails) flipLeft = .42f;
                 if (milestone && perfects == 4) OpenBonusArc(Controller.transform.position);
                 if (launch)
                 {
                     boostLeft = .65f;
+                    // chainAge advances only during active swing frames, including slow motion.
+                    slowUntil = chainAge + .19f;
+                    slowScale = .55f;
                     velocity.y = Mathf.Max(velocity.y, 16f);
                     velocity.z = Mathf.Max(velocity.z, 42f);
                 }
-                int coins = 2 * perfects;
+                int coins = TailCoins(2 * perfects);
                 if (ScoreManager.Instance) ScoreManager.Instance.AddCoins(coins);
-                string label = launch ? "SUPER LAUNCH" : milestone && perfects == 4 ? "GOLD TRAIL" :
-                    milestone && perfects == 3 ? "SKY FLIP" : "PERFECT SWING";
-                HighwayActionDirector.RareMessage($"{label} x{perfects}  +{coins}", new Color(1f, .85f, .2f));
                 GrappleMoment?.Invoke(Controller.transform.position, launch ? GrapplePhase.SuperLaunch : GrapplePhase.Latch);
             }
             else
@@ -224,6 +246,13 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             }
         }
 
+        /// A Perfect release makes the ring ahead a gold one.
+        private void GildRing(int pole)
+        {
+            int i = 4 * pole + 2;
+            if (pole >= 0 && i < skyRoute.Length && !skyRoute[i].taken && skyRoute[i].kind == SkyPrize.Ring) skyRoute[i].kind = SkyPrize.Gold;
+        }
+
         private void BeginFinale()
         {
             finalePlayed = true;
@@ -231,7 +260,10 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             // Let a recent x5 launch carry into the glide without a second impact.
             if (boostLeft > 0f) return;
             boostLeft = .56f;
-            velocity.y = Mathf.Max(velocity.y, 14f);
+            const float openingHeight = 10.5f;
+            // Account for gravity during the last launch without snapping the rider upward.
+            float lift = (openingHeight - Controller.transform.position.y) / boostLeft + .5f * FreeGravity * boostLeft;
+            velocity.y = Mathf.Max(velocity.y, Mathf.Clamp(lift, 14f, 18f));
             velocity.z = Mathf.Max(velocity.z, 36f);
             GrappleMoment?.Invoke(Controller.transform.position, GrapplePhase.SuperLaunch);
         }
@@ -249,7 +281,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
                 float dz = poles[i].z - p.z;
                 if (dz > 80f) break; // Stations are ordered along the road.
                 if (dz < -35f && attached != i) continue;
-                bool passed = i <= lastPole || dz < 0f || chainOver || finalePlayed;
+                bool passed = i <= lastPole || dz < 0f || chainOver || finalePlayed || foxRun;
                 if (passed && anchors[i].visibility <= 0f && attached != i) continue;
                 float previousFrame = anchors[i].frame;
                 anchors[i].Animate(chainAge, Time.unscaledDeltaTime, dz, attached == i,
@@ -262,7 +294,12 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             bool pressed = hold && !prevHold;
             bool released = !hold && prevHold;
             prevHold = hold;
-            bool outOfRoad = attached < 0 && (lastPole == PoleCount - 1 || p.z > poles[PoleCount - 1].z + 6f);
+            if (foxRun)
+            {
+                UpdateFoxRun(player, p, pressed);
+                return;
+            }
+            bool outOfRoad = attached < 0 && (lastPole >= PoleCount - 1 || p.z > poles[PoleCount - 1].z + 6f);
             // Missing a full beat leads to a controlled landing, not a free ride down the route.
             if (!chainOver && !finalePlayed && !outOfRoad && attached < 0 && freeAge >= 1.25f
                 && !pressed && pressBuffer <= 0f)
@@ -272,6 +309,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             if (!chainOver && finalePlayed && boostLeft <= 0f && flipLeft <= 0f)
             {
                 chainOver = true;
+                EndFox();
                 glideAge = freeAge = slowUntil = 0f;
                 desiredX = p.x;
                 velocity.y = Mathf.Clamp(velocity.y, -2f, 4f);
@@ -288,8 +326,14 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             if (attached >= 0)
             {
                 // The cue and the input use the same window, including a short reaction allowance.
-                goldGrace = GoldAngle ? .095f : Mathf.Max(0f, goldGrace - Time.unscaledDeltaTime);
-                if (released) Release(true);
+                goldGrace = GoldAngle ? (swingBeats == 0 ? FirstLateSeconds : LateSeconds) : Mathf.Max(0f, goldGrace - Time.unscaledDeltaTime);
+                // Letting go a touch early waits for the gold moment. Without a finger on the screen (the first hook
+                // catches by itself) a tap in the gold moment counts as well.
+                if (released && !InPerfectWindow && HookLatched && velocity.z > 0f && SwingAngle > PerfectFrom - EarlyDegrees && SwingAngle < PerfectFrom)
+                    earlyRelease = true;
+                // The first hook caught by itself: lifting the finger that made the jump must not drop him.
+                else if (released && swingBeats == 0 && !InPerfectWindow) { }
+                else if (released || (InPerfectWindow && (pressed || earlyRelease))) Release(true);
                 else if (HookLatched && SwingAngle > PerfectTo && goldGrace <= 0f) Release(false);
             }
             else if (!finalePlayed)
@@ -300,13 +344,22 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
                 if (pressBuffer > 0f && freeAge >= .14f && flipLeft <= 0f)
                 {
                     int pole = FindPole(p);
-                    if (pole >= 0) Attach(pole);
+                    // A ring right in front comes first: throw the rope once he is through it.
+                    bool ringFirst = pole >= 0 && NextRing(p, .2f, out var ringAt, out _) && poles[pole].z - ringAt.z > MinimumHookLead + 1.5f;
+                    if (ringFirst) pressBuffer += Time.unscaledDeltaTime;
+                    else if (pole >= 0) Attach(pole);
                 }
                 pressBuffer = Mathf.Max(0f, pressBuffer - Time.unscaledDeltaTime);
             }
+            if (foxRun)                                            // turned into the fox this very frame
+            {
+                UpdateFoxRun(player, p, false);
+                return;
+            }
 
-            float targetScale = Time.unscaledTime < slowUntil ? .55f : 1f;
-            float scale = Mathf.Lerp(Time.timeScale, targetScale, 1f - Mathf.Exp(-10f * Time.unscaledDeltaTime));
+            float targetScale = chainAge < slowUntil ? slowScale : 1f;
+            float scale = Mathf.Lerp(Time.timeScale, targetScale,
+                1f - Mathf.Exp((targetScale < Time.timeScale ? -26f : -10f) * Time.unscaledDeltaTime));
             if (Time.timeScale != targetScale)
                 SetTimeScale(Mathf.Abs(scale - targetScale) < .001f ? targetScale : scale);
 
@@ -316,9 +369,10 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             float realStep = Time.unscaledDeltaTime / steps;
             float steerEase = 1f - Mathf.Exp(-7.5f * step);
             float clearance = Mathf.SmoothStep(Mathf.Min(fireStart.y, 4f), 4f, chainAge / .45f);
-            float limit = MaxSpeed + 8f * Mathf.SmoothStep(0f, 1f, boostLeft / .28f);
+            float limit = MaxSpeed * Pace + 8f * Mathf.SmoothStep(0f, 1f, boostLeft / .28f);
+            float steerTarget = GateSteerTarget(p);
             for (int i = 0; i < steps; i++)
-                StepSwing(ref p, step, realStep, steerEase, clearance, limit);
+                StepSwing(ref p, step, realStep, steerEase, clearance, limit, steerTarget);
             MeasureAngle(p);
             CollectSkyRoute(skyRoute, ref routeCursor, player.position, p);
             if (bestSwing >= 4) CollectSkyRoute(bonusArc, ref bonusCursor, player.position, p);
@@ -336,6 +390,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
 
         }
 
+        internal const float GateRadius = 2.4f, GateHeightRadius = 2.4f;
         internal enum SkyPrize { Coin, Ring, Gold, Bag }
         internal struct SkyPickup
         {
@@ -350,18 +405,21 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
         private void BuildSkyRoute()
         {
             routeCursor = bonusCursor = 0;
-            // Fixed world positions. The path gently weaves between lanes, independent of steering.
+            // Bias the fixed route toward the launch lane. Leave room for the outside gold gates.
+            float routeX = Mathf.Clamp(fireStart.x * .7f, -4.35f, 4.35f);
             for (int i = 0; i < PoleCount - 1; i++)
             {
                 Vector3 start = poles[i], end = poles[i+1];
-                bool gold = i == 2 || i == 5;
+
                 float span = end.z - start.z;
                 // Put the gate near the crest of a normal throw, ahead of the next cast.
                 float crest = Mathf.Clamp(cruise * .49f, span * .46f, span * .59f);
                 float side = Mathf.Abs(start.x) < 1f ? ((i & 1) == 0 ? -1f : 1f) : Mathf.Sign(start.x);
                 float startY = Mathf.Clamp(start.y - MinRope + .45f, 7.2f, 9.6f);
                 float endY = Mathf.Clamp(end.y - MinRope + .45f, 7.2f, 9.6f);
-                float peak = Mathf.Max(startY,endY) + (gold ? 2.7f : 1.65f);
+                // The initial launch is higher than later swings, which can dip below the sockets.
+                float peak = i == 0 ? 11.35f : Mathf.Clamp((startY + endY) * .5f + 1.05f, 9.25f, 10.35f);
+
                 for (int j = 0; j < 4; j++)
                 {
                     float distance = j == 3 ? Mathf.Lerp(crest, span, .54f) : Mathf.Lerp(2.5f, crest, j*.5f);
@@ -371,8 +429,8 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
                     float z = start.z + distance;
                     skyRoute[4*i+j] = new SkyPickup
                     {
-                        position = new Vector3(side * arc * (gold ? 2.4f : 1.15f), height, z),
-                        kind = j != 2 ? SkyPrize.Coin : gold ? SkyPrize.Gold : SkyPrize.Ring
+                        position = new Vector3(routeX + side * arc * .95f, height, z),
+                        kind = j != 2 ? SkyPrize.Coin : SkyPrize.Ring     // gold is earned: see GildRing
                     };
                 }
             }
@@ -418,7 +476,13 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
                 {
                     if (from.z > point.z || to.z < point.z || step.z <= 0f) continue;
                     Vector3 delta = from + step * ((point.z - from.z) / step.z) - point;
-                    if (delta.sqrMagnitude > 2.4f * 2.4f) continue;
+                    // Only the real opening counts; ThreadRing carries him to its middle.
+                    float scaledY = delta.y * (GateRadius / GateHeightRadius), radius = GateRadius * GateScale;
+                    bool missed = delta.x * delta.x + scaledY * scaledY > radius * radius;
+#if UNITY_EDITOR
+                    GrappleRig.RecordGateCrossing(point, delta, item.kind == SkyPrize.Gold, missed);
+#endif
+                    if (missed) continue;
                 }
                 else
                 {
@@ -427,17 +491,66 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
                     if ((from + step*t - point).sqrMagnitude > reach * reach) continue;
                 }
                 item.taken = true;
+                if (ring) desiredX = point.x;   // fly on from here instead of swerving back
+                if (ring) HijackHighway.Gameplay.Mechanics.CameraController.Instance?.TriggerShake(.12f, item.kind == SkyPrize.Gold ? .16f : .09f);
                 int amount = item.kind == SkyPrize.Coin ? 1 : item.kind == SkyPrize.Ring ? 3 :
-                    item.kind == SkyPrize.Gold ? 8 : 15;
+                    item.kind == SkyPrize.Gold ? 6 : 15;
                 HighwayCoin.CollectSky(point, amount);
-                if (item.kind == SkyPrize.Bag)
-                    HighwayActionDirector.RareMessage("MONEY BAG  +15", new Color(1f,.83f,.2f));
             }
         }
 
-        private void StepSwing(ref Vector3 p, float dt, float realDt, float steerEase, float clearance, float limit)
+        private const float ThreadSeconds = .5f, ThreadReach = 4.5f;
+        /// The next ring in reach, while no rope hung behind it holds him back.
+        private bool NextRing(Vector3 p, float within, out Vector3 gate, out float time)
         {
-            velocity.x = Mathf.Lerp(velocity.x, Mathf.Clamp((desiredX - p.x) * 4.5f, -14f, 14f), steerEase);
+            gate = default; time = 0f;
+            if (chainOver || velocity.z < 1f) return false;
+            for (int i = routeCursor; i < skyRoute.Length; i++)
+            {
+                ref SkyPickup item = ref skyRoute[i];
+                float ahead = item.position.z - p.z;
+                if (ahead > velocity.z * within) return false;
+                if (ahead <= 0f || item.taken || (item.kind != SkyPrize.Ring && item.kind != SkyPrize.Gold)) continue;
+                if (attached >= 0 && poles[attached].z < item.position.z) return false;
+                gate = item.position;
+                time = ahead / velocity.z;
+                return Mathf.Abs(gate.x - p.x) <= ThreadReach;
+            }
+            return false;
+        }
+
+        /// Bends the flight so his body goes through the middle of the ring. A late release leaves too little time.
+        private void ThreadRing(Vector3 p, float dt)
+        {
+            if (!NextRing(p, ThreadSeconds, out var gate, out float time) || time < .012f) return;
+            float ease = 1f - Mathf.Exp(-26f * Mathf.SmoothStep(0f, 1f, (ThreadSeconds - time) / .22f) * dt);
+            velocity.x = Mathf.Lerp(velocity.x, Mathf.Clamp((gate.x - p.x) / time, -16f, 16f), ease);
+            velocity.y = Mathf.Lerp(velocity.y, Mathf.Clamp((gate.y - .9f - p.y) / time, -15f, 15f), ease);
+        }
+
+        // Bias only the steering target for this frame. Never move a gate or overwrite finger input.
+        private float GateSteerTarget(Vector3 p)
+        {
+            if (finalePlayed || chainOver) return desiredX;
+            if (nineTails) return FoxSteerTarget(p);
+            for (int i = routeCursor; i < skyRoute.Length; i++)
+            {
+                ref SkyPickup gate = ref skyRoute[i];
+                float ahead = gate.position.z - p.z;
+                if (ahead > 18f) break;
+                if (ahead <= 0f || gate.taken || (gate.kind != SkyPrize.Ring && gate.kind != SkyPrize.Gold)) continue;
+                float dx = gate.position.x - desiredX;
+                if (dx * velocity.x < 0f && Mathf.Abs(desiredX - p.x) > .35f) break;
+                float proximity = Mathf.InverseLerp(3f, 1.4f, Mathf.Abs(dx));
+                float lead = Mathf.SmoothStep(0f, 1f, (18f - ahead) / 10f);
+                return desiredX + Mathf.Clamp(dx * .32f, -.5f, .5f) * proximity * lead;
+            }
+            return desiredX;
+        }
+
+        private void StepSwing(ref Vector3 p, float dt, float realDt, float steerEase, float clearance, float limit, float steerTarget)
+        {
+            velocity.x = Mathf.Lerp(velocity.x, Mathf.Clamp((steerTarget - p.x) * 4.5f, -14f, 14f), steerEase);
             if (attached < 0)
             {
                 freeAge += dt;
@@ -467,8 +580,8 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
                     if (gap.z > 0f && gap.y > 0f)
                         velocity += new Vector3(0f, -inward.z, inward.y) * (6f * dt);
                 }
-                if (velocity.z < cruise)
-                    velocity.z = Mathf.MoveTowards(velocity.z, cruise, 12f * dt);
+                if (velocity.z < cruise * Pace)
+                    velocity.z = Mathf.MoveTowards(velocity.z, cruise * Pace, 12f * dt);
             }
             // Support both the cast and the airborne gap. Ease off downward speed before the
             // floor and let the initial takeoff rise naturally from the vehicle roof.
@@ -484,6 +597,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             if (p.y > 12f && velocity.y > 0f)
                 velocity.y *= Mathf.Exp(-2.5f * (p.y - 12f) * dt);
             if (velocity.z < 14f) velocity.z = Mathf.MoveTowards(velocity.z, 14f, 45f * dt);
+            ThreadRing(p, dt);
             velocity = Vector3.ClampMagnitude(velocity, limit);
             p += velocity * dt;
             if (p.y < clearance)
@@ -498,7 +612,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
         {
             float realDt = Time.unscaledDeltaTime;
             glideAge += realDt;
-            float t = Mathf.Clamp01(glideAge / 1.65f);
+            float t = Mathf.Clamp01(glideAge / 1.9f);
             freeAge = t * .8f;
             SetTimeScale(Mathf.Lerp(Time.timeScale, .85f, 1f - Mathf.Exp(-10f * realDt)));
             float dt = Time.deltaTime;
@@ -508,7 +622,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             p.x = x;
             velocity.z = Mathf.Lerp(velocity.z, 24f, 1f - Mathf.Exp(-4f * dt));
             p.z += velocity.z * dt;
-            p.y = Mathf.SmoothDamp(p.y, Mathf.SmoothStep(7f, 3.2f, t), ref velocity.y, .35f, 25f, dt);
+            p.y = Mathf.SmoothDamp(p.y, Mathf.SmoothStep(10.5f, 3.2f, Mathf.InverseLerp(.12f, .88f, t)), ref velocity.y, .35f, 25f, dt);
             player.position = p;
             player.rotation = Quaternion.Slerp(player.rotation, Quaternion.Euler(12f, Bank * 8f, -Bank * 30f),
                 1f - Mathf.Exp(-10f * realDt));

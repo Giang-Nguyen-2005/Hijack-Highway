@@ -81,10 +81,13 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             var car = CurrentCatchCandidate;
             if (car == null || !car.isActiveAndEnabled || car.SpawnVersion != targetVersion || !car.CanBeHijacked)
             {
-                var replacement = Controller.Traffic.NextStuntCar(Controller.transform.position,false);
+                var replacement = Controller.Traffic?.NextStuntCar(Controller.transform.position,false);
                 if (replacement != null) { AimRush(replacement); return; }
                 // If traffic was cleared, give control back in a normal jump.
                 IsRush = false;
+                hopAge = 0f;
+                Bank = 0f;
+                desiredX = Controller.transform.position.x;
                 // The original Rush target can already be pooled. Drop all direct-dive state.
                 explicitTarget = null;
                 CurrentCatchCandidate = null;
@@ -123,20 +126,21 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             AimRush(next);
         }
 
-        public bool HasWings => wingRank > 0;
+        public bool HasWings => wingRank > 0 || skyfangFlight;
         public float Bank { get; private set; }
-        public float LandingRingRadius => LANDING_RING_RADIUS + gloveBonus + (FinalDrop ? 1.5f : 0f);
+        public float LandingRingRadius => LANDING_RING_RADIUS + gloveBonus + (FinalDrop || IsSkyfangFinalDrop ? 1.5f : 0f);
         public float LaunchSpeed { get; private set; }
-        public float AirPressure => IsRush ? 1f : Mathf.Clamp01(
+        public float AirPressure => IsRush || IsSkyfangBreach ? 1f : Mathf.Clamp01(
             .14f + .34f * LaunchSpeed + .2f * FlightLift + .52f * DiveProgress);
-        public float GlideSeconds => FinalDrop ? glideAge : airTimer;
+        public float GlideSeconds => FinalDrop ? glideAge : (IsSkyfangFinalDrop ? phaseAge : airTimer);
         // Lock the grade at the tap, before the dive starts.
         public bool PerfectWindow => isDiving ? pendingCatch.Perfect :
-            FinalDrop ? earnedPerfect : Mathf.Abs(airTimer - glideDuration * .5f) <= .145f;
-        public float FlightLift => Mathf.Sin(Mathf.PI*Mathf.Clamp01(airTimer/Mathf.Max(.01f,glideDuration)))*(1-DiveProgress);
+            FinalDrop ? earnedPerfect : IsSkyfangFinalDrop ? true : Mathf.Abs(airTimer - glideDuration * .5f) <= .145f;
+        public float FlightLift => IsSkyfangFlight ? (IsSkyfangBreach ? 0.35f : 0.85f) * (1f - DiveProgress)
+            : Mathf.Sin(Mathf.PI*Mathf.Clamp01(airTimer/Mathf.Max(.01f,glideDuration)))*(1-DiveProgress);
         public BaseVehicle CurrentCatchCandidate { get; private set; }
         public bool IsDivingToTarget => isDiving;
-        internal bool CatchArmed => !IsSwinging && !isDiving && !IsRush && airTimer >= TOUCH_ARM_DELAY;
+        internal bool CatchArmed => !IsSwinging && !IsSkyfangFlight && !isDiving && !IsRush && airTimer >= TOUCH_ARM_DELAY;
         private float airborneSeconds;
         private CatchLock pendingCatch;
         internal float LockTime => pendingCatch.TimeStamp;
@@ -199,6 +203,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             beginnerGrace = 0f;
             if (IsRush) { AimRush(explicitTarget); return; }
             if (TryBeginSwing()) return;
+            if (TryBeginSkyfangFlight()) return;
             if (wingRank == 0 && explicitTarget == null)
             {
                 float assist = ScoreManager.BeginnerCatchAssist;
@@ -219,6 +224,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
         public override void Exit()
         {
             swingLanding = false;
+            ClearSkyfangState();
             UnsubscribeInput();
             SetTimeScale(1.0f);
             Controller.transform.rotation = Quaternion.identity;
@@ -246,6 +252,10 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             if (isDiving)
             {
                 UpdateDivePhase();
+            }
+            else if (IsSkyfangFlight)
+            {
+                UpdateSkyfangFlight();
             }
             else
             {
@@ -313,6 +323,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
 
         private void UpdateDivePhase()
         {
+            if (skyfangLanding) FollowToss();
             diveTimer += Time.unscaledDeltaTime;
             float t = DiveProgress;
 
@@ -338,18 +349,23 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
                 var landing = lockedDiveTarget;
                 // LandCatch transitions out of this state. Snapshot the reward before Exit clears it.
                 bool fromSwing = swingLanding;
+                bool fromSkyfang = skyfangLanding;
                 int streak = bestSwing;
                 Controller.LandCatch(landing, pendingCatch, airborneSeconds);
                 if (fromSwing)
                 {
                     bool combo = streak >= 2;
                     GrappleMoment?.Invoke(targetRoof, combo ? GrapplePhase.ComboLand : GrapplePhase.Land);
-                    if (combo)
-                    {
-                        int bonus = streak * 3;
-                        HighwayCoin.CollectSky(targetRoof, bonus);
-                        HighwayActionDirector.RareMessage($"SWING LANDING x{streak}  +{bonus}", new Color(1f,.84f,.25f));
-                    }
+                    if (combo) HighwayCoin.CollectSky(targetRoof, streak * 3);
+                    // Grade the full swing only once the roof catch has completed.
+                    if (swingBeats > 0 && perfectBeats * 100 >= swingBeats * 70)
+                        SwingGraded?.Invoke();
+                }
+                if (fromSkyfang)
+                {
+                    hunt.Splash(targetRoof, 2.2f, 1.2f, 13, 14, landing.CurrentForwardSpeed);
+                    landing.GrantTemporaryInvulnerability(1.5f);
+                    landing.GrantShield();
                 }
                 if (exitShield) landing.GrantShield();
             }
@@ -357,7 +373,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
 
         private void SteerGlider(float delta)
         {
-            if (Time.timeScale <= 0 || isDiving) return;
+            if (Time.timeScale <= 0 || isDiving || IsSkyfangFlight && !SkyfangSteers) return;
             float limit = GameConstants.HIGHWAY_STEER_LIMIT_X;
             desiredX = Mathf.Clamp(desiredX + delta * (13f + wingRank), -limit, limit);
         }
@@ -365,6 +381,11 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
         private void HandleCatchInput()
         {
             if (Time.timeScale <= 0f || IsRush || IsSwinging || isDiving) return;
+            if (IsSkyfangFlight)
+            {
+                HandleSkyfangRelease();
+                return;
+            }
             // Do not rescan on input and pick a different car than the one drawn last frame.
             if (CatchArmed && HasRecentRoof(airTimer, LateCatch + beginnerGrace))
             {
@@ -401,7 +422,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
 
         private BaseVehicle FindVehicleInLandingRing(Vector3 ringCenter, float effectiveRadius)
         {
-            float clock = FinalDrop ? glideAge : airTimer;
+            float clock = FinalDrop ? glideAge : (IsSkyfangFlight ? skyfangAge : airTimer);
             return LandingTargetSelector.Find(ringCenter, effectiveRadius, abandonedVehicle,
                 recentTarget, recentVersion, clock - lastLockTime <= LateCatch);
         }

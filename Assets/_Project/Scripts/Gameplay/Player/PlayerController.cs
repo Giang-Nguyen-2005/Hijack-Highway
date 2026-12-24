@@ -195,7 +195,15 @@ namespace HijackHighway.Gameplay.Player
         internal string RunEndReason { get; private set; } = "RUN OVER";
         public CrashFailureReason LastFailureReason { get; private set; } = CrashFailureReason.Collision;
 
-        public void TransitionToState(PlayerBaseState newState)
+        internal void FailPoliceExit()
+        {
+            if (CurrentState == DeadState || CurrentState == FallingState) return;
+            TransitionToState(FallingState, true);
+        }
+
+        public void TransitionToState(PlayerBaseState newState) => TransitionToState(newState, false);
+
+        private void TransitionToState(PlayerBaseState newState, bool missedExit)
         {
             if (newState == null || newState == CurrentState) return;
 
@@ -204,7 +212,12 @@ namespace HijackHighway.Gameplay.Player
 
             if (enteringFailure)
             {
-                if (CurrentState == JumpingState)
+                if (missedExit)
+                {
+                    LastFailureReason = CrashFailureReason.Collision;
+                    RunEndReason = "MISSED EXIT";
+                }
+                else if (CurrentState == JumpingState)
                 {
                     missedVehicle = JumpingState.LastMissedVehicle;
                     if (JumpingState.HadCatchOpportunity)

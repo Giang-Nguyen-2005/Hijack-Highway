@@ -98,6 +98,14 @@ namespace HijackHighway.UI
             image.uvRect = new Rect(0, 0, fraction, 1);
         }
 
+        private float exitFrom, exitProgress = 1f;
+
+        internal void BeginExitRefill()
+        {
+            exitFrom = lastFuel;
+            exitProgress = refill = 0f;
+        }
+
         public void Tick(float value, ScoreManager score, bool driving)
         {
             root.localScale = Vector3.one * Mathf.Min(.774f, parent.rect.width * .47f / 656f);
@@ -116,8 +124,12 @@ namespace HijackHighway.UI
             phase += dt * (value <= .03f ? 13f : 7f);
             float pulse = .5f + .5f * Mathf.Sin(phase);
             fuel.texture = protectedFuel ? mint : value <= .3f ? red : value <= .45f ? amber : mint;
-            Fill(fuel, value, 460);
-            int amount = Mathf.CeilToInt(value * 100);
+            // Animate only the gauge. Warnings always use the real tank level.
+            if (!driving || low) exitProgress = 1f;
+            exitProgress = Mathf.Min(1f, exitProgress + dt / .35f);
+            float displayed = Mathf.SmoothStep(exitFrom, value, exitProgress);
+            Fill(fuel, displayed, 460);
+            int amount = Mathf.CeilToInt(displayed * 100);
             if (amount != shownFuel)
             {
                 shownFuel = amount;
@@ -160,7 +172,7 @@ namespace HijackHighway.UI
             if (sweep.enabled)
             {
                 sweep.rectTransform.anchoredPosition = new Vector2(114 + (460 * value - 86) * refill, -36);
-                sweep.color = new Color(1, 1, 1, flash);
+                sweep.color = new Color(exitProgress < 1f ? .45f : 1f, 1f, 1f, flash);
                 glint.rectTransform.localScale = Vector3.one * flash;
                 glint.rectTransform.localRotation = Quaternion.Euler(0, 0, 90 * refill);
             }

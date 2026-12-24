@@ -37,6 +37,49 @@ namespace HijackHighway.Gameplay.Player
         private bool swungIn, grappleLanding, glideStarted, swingFlipping;
         private float swingPitch, swingYaw;
 
+        // Kitsune Striker swings with his own clips (KitsuneSkinSetup adds the states); null for every other look.
+        internal KitsuneFoxfire Foxfire { get; private set; }
+        // Skyfang Striker's ink fin wings, wave & shark VFX (SkyfangFlightFX.cs); null for every other look.
+        internal SkyfangFlightFX SkyfangFX { get; private set; }
+        private int skyfangMove;
+        // In the order of SlowMoJumpingState.SkyfangMove; states made by RunMoves.cs from SkyfangHunt.fbx.
+        private static readonly int[] HuntStates = System.Array.ConvertAll(
+            System.Enum.GetNames(typeof(SlowMoJumpingState.SkyfangMove)), name => Animator.StringToHash("Base Layer." + name));
+        private static readonly float[] HuntFades = { 0f, .14f, .05f, .03f, .03f, .16f, .05f, .05f, .05f };
+        private static readonly int HashSwingPhase = Animator.StringToHash("SwingPhase");
+        private static readonly string[] TailTricks = { "Kick", "Drill", "Ball", "Sign", "Curl" };
+        private const float SwingFrom = -80f, SwingTo = 60f;      // rope angles at both ends of Kitsune_Swing
+        private int tailBeat, tailPole;
+        private bool tailGlide;
+
+        private bool TailPose(string clip, float fade, float at = 0f)
+        {
+            int state = Animator.StringToHash("Base Layer.Kitsune_" + clip);
+            if (!Has(state)) return false;
+            animator.CrossFadeInFixedTime(state, fade, 0, at);
+            return true;
+        }
+
+        private void DriveNineTails(SlowMoJumpingState swing)
+        {
+            int pole = swing.AttachedPole;
+            if (pole >= 0) animator.SetFloat(HashSwingPhase, Mathf.InverseLerp(SwingFrom, SwingTo, swing.SwingAngle));
+            if (swing.FinalDrop)
+            {
+                if (!tailGlide) TailPose("Glide", .18f);
+                tailGlide = true;
+            }
+            else if (swing.Beat != tailBeat)
+            {
+                tailBeat = swing.Beat;
+                string side = swing.NextLeft ? "_L" : "_R";
+                if (!swing.BeatPerfect) TailPose("Miss" + side, .08f);
+                else TailPose(TailTricks[Mathf.Clamp((swing.TailCount - 1) / 2, 0, 4)] + side, .06f);
+            }
+            else if (pole >= 0 && pole != tailPole && !swing.FoxForm) TailPose(swing.RopeLeft ? "Swing_L" : "Swing_R", .10f);
+            tailPole = pole;
+        }
+
         internal void CancelGrapple()
         {
             swungIn = grappleLanding = false;
@@ -86,6 +129,7 @@ namespace HijackHighway.Gameplay.Player
             diving = true;
             animator.ResetTrigger(HashJumpTrigger);
             animator.speed = 1f;
+            if (tailGlide && Foxfire != null && TailPose("Drop",.08f)) return;
             animator.CrossFadeInFixedTime(DiveState,.04f,0,0f);
         }
 
@@ -135,6 +179,8 @@ namespace HijackHighway.Gameplay.Player
             balance = null;
             animator = null;
             tumble = null;
+            Foxfire = null;
+            SkyfangFX = null;
             streetRig = diving = false;
             soleHeight = .13f;
             BuildLook();
@@ -157,12 +203,17 @@ namespace HijackHighway.Gameplay.Player
                 balance.Rider = playerController;
             }
             tumble=new CrashTumble(visualRoot,animator);
+            if (!RunnerLooks.HasNineTails(worn) || !HasAnimatedVisual) KitsuneFoxfire.Detach(playerController);
+            if (!RunnerLooks.HasSkyfangWings(worn) || !HasAnimatedVisual) SkyfangFlightFX.Detach(playerController);
             foreach (var bone in visualRoot.GetComponentsInChildren<Transform>(true))
             {
                 if (bone.name == "mixamorig:Spine2" || bone.name == "Spine") AttachMoneyBag(bone);
                 if (bone.name == "mixamorig:LeftFoot" || bone.name == "LeftFoot") leftFoot = bone;
                 if (bone.name == "mixamorig:RightFoot" || bone.name == "RightFoot") rightFoot = bone;
             }
+            // Last, so the bag on his back is hidden with him while he is a fox.
+            if (RunnerLooks.HasNineTails(worn) && HasAnimatedVisual) Foxfire = KitsuneFoxfire.Attach(playerController,visualRoot,animator);
+            if (RunnerLooks.HasSkyfangWings(worn) && HasAnimatedVisual) SkyfangFX = SkyfangFlightFX.Attach(playerController,animator);
         }
 
         private void AttachMoneyBag(Transform chest)
@@ -249,7 +300,18 @@ namespace HijackHighway.Gameplay.Player
                 weight = Mathf.SmoothStep(0f, 1f, settleTime / 0.12f);
                 if (Time.timeScale > 0f) settleTime -= Time.unscaledDeltaTime;
             }
-            else weight = 0f;
+            else
+            {
+                weight = 0f;
+                // The first frame on the roof still shows the clip of the flight, whose feet are far from its root.
+                if (balance != null && landingAge < .2f && playerController.CurrentState is RidingState &&
+                    playerController.CurrentVehicle != null)
+                {
+                    float off = playerController.CurrentVehicle.RiderPosition.y + .116f -
+                        Mathf.Min(leftFoot.position.y, rightFoot.position.y);
+                    if (Mathf.Abs(off) > .04f) visualRoot.position += Vector3.up * off;
+                }
+            }
             if (PerfectLanding && playerController.CurrentState is RidingState && landingAge < .18f)
             {
                 float slide = Mathf.Sin(Mathf.PI * Mathf.Clamp01(landingAge / .18f));
@@ -344,7 +406,6 @@ namespace HijackHighway.Gameplay.Player
                     skin.updateWhenOffscreen = true;
                 }
             }
-            RunnerLooks.Style(instance, worn);
             instance.name = "Thief_Visual_Runtime";
             visualRoot = instance.transform;
             visualRoot.localPosition = Vector3.zero;
@@ -444,7 +505,7 @@ namespace HijackHighway.Gameplay.Player
             if (GameSessionManager.Instance?.CurrentState == SessionState.WaitingToStart) return;
             animator.speed = 1f;
             if (tumble != null && tumble.Active) return;
-            if (streetRig && visualRoot != null) visualRoot.localPosition = restPosition;
+            if ((streetRig || balance != null) && visualRoot != null) visualRoot.localPosition = restPosition;
 
             // Dynamic torso lean left/right into steering while riding on car roof
             if (visualRoot != null)
@@ -461,6 +522,7 @@ namespace HijackHighway.Gameplay.Player
                     if (wasOnRamp && !ride.IsRampAirborne) landingAge = 0f;
                     wasOnRamp = ride.IsRampAirborne;
                     landingAge += dt;
+                    if (balance != null) balance.Landing = landingAge < .2f;
                     if (wasOnRamp || landingAge>.42f)
                     {
                         LandingPower = 0f;
@@ -510,6 +572,23 @@ namespace HijackHighway.Gameplay.Player
                     pitch += flight.IsDivingToTarget
                         ? (diving ? 3f : 17f) * Mathf.Sin(dive * Mathf.PI)
                         : 13f * Mathf.Sin(launch * Mathf.PI * 2f) * (1f - launch) - 6f * flight.FlightLift;
+                }
+                else if (playerController != null && playerController.CurrentState is SlowMoJumpingState sky && sky.IsSkyfangFlight)
+                {
+                    // Every move of the skill has its own clip, timed to the skill in real seconds.
+                    animator.speed = 1f;
+                    if (sky.MoveStamp != skyfangMove)
+                    {
+                        skyfangMove = sky.MoveStamp;
+                        int clip = (int)sky.Move;
+                        if (clip > 0 && Has(HuntStates[clip])) animator.CrossFadeInFixedTime(HuntStates[clip], HuntFades[clip], 0, 0f);
+                    }
+                }
+                else if (playerController != null && playerController.CurrentState is SlowMoJumpingState tails && tails.IsSwinging && Foxfire != null)
+                {
+                    // The lean and the turn toward the hook are part of his clips.
+                    animator.speed = 1f;
+                    DriveNineTails(tails);
                 }
                 else if (playerController != null && playerController.CurrentState is SlowMoJumpingState swing && swing.IsSwinging)
                 {
@@ -565,6 +644,7 @@ namespace HijackHighway.Gameplay.Player
                 tumble?.Reset();
                 PerfectLanding = false;
                 landingAge = wasInJumpState ? 0f : 1f;
+                if (balance != null) balance.Landing = wasInJumpState;
                 wasOnRamp = false;
                 animator.SetBool(HashIsFalling, false);
                 animator.SetBool(HashIsRiding, true);
@@ -574,7 +654,13 @@ namespace HijackHighway.Gameplay.Player
                     settleTime = 0.26f;
                     animator.ResetTrigger(HashJumpTrigger);
                     // Grapple: let go of the rope and drop onto the roof.
-                    if (swungIn && Has(GrappleLandState))
+                    if (swungIn && Foxfire != null && tailGlide && TailPose("SwingLand",.05f,SlowMoJumpingState.LandingLead))
+                    {
+                        animator.ResetTrigger(HashLandTrigger);
+                        animator.speed = 1f;
+                        grappleLanding = true;
+                    }
+                    else if (swungIn && Has(GrappleLandState))
                     {
                         animator.ResetTrigger(HashLandTrigger);
                         animator.speed = 1f;
@@ -598,6 +684,9 @@ namespace HijackHighway.Gameplay.Player
                 grappleLanding = false;
                 glideStarted = swingFlipping = false;
                 swungIn = flight.IsSwinging;
+                tailBeat = 0;
+                tailPole = -1;
+                tailGlide = false;
                 settleTime = 0f;
                 wasOnRamp = false;
                 wasInJumpState = true;
@@ -607,11 +696,27 @@ namespace HijackHighway.Gameplay.Player
                 animator.ResetTrigger(HashLandTrigger);
                 // Rush flips start in Update, one per hop.
                 if (flight.IsRush && Has(FlipState)) animator.ResetTrigger(HashJumpTrigger);
+                else if (flight.IsSwinging && Foxfire != null)
+                {
+                    animator.ResetTrigger(HashJumpTrigger);
+                    if (flight.AttachedPole < 0) TailPose("Miss_R",.12f);
+                    DriveNineTails(flight);
+                }
                 else if (flight.IsSwinging && Has(GrappleFireState))
                 {
                     // Fire flows into GrappleSwing through the controller's exit-time transition.
                     animator.ResetTrigger(HashJumpTrigger);
                     animator.CrossFadeInFixedTime(GrappleFireState,.04f,0,0f);
+                }
+                else if (flight.IsSkyfangFlight)
+                {
+                    // She springs off with her jump; Update fades into the glide.
+                    diving = false;
+                    skyfangMove = flight.MoveStamp;
+                    animator.ResetTrigger(HashJumpTrigger);
+                    int jumpHash = Animator.StringToHash("Base Layer.Jumping");
+                    if (Has(jumpHash)) animator.CrossFadeInFixedTime(jumpHash, .05f, 0, 0f);
+                    else animator.SetTrigger(HashJumpTrigger);
                 }
                 else if (flight.HasWings && Has(WingState))
                 {

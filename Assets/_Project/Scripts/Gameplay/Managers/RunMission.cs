@@ -11,6 +11,8 @@ namespace HijackHighway.Gameplay.Managers
         private const int CycleLength = 6;
         private const int MaxTier = 6;
         private readonly MissionMetric metric;
+        internal MissionMetric Metric => metric;
+        internal bool FirstSet { get; }
         internal int Target { get; }
         internal int Reward { get; }
         internal string Description { get; }
@@ -20,22 +22,23 @@ namespace HijackHighway.Gameplay.Managers
         internal RunMission(int completed)
         {
             completed = Math.Max(0, completed);
+            FirstSet = completed < CycleLength;
             metric = (MissionMetric)(completed % CycleLength);
             int tier = Math.Min(MaxTier, 1 + completed / CycleLength);
             switch (metric)
             {
                 case MissionMetric.Hijacks:
-                    Target = 4 + tier * 2;
+                    Target = tier == 1 ? 3 : 4 + tier * 2;
                     Reward = 40 + tier * 15;
                     Description = $"HIJACK {Target} CARS IN 1 RUN";
                     break;
                 case MissionMetric.NearMisses:
-                    Target = 3 + tier * 2;
+                    Target = tier == 1 ? 1 : 3 + tier * 2;
                     Reward = 45 + tier * 15;
-                    Description = $"SCORE {Target} NEAR MISSES";
+                    Description = Target == 1 ? "SCORE 1 NEAR MISS" : $"SCORE {Target} NEAR MISSES";
                     break;
                 case MissionMetric.Distance:
-                    Target = 200 + tier * 100;
+                    Target = tier == 1 ? 200 : 200 + tier * 100;
                     Reward = 50 + tier * 20;
                     Description = $"SURVIVE {Target}m";
                     break;
@@ -50,8 +53,8 @@ namespace HijackHighway.Gameplay.Managers
                     Description = $"REACH A {Target} CAR CHAIN";
                     break;
                 case MissionMetric.AirSeconds:
-                    Target = 2 + tier;
-                    Reward = 40 + tier * 10;
+                    Target = tier == 1 ? 2 : 2 + tier;
+                    Reward = 40 + tier * 10 + 400; // Sixth contract closes the set.
                     Description = $"GET {Target}s AIR TIME";
                     break;
                 default: throw new ArgumentOutOfRangeException(nameof(completed));

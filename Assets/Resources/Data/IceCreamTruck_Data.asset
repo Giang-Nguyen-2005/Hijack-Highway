@@ -15,7 +15,7 @@ MonoBehaviour:
   vehicleName: Rescue Van
   vehicleIcon: {fileID: 21300000, guid: 767aabbcd2228fb4bb5ed62b76257efb, type: 3}
   unlockTier: 2
-  unlockPriceCoins: 200
+  unlockPriceCoins: 10500
   captureHoldSeconds: 4.5
   baseSpeed: 17.5
   steerSensitivity: 13.5

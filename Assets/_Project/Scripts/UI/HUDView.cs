@@ -199,6 +199,7 @@ namespace HijackHighway.UI
             meters = new RaceMeters(safeHudContainer, sharedFont,ui);
             chaseHud = new ChaseHud(safeHudContainer, sharedFont,ui);
             cutIns = new CutInPresenter(safeHudContainer);
+            BuildSwingHud();
             turnCue = UIStyleHelper.CreateArcadeLabel(safeHudContainer,"PoliceTurnCue","",45,
                 Color.white,Vector2.zero,new Vector2(0,82),sharedFont);
             if(ui)
@@ -332,11 +333,13 @@ namespace HijackHighway.UI
             ScoreManager.OnScoreChangedGlobal += UpdateScoreUI;
             ScoreManager.OnCoinsChangedGlobal += UpdateCoinsUI;
             HighwayCoin.OnCoinCollectedGlobal += FlyCoin;
+            SlowMoJumpingState.SwingGraded += ShowSwingGrade;
             ScoreManager.OnBonusPopupGlobal += HandleBonusPopup;
             ScoreManager.OnMissionCompletedGlobal += HandleMissionCompleted;
             BaseVehicle.OnSkillActivatedGlobal += HandleSkillBanner;
             HighwayPowerup.OnPowerupCollectedGlobal += HandlePowerupCollected;
             HighwayActionDirector.OnActionBannerGlobal += HandleActionBanner;
+            HighwayActionDirector.ExitRefueled += ShowExitRefill;
             VehicleRageController.OnFuelChangedGlobal += UpdateFuelUI;
             RodeoCaptureTag.OnVehicleCaptured += HandleRodeoVehicleCaptured;
 
@@ -362,6 +365,8 @@ namespace HijackHighway.UI
             ScoreManager.OnScoreChangedGlobal -= UpdateScoreUI;
             ScoreManager.OnCoinsChangedGlobal -= UpdateCoinsUI;
             HighwayCoin.OnCoinCollectedGlobal -= FlyCoin;
+            SlowMoJumpingState.SwingGraded -= ShowSwingGrade;
+            HideSwingHud();
             foreach (var icon in coinFlights) if (icon != null) icon.gameObject.SetActive(false);
             ScoreManager.OnBonusPopupGlobal -= HandleBonusPopup;
             ScoreManager.OnMissionCompletedGlobal -= HandleMissionCompleted;
@@ -373,6 +378,7 @@ namespace HijackHighway.UI
             BaseVehicle.OnSkillActivatedGlobal -= HandleSkillBanner;
             HighwayPowerup.OnPowerupCollectedGlobal -= HandlePowerupCollected;
             HighwayActionDirector.OnActionBannerGlobal -= HandleActionBanner;
+            HighwayActionDirector.ExitRefueled -= ShowExitRefill;
             VehicleRageController.OnFuelChangedGlobal -= UpdateFuelUI;
             RodeoCaptureTag.OnVehicleCaptured -= HandleRodeoVehicleCaptured;
         }
@@ -413,6 +419,8 @@ namespace HijackHighway.UI
             FitHud();
             if (GameSessionManager.Instance?.CurrentState != SessionState.Playing) return;
             hudClock += HudDelta;
+            AnimateSwingGrade(HudDelta);
+            AnimateFoxMeter(HudDelta);
             if (pendingNotice.Text != null && hudClock >= messageUntil)
             {
                 var next=pendingNotice;
@@ -448,17 +456,10 @@ namespace HijackHighway.UI
             guideShade.enabled = guiding;
             if (guiding) guideShade.color = new Color(.014f,.022f,.065f,focusRate < 1f ? .39f : .17f);
             var status=missionTrackerText.transform.parent.gameObject;
-            bool hideStatus = guiding || (ScoreManager.LearningControls && hudClock>=messageUntil);
+            if (!guiding) CoachAfterCatch(director);
+            // Keep the active objective visible after the first catch, even below 300 m.
+            bool hideStatus = guiding || (tutorial && hudClock >= messageUntil);
             if (status.activeSelf == hideStatus) status.SetActive(!hideStatus);
-            if (!hideStatus && !skillHintShown && scoreManager != null &&
-                playerController != null && playerController.CurrentState == playerController.RidingState &&
-                scoreManager.PreviousBest < 300 && scoreManager.CurrentDistanceScore >= 300 &&
-                scoreManager.CurrentDistanceScore < 600 &&
-                hudClock >= messageUntil)
-            {
-                skillHintShown = true;
-                Notify("HIJACK TO CHARGE\nSKILL FIRES AT 100%",UIManager.Gold,NoticePriority.Skill,2.5f);
-            }
             bool reward=hudClock<messageUntil;
             missionTrackerText.enabled=!reward;
             if(rewardLabel.gameObject.activeSelf!=reward) rewardLabel.gameObject.SetActive(reward);
@@ -596,13 +597,15 @@ namespace HijackHighway.UI
             if (coinBadgeRect != null) coinBadgeRect.localScale = Vector3.one;
         }
 
+        private void ShowExitRefill() => meters?.BeginExitRefill();
+
         public void UpdateFuelUI(float fuelPercent)
         {
             currentFuelPercent = Mathf.Clamp01(fuelPercent);
         }
 
         // A single footer slot keeps the road clear. Never replay stale steering instructions.
-        private enum NoticePriority { Bonus, Skill, Item, Goal, Route }
+        private enum NoticePriority { Bonus, Skill, Coach, Item, Goal, Route }
         private NoticePriority currentPriority;
         private (string Text, Color Tint, NoticePriority Priority, float Duration, float Expires) pendingNotice;
         private float actionUntil;
@@ -610,7 +613,7 @@ namespace HijackHighway.UI
         private void Notify(string text, Color tint, NoticePriority priority, float duration)
         {
             if (!isActiveAndEnabled || !rewardLabel || string.IsNullOrEmpty(text)) return;
-            if (priority <= NoticePriority.Skill && ftueHintText != null &&
+            if (priority <= NoticePriority.Coach && ftueHintText != null &&
                 ftueHintText.transform.parent.gameObject.activeSelf) return;
             if (hudClock < messageUntil && priority < currentPriority)
             {
@@ -627,7 +630,11 @@ namespace HijackHighway.UI
         }
 
         private void HandleBonusPopup(int coins, string label)
-            => Notify(label,UIManager.Gold,NoticePriority.Bonus,1.12f);
+        {
+            // Combo feedback already shows small bonuses. Keep the first missions readable.
+            if (scoreManager && scoreManager.Coaching && scoreManager.OpeningMission && coins > 0 && coins < 15) return;
+            Notify(label,UIManager.Gold,NoticePriority.Bonus,1.12f);
+        }
 
         private void HandleMissionCompleted(string message)
             => Notify(message,new Color32(80,255,164,255),NoticePriority.Goal,1.6f);

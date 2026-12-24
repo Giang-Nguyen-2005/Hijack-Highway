@@ -15,7 +15,7 @@ MonoBehaviour:
   vehicleName: Monster Truck
   vehicleIcon: {fileID: 21300000, guid: 63a226527cf5f2a47a307dd0ee69d0c1, type: 3}
   unlockTier: 3
-  unlockPriceCoins: 350
+  unlockPriceCoins: 36000
   captureHoldSeconds: 0
   baseSpeed: 16.5
   steerSensitivity: 12

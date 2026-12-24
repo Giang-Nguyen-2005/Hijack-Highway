@@ -12,7 +12,7 @@ namespace HijackHighway.UI
     {
         private TMP_FontAsset headline, bodyFont;
         private readonly Dictionary<string,Sprite> artwork = new();
-        private GameObject wardrobe, tuning, homeHeader;
+        private GameObject wardrobe, tuning, homeHeader, firstUpgradeTag;
         private TextMeshProUGUI lookName, tier, price, status;
         private Button purchase;
         private readonly Image[] samples = new Image[RunnerLooks.All.Length];
@@ -298,7 +298,10 @@ namespace HijackHighway.UI
             play.transform.localRotation=Quaternion.Euler(0,0,3.2f);
             DockItem("Shop","SHOP",0,true,OpenLooks);
             DockItem("Garage","GARAGE",1,true,()=>{PlayClick();OpenShop();});
-            DockItem("Upgrades","UPGRADES",2,true,()=>{PlayClick(); Page(tuning); RefreshTitleStats();});
+            var upgradeLabel=DockItem("Upgrades","UPGRADES",2,true,()=>{PlayClick(); Page(tuning); RefreshTitleStats();});
+            firstUpgradeTag=Print(upgradeLabel.transform.parent,"MissionTicket",0,124,234,62,true).gameObject;
+            Copy(firstUpgradeTag.transform,"READY",0,0,168,44,35,Ink,true);
+            firstUpgradeTag.SetActive(false);
             Art(dock,"Divider",352,-689,4,268,Cream,null);
             rewardLabel=DockItem("Daily","DAILY",0,false,OpenRewards);
             medalLabel=DockItem("Medals","MEDALS",1,false,()=>ShowRewards(true));
@@ -396,9 +399,8 @@ namespace HijackHighway.UI
             tier.text=item.tier.ToUpperInvariant();
             tier.color=item.accent;
             for(int i=0;i<samples.Length;i++) samples[i].enabled=i==preview;
-            var dye=RunnerLooks.Dyed(preview) ? Resources.Load<Shader>("HighwayUI/Duotone") : null;
             bool available=data!=null && lobby!=null && rooftop.enabled && rooftop.texture==lobby.Output &&
-                RunnerLooks.Prefab(preview) && (!RunnerLooks.Dyed(preview) || (dye && dye.isSupported));
+                RunnerLooks.Prefab(preview);
             bool owned=available && data.ownedLooks.Contains(item.id);
             bool equipped=owned && data.equippedLook==item.id;
             int missing=available ? item.price-data.totalCoins : 0;
@@ -409,7 +411,8 @@ namespace HijackHighway.UI
                 confirmed==preview ? $"CONFIRM   /   {item.price:N0} COINS" : $"BUY   /   {item.price:N0} COINS";
             status.text=!available ? "Preview unavailable" : owned ? "In your collection" :
                 item.id=="scout" && confirmed!=preview ? "FREE AT 1,000 M BEST   /   OR BUY NOW" :
-                missing>0 ? $"Earn {missing:N0} more coins" : confirmed==preview ? "Tap again to buy and equip" : "Cosmetic only";
+                confirmed==preview ? "TAP AGAIN TO BUY AND EQUIP" :
+                data.NextLook(false, item.id) ?? (missing>0 ? $"NEED {missing:N0} MORE COINS" : "COSMETIC ONLY");
         }
 
         private void BuyLook()
@@ -433,7 +436,11 @@ namespace HijackHighway.UI
             if(rider) rider.RefreshLook();
             RefreshTitleStats();
             ShowPrice();
-            if(!owned) status.text="UNLOCKED   /   Added to your collection";
+            if(!owned)
+            {
+                status.text="UNLOCKED   /   ADDED TO YOUR COLLECTION";
+                ShowPrize("SKIN UNLOCKED",item.title.ToUpperInvariant(),item.tier+"  /  EQUIPPED");
+            }
             celebration=.65f;
             lobby?.Cheer();
         }

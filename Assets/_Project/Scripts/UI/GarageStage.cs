@@ -33,12 +33,6 @@ namespace HijackHighway.UI
                 {
                     var sourceMat=slots[j];
                     if(!sourceMat || sourceMat.renderQueue>=2450) continue;
-                    if(sourceMat.shader.name=="Highway/RunnerDuotone")
-                    {
-                        // These instances belong only to the preview actor.
-                        if(sourceMat.HasProperty("_StudioRim")) sourceMat.SetFloat("_StudioRim",1);
-                        continue;
-                    }
                     if(!finishes.TryGetValue(sourceMat,out var finish))
                     {
                         string id=sourceMat.name.ToLowerInvariant();
@@ -73,6 +67,8 @@ namespace HijackHighway.UI
             var x=turn.right;
             var z=turn.forward;
             var size=fitting ? new Vector2(.39f,.26f) : footprint;
+            // Skyfang flies in from far off: the patch stays under her and fades with her height.
+            if(fitting && tide!=null) at+=tide.Ground(turn.position,ref size);
             paint.SetVector(Contact,new Vector4(at.x,at.z,1/size.x,1/size.y));
             paint.SetVector(Axis,fitting ? new Vector4(1,0,0,1) : new Vector4(x.x,x.z,z.x,z.z));
         }
@@ -89,6 +85,8 @@ namespace HijackHighway.UI
         readonly bool rooftop;
         float clock;
         MenuPerformer performer;
+        KitsuneFlames fire;
+        SkyfangTide tide;
         Transform anchor, bagGrip;
         int look = -1;
         bool fitting, shopPose;
@@ -104,6 +102,10 @@ namespace HijackHighway.UI
             if (!Gameplay.Player.RunnerLooks.Prefab(index)) return;
             look = index;
             shopPose = preview;
+            fire?.Dispose();
+            fire = null;
+            tide?.Dispose();
+            tide = null;
             performer?.Dispose();
             performer = null;
             if (anchor) { anchor.gameObject.SetActive(false); Object.Destroy(anchor.gameObject); }
@@ -113,7 +115,6 @@ namespace HijackHighway.UI
                 // A separate parent owns placement; animation tracks can only move the child.
                 anchor = Node("Scout placement");
                 var actor=Object.Instantiate(thief,anchor,false);
-                Gameplay.Player.RunnerLooks.Style(actor,index);
                 SetLayer(actor);
                 Dress(actor,true);
                 actor.transform.localRotation=Quaternion.Euler(0,rooftop ? 167f : 202f,0);
@@ -122,6 +123,17 @@ namespace HijackHighway.UI
                 performer=new MenuPerformer(actor,anchor,Gameplay.Player.RunnerLooks.ShopIdle(index) ?? MenuPerformer.ShopIdle);
                 if (bagGrip) performer.AttachBag(bagGrip);
                 if (preview) performer.Play(Gameplay.Player.RunnerLooks.ShopIntro(index) ?? Gameplay.Player.RunnerLooks.ShopCheer(index) ?? MenuPerformer.Swap);
+                if (rooftop && IsKitsune && performer.Ready)
+                {
+                    fire=KitsuneFlames.Create(actor,Layer);
+                    Burn();                                  // hides him before the first picture of the entrance
+                    if (preview) nextAction=3f;
+                }
+                if (rooftop && IsSkyfang && performer.Ready)
+                {
+                    tide=SkyfangTide.Create(actor,Layer);
+                    Flow();
+                }
                 if (!performer.Ready)
                 {
                     var animator=actor.GetComponentInChildren<Animator>();
@@ -153,10 +165,10 @@ namespace HijackHighway.UI
             if (performer == null || !performer.Ready) return;
             if (performer.Busy) { queuedTap = true; return; }
             nextAction = 7f;
-            performer.Play(MenuPerformer.Look);
+            performer.Play(IsKitsune ? KitsuneActs[1] : MenuPerformer.Look);
         }
         // Pixel Rogue (and Ember, on the rogue pair) stays in her select idle when bought or equipped; other looks cheer.
-        internal void Cheer() { if (look<0 || look>=Gameplay.Player.RunnerLooks.All.Length || Gameplay.Player.RunnerLooks.All[look].id is not ("rogue" or "ember")) performer?.Play(Gameplay.Player.RunnerLooks.ShopCheer(look) ??
+        internal void Cheer() { if (look<0 || look>=Gameplay.Player.RunnerLooks.All.Length || Gameplay.Player.RunnerLooks.All[look].id is not ("rogue" or "ember" or "kitsune" or "skyfang")) performer?.Play(Gameplay.Player.RunnerLooks.ShopCheer(look) ??
             (fitting ? MenuPerformer.Equip : MenuPerformer.Unlock)); }
         internal void Shrug() { if (fitting) performer?.Play(MenuPerformer.Shrug); }
 
@@ -166,10 +178,24 @@ namespace HijackHighway.UI
             if(room!=null && room.activeSelf!=visible) room.SetActive(visible);
         }
 
+        // Kitsune Striker fidgets with his own acts, in the lobby and in the shop.
+        static readonly string[] KitsuneActs = { KitsuneFlames.Foxfire, "Kitsune_IdleMask", "Kitsune_IdlePuppets" };
+        bool IsKitsune => look>=0 && look<Gameplay.Player.RunnerLooks.All.Length && Gameplay.Player.RunnerLooks.All[look].id=="kitsune";
+        bool IsSkyfang => look>=0 && look<Gameplay.Player.RunnerLooks.All.Length && Gameplay.Player.RunnerLooks.All[look].id=="skyfang";
+        void Flow() => tide?.Tick(performer.Playing,performer.Elapsed,performer.IdleTime,lens.transform,fitting);
+        void Burn() => fire?.Tick(performer.Playing,performer.Elapsed,lens.transform);
+
         void Animate(float dt)
         {
             if (performer == null || !performer.Ready) return;
             performer.Tick(dt);
+            Burn();
+            Flow();
+            Fidget(dt);
+        }
+
+        void Fidget(float dt)
+        {
             if (performer.Busy || !rooftop || dt <= 0) return;
             if (queuedTap)
             {
@@ -177,13 +203,15 @@ namespace HijackHighway.UI
                 Taunt();
                 return;
             }
+            if (IsSkyfang) return;                           // her fidgets are part of her 20 s idle
             nextAction -= dt;
             if (nextAction > 0) return;
             int act = previousAct < 0 ? 0 : choices.Next(3);
             if (act == previousAct) act = (act+1)%3;
             previousAct = act;
             nextAction = choices.Next(6,11);
-            if (act == 0) performer.Play(MenuPerformer.Toss);
+            if (IsKitsune) performer.Play(KitsuneActs[act]);
+            else if (act == 0) performer.Play(MenuPerformer.Toss);
             else if (act == 1) performer.Play(MenuPerformer.Look);
             else performer.Play(choices.Next(2)==0 ? MenuPerformer.Cardio : MenuPerformer.Groove);
         }
@@ -401,17 +429,23 @@ namespace HijackHighway.UI
             if(rooftop)
             {
                 clock+=dt;
+                lens.orthographic=!(fitting && tide!=null);
                 if(fitting)
                 {
-                    ContactPatch();
-                    lens.orthographicSize=1.41f;
+                    if(tide==null) ContactPatch();
+                    lens.orthographicSize=1.41f+.16f*(fire?.Wide ?? 0);
                     lens.transform.localRotation=Quaternion.Euler(6,0,0);
-                    lens.transform.localPosition=Vector3.up*.9f-lens.transform.forward*14;
+                    lens.transform.localPosition=Vector3.up*(.9f+.17f*(fire?.Wide ?? 0))-lens.transform.forward*14;
                     lamp.intensity=10;
                     if (performer != null && performer.Ready)
                     {
-                        performer.StandOn(turn.position,Quaternion.Euler(0,166+spin,0));
+                        performer.StandOn(turn.position,Quaternion.Euler(0,(tide!=null ? SkyfangTide.Facing : 166)+spin,0));
                         performer.Tick(dt);
+                        tide?.Shoot(lens,turn.position,performer.Playing,performer.Elapsed);
+                        Burn();
+                        Flow();
+                        if (tide!=null) ContactPatch();
+                        if (IsKitsune) Fidget(dt);
                     }
                     return;
                 }
@@ -460,6 +494,8 @@ namespace HijackHighway.UI
         }
         internal void Dispose()
         {
+            fire?.Dispose();
+            tide?.Dispose();
             performer?.Dispose();
             if(room!=null) room.SetActive(false);
             if(lens!=null) lens.targetTexture=null;
