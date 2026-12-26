@@ -5,42 +5,51 @@ namespace HijackHighway.UI
     /// <summary>
     /// Adapts a UI RectTransform container to Screen.safeArea for mobile notches, punch-holes, and home bars.
     /// </summary>
+    [DefaultExecutionOrder(-100)]
     [RequireComponent(typeof(RectTransform))]
     public class SafeAreaFitter : MonoBehaviour
     {
-        private RectTransform rectTransform;
-        private Rect lastSafeArea = Rect.zero;
-        private Vector2Int lastScreenSize = Vector2Int.zero;
+        // The 1040x1720 page already has side gutters. Leave extra vertical
+        // room for button shadows and the home indicator on shorter displays.
+        internal static float PageScale(Vector2 size) =>
+            size.x>0 && size.y>0 ? Mathf.Min(size.x/1040f,size.y/1752f) : 1f;
 
-        private void Awake()
+        internal static float ExtraHeight(Vector2 size,float scale) =>
+            Mathf.Max(0f,(size.y/scale-1752f)*.5f);
+
+        private RectTransform rectTransform;
+        private Rect lastSafeArea;
+        private Vector2Int lastScreenSize;
+        private bool applied;
+
+        // Keep the full-screen dimmer outside this transform. Only its controls need insets.
+        private void OnEnable()
         {
-            rectTransform = GetComponent<RectTransform>();
-            ApplySafeArea();
+            if(!rectTransform) rectTransform=GetComponent<RectTransform>();
+            applied=false;
+            Update();
         }
 
         private void Update()
         {
-            if (Screen.safeArea != lastSafeArea || Screen.width != lastScreenSize.x || Screen.height != lastScreenSize.y)
+            int width=Screen.width, height=Screen.height;
+            if(width<=0 || height<=0) return;
+            var area=Screen.safeArea;
+            if(applied && area==lastSafeArea && width==lastScreenSize.x && height==lastScreenSize.y) return;
+
+            // While the window changes size some devices briefly report a zero safe rect.
+            // Retain the last good anchors instead of collapsing the layout for a frame.
+            var anchorMin=new Vector2(Mathf.Clamp01(area.xMin/width),Mathf.Clamp01(area.yMin/height));
+            var anchorMax=new Vector2(Mathf.Clamp01(area.xMax/width),Mathf.Clamp01(area.yMax/height));
+            if(!(anchorMax.x>anchorMin.x && anchorMax.y>anchorMin.y))
             {
-                ApplySafeArea();
+                if(applied) return;
+                anchorMin=Vector2.zero;
+                anchorMax=Vector2.one;
             }
-        }
-
-        private void ApplySafeArea()
-        {
-            if (rectTransform == null || Screen.width <= 0 || Screen.height <= 0) return;
-
-            Rect safeArea = Screen.safeArea;
-            lastSafeArea = safeArea;
-            lastScreenSize = new Vector2Int(Screen.width, Screen.height);
-
-            Vector2 anchorMin = safeArea.position;
-            Vector2 anchorMax = safeArea.position + safeArea.size;
-            anchorMin.x /= Screen.width;
-            anchorMin.y /= Screen.height;
-            anchorMax.x /= Screen.width;
-            anchorMax.y /= Screen.height;
-
+            lastSafeArea=area;
+            lastScreenSize=new Vector2Int(width,height);
+            applied=true;
             rectTransform.anchorMin = anchorMin;
             rectTransform.anchorMax = anchorMax;
             rectTransform.offsetMin = Vector2.zero;

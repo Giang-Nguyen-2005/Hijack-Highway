@@ -4,6 +4,7 @@ Shader "HijackHighway/PatrolBeam"
     {
         _Aim ("Ground displacement",Vector)=(0,-6,0,0)
         _Power ("Lamp intensity",Range(0,1))=0
+        _Heat ("Red while it takes aim",Range(0,1))=0
     }
     SubShader
     {
@@ -19,7 +20,7 @@ Shader "HijackHighway/PatrolBeam"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             CBUFFER_START(UnityPerMaterial)
                 float4 _Aim;
-                float _Power;
+                float _Power, _Heat;
             CBUFFER_END
 
             struct Varyings
@@ -68,7 +69,7 @@ Shader "HijackHighway/PatrolBeam"
                     half feather=smoothstep(0,.46,abs(i.data.x));
                     alpha=feather*(.044+.145*(1-t)*(1-t))*(1-smoothstep(.78,1,t));
                 }
-                return half4(1,.941,.735,alpha*_Power);
+                return half4(lerp(half3(1,.941,.735),half3(1,.13,.06),_Heat),saturate(alpha*(1+1.6*_Heat))*_Power);
             }
             ENDHLSL
         }

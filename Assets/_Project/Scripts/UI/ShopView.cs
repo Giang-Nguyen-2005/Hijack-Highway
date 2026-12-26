@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using HijackHighway.Core;
 using HijackHighway.Data;
+using HijackHighway.Gameplay.Environment;
+using HijackHighway.Gameplay.Managers;
 using HijackHighway.Systems.Audio;
 using HijackHighway.Systems.Monetization;
 using HijackHighway.Systems.Save;
@@ -43,7 +45,17 @@ namespace HijackHighway.UI
         private Image speedBarFill;
         private Image steerBarFill;
         private Image fuelBarFill;
-        private RawImage autoIcon;
+        private RawImage autoIcon, carSticker, ownershipMark;
+        private InkPlate tierBand, skillBacking;
+        private TextMeshProUGUI ownership, skillMode;
+        private readonly RectTransform[] equippedMarks=new RectTransform[3];
+        private readonly InkPlate[] deltaChips=new InkPlate[3];
+        private static readonly Color32[] TierPaint={
+            new Color32(195,215,231,255),new Color32(87,218,255,255),
+            new Color32(207,157,255,255),new Color32(255,207,54,255)
+        };
+        private float switchAge=1f;
+        private int switchSide;
         private TextMeshProUGUI skillBadgeText;
 
         private TMP_FontAsset sharedFont;
@@ -56,6 +68,8 @@ namespace HijackHighway.UI
         private CanvasGroup garageGroup;
         private float openedAt;
         private TextMeshProUGUI collection, rarity, instruction;
+        private Button upgradesButton;
+        private UIManager owner;
         private bool dragging;
         private int dragPointer;
         private float lastMotion;
@@ -68,8 +82,9 @@ namespace HijackHighway.UI
             if (!string.IsNullOrEmpty(id) && !captured.Contains(id)) captured.Add(id);
         }
 
-        private string InspectHint => stage != null && stage.Zoomed
-            ? "DRAG TO INSPECT   /   TAP TO ZOOM OUT" : "DRAG TO ROTATE   /   TAP TO ZOOM";
+        private string huntLocation;
+        private string InspectHint => huntLocation + (stage != null && stage.Zoomed
+            ? "DRAG TO INSPECT   /   TAP TO ZOOM OUT" : "DRAG TO ROTATE   /   TAP TO ZOOM");
         private float unlockTime;
         private Vector2 lastSize;
         private string hint;
@@ -115,8 +130,11 @@ namespace HijackHighway.UI
             stage?.EndInspect(Time.unscaledTime-lastMotion<.09f);
         }
 
+        private WalletMotion garageSpend;
+
         private void OnDisable()
         {
+            garageSpend.Finish();
             dragging=false;
             EndReveal();
             if(viewport!=null) viewport.texture=null;
@@ -129,7 +147,7 @@ namespace HijackHighway.UI
         {
             if(safe==null || safe.rect.size==lastSize) return;
             lastSize=safe.rect.size;
-            layout.localScale=Vector3.one*Mathf.Min(lastSize.x/1040f,lastSize.y/1720f);
+            layout.localScale=Vector3.one*SafeAreaFitter.PageScale(lastSize);
         }
 
         private readonly TextMeshProUGUI[] readings=new TextMeshProUGUI[3];
@@ -145,30 +163,43 @@ namespace HijackHighway.UI
 
         private Image Stat(UIManager ui,int index,string title,float y)
         {
-            ui.Copy(layout,title,-329,y,192,58,37,UIManager.Ink,true).alignment=TextAlignmentOptions.Left;
-            ui.Art(layout,title+" outline",-20,y,405,34,UIManager.Ink,null);
-            ui.Art(layout,title+" track",-20,y,394,23,new Color32(204,191,163,255),null);
-            var bar=ui.Art(layout,title+" value",-20,y,394,23,StatColors[index],null);
+            ui.Copy(layout,title,-329,y,192,56,38,UIManager.Ink,true).alignment=TextAlignmentOptions.Left;
+            InkPlate.Chip(layout,title+" rail",-21,y,412,37,UIManager.Ink,10);
+            ui.Art(layout,title+" track",-21,y,390,23,new Color32(210,198,174,255),null);
+            var bar=ui.Art(layout,title+" value",-21,y,390,23,StatColors[index],null);
             bar.sprite=ui.ArtBarSprite();
             bar.type=Image.Type.Filled;
             bar.fillMethod=Image.FillMethod.Horizontal;
             bar.fillOrigin=0;
             bar.fillAmount=0;
-            readings[index]=ui.Copy(layout,"",251,y,112,58,39,UIManager.Ink,true);
+            // Five divisions at a fixed scale. The pointer marks the equipped vehicle.
+            for(int j=1;j<5;j++)
+                InkPlate.Chip(layout,"Division",-216+78*j,y,10,25,UIManager.Ink,6);
+            var mark=InkPlate.Add(layout,"Equipped baseline",0,y,11,45,UIManager.Ink);
+            InkPlate.Add(mark.transform,"Paper",0,0,5,39,Color.white);
+            equippedMarks[index]=mark.rectTransform;
+            readings[index]=ui.Copy(layout,"",247,y,108,56,39,UIManager.Ink,true);
             readings[index].alignment=TextAlignmentOptions.Right;
-            differences[index]=ui.Copy(layout,"",378,y,110,55,33,UIManager.Panel,true);
-            differences[index].alignment=TextAlignmentOptions.Right;
+            deltaChips[index]=InkPlate.Chip(layout,"Difference",375,y,112,46,UIManager.Panel,7);
+            differences[index]=ui.Copy(layout,"",375,y,94,48,34,Color.white,true);
             return bar;
         }
 
         private void Compare(int index,float value,float baseline,string suffix="")
         {
             readings[index].text=value.ToString("0.##")+suffix;
+            bool compare=baseline>=0;
+            var mark=equippedMarks[index];
+            mark.gameObject.SetActive(compare);
+            deltaChips[index].gameObject.SetActive(compare);
             var delta=differences[index];
+            delta.gameObject.SetActive(compare);
+            if(!compare) return;
+            mark.anchoredPosition=new Vector2(-216+390*Mathf.Clamp01(baseline/limits[index]),mark.anchoredPosition.y);
             float change=value-baseline;
-            delta.text=baseline<0 ? "" : change.ToString("+0.##;-0.##;=");
-            delta.color=Mathf.Abs(change)<.001f ? UIManager.Panel : change>0 ?
-                new Color32(0,104,80,255) : new Color32(161,44,29,255);
+            delta.text=change.ToString("+0.##;-0.##;=");
+            deltaChips[index].color=Mathf.Abs(change)<.005f ? UIManager.Panel : change>0 ?
+                new Color32(13,116,91,255) : new Color32(176,50,39,255);
         }
 
         public void InitializeDynamicUI(TMP_FontAsset font)
@@ -219,6 +250,7 @@ namespace HijackHighway.UI
             if(!ui) ui=FindFirstObjectByType<UIManager>(FindObjectsInactive.Include);
             if(!ui) { Debug.LogError("Garage requires a UIManager"); isUiConstructed=false; return; }
             ui.InitFront();
+            owner=ui;
 
             var rect = GetComponent<RectTransform>();
             if (rect == null) rect = gameObject.AddComponent<RectTransform>();
@@ -242,13 +274,15 @@ namespace HijackHighway.UI
             layout.sizeDelta=new Vector2(1040,1720);
             Resize();
             closeButton=ui.PageHeading(layout,"GARAGE",null);
-            totalCoinsText=ui.WalletStamp(layout,325,789);
-            ui.Print(layout,"MissionTicket",0,687,763,104,true);
-            collection=ui.Copy(layout,"",0,687,620,62,35,UIManager.Ink,true);
-            ui.Art(layout,"Studio",0,363,1020,564,UIManager.Panel);
+            totalCoinsText=ui.WalletStamp(closeButton.transform.parent,340,789);
+            ui.Print(layout,"MissionTicket",-208,687,588,84,true);
+            collection=ui.Copy(layout,"",-208,687,470,62,38,UIManager.Ink,true);
+            upgradesButton=ui.Key(layout,"UPGRADES",312,687,384,88,UIManager.Gold,()=>{PlayClick();ui.OpenUpgrades();},null,46);
+            InkPlate.Chip(layout,"Studio edge",0,357,1000,570,UIManager.Panel,12);
+            InkPlate.Chip(layout,"Studio rim",0,363,986,556,UIManager.Cream,12);
             viewport=new GameObject("Drag to rotate",typeof(RectTransform),typeof(RawImage)).GetComponent<RawImage>();
             viewport.transform.SetParent(layout,false);
-            viewport.rectTransform.sizeDelta=new Vector2(988,561);
+            viewport.rectTransform.sizeDelta=new Vector2(958,544);
             viewport.rectTransform.anchoredPosition=new Vector2(0,363);
             vehicleIconImage=new GameObject("Fallback",typeof(RectTransform),typeof(Image)).GetComponent<Image>();
             vehicleIconImage.transform.SetParent(layout,false);
@@ -256,11 +290,24 @@ namespace HijackHighway.UI
             vehicleIconImage.rectTransform.anchoredPosition=new Vector2(0,363);
             vehicleIconImage.preserveAspect=true;
             vehicleIconImage.raycastTarget=false;
-            instruction=ui.Copy(layout,"",0,42,800,60,33,UIManager.Soft,true);
+            // Several district models ship without a standalone VehicleIcon.
+            carSticker=new GameObject("Garage sticker",typeof(RectTransform),typeof(RawImage)).GetComponent<RawImage>();
+            carSticker.transform.SetParent(layout,false);
+            carSticker.raycastTarget=false;
+            carSticker.texture=Resources.Load<Texture2D>("UI/Cars");
+            carSticker.rectTransform.sizeDelta=new Vector2(648,446);
+            carSticker.rectTransform.anchoredPosition=new Vector2(0,363);
+            carSticker.gameObject.SetActive(false);
+            instruction=ui.Copy(layout,"",0,47,902,53,34,UIManager.Soft,true);
             ui.Print(layout,"SpecSheet",0,-378,1012,790,true);
-            vehicleNameText=ui.Copy(layout,"",0,-54,650,83,70,UIManager.Ink,true);
-            ui.Print(layout,"EquippedStroke",0,-135,664,85,true);
-            rarity=ui.Copy(layout,"",0,-135,525,54,36,UIManager.Ink,true);
+            vehicleNameText=ui.Copy(layout,"",0,-53,588,82,68,UIManager.Ink,true);
+            // Separate rarity from availability, even before the first capture.
+            InkPlate.Chip(layout,"Tier outline",-191,-134,235,65,UIManager.Ink,14);
+            tierBand=InkPlate.Chip(layout,"Tier",-191,-134,223,53,UIManager.Soft,12);
+            rarity=ui.Copy(layout,"",-191,-134,194,56,38,UIManager.Ink,true);
+            InkPlate.Chip(layout,"Ownership",117,-134,385,65,UIManager.Ink,14);
+            ownershipMark=ui.Sign(layout,UIManager.Mark.Lock,-30,-134,46);
+            ownership=ui.Copy(layout,"",139,-134,275,54,36,UIManager.Cream,true);
             previousButton=ui.Key(layout,"<",-395,-89,117,107,UIManager.Panel,null,null,69);
             nextButton=ui.Key(layout,">",395,-89,117,107,UIManager.Panel,null,null,69);
             ui.Art(layout,"Rule",0,-447,880,4,UIManager.Ink,null);
@@ -269,24 +316,24 @@ namespace HijackHighway.UI
                 if(v) limits=Vector3.Max(limits,new Vector3(v.BaseSpeed,v.SteerSensitivity,v.MaxFuelDurationSeconds));
             speedBarFill=Stat(ui,0,"SPEED",-220);
             steerBarFill=Stat(ui,1,"HANDLING",-281);
-            fuelBarFill=Stat(ui,2,"BASE FUEL",-342);
-            garageHint=ui.Copy(layout,"",0,-406,803,54,36,UIManager.Panel,true);
-            skillPlate=ui.Art(layout,"Skill ink",-354,-526,122,122,UIManager.Ink).gameObject;
-            skillTitle=ui.Copy(layout,"",70,-497,644,56,45,UIManager.Ink,true);
-            skillBadgeText=ui.Copy(layout,"",70,-554,644,50,35,UIManager.Panel,true);
+            fuelBarFill=Stat(ui,2,"FUEL",-342);
+            garageHint=ui.Copy(layout,"",0,-405,860,54,34,UIManager.Panel,true);
+            skillPlate=InkPlate.Chip(layout,"Skill outline",-355,-520,136,124,UIManager.Ink,15).gameObject;
+            skillBacking=InkPlate.Chip(skillPlate.transform,"Skill tint",0,0,124,112,UIManager.Panel,13);
+            skillTitle=ui.Copy(layout,"",-12,-495,468,54,44,UIManager.Ink,true);
+            skillBadgeText=ui.Copy(layout,"",92,-550,676,51,35,UIManager.Panel,true);
             skillTitle.alignment=skillBadgeText.alignment=TextAlignmentOptions.Left;
+            InkPlate.Chip(layout,"Activation",332,-495,187,47,UIManager.Ink,12);
+            skillMode=ui.Copy(layout,"",332,-495,158,45,31,UIManager.Gold,true);
             autoIcon = new GameObject("AutoSkillIcon",typeof(RectTransform),typeof(RawImage)).GetComponent<RawImage>();
-            autoIcon.transform.SetParent(layout,false);
-            autoIcon.raycastTarget = false;
-            autoIcon.rectTransform.anchorMin = autoIcon.rectTransform.anchorMax = new Vector2(.5f,.5f);
-            autoIcon.rectTransform.sizeDelta=new Vector2(105,105);
-            autoIcon.rectTransform.anchoredPosition=new Vector2(-354,-526);
-            autoIcon.enabled=false;
+            autoIcon.transform.SetParent(skillPlate.transform,false);
+            autoIcon.raycastTarget=false;
+            autoIcon.rectTransform.sizeDelta=new Vector2(110,110);
             buyButton=ui.Key(layout,"UNLOCK",0,-665,862,125,UIManager.Gold,null,null,49);
             buyButtonPriceText=buyButton.GetComponentInChildren<TextMeshProUGUI>();
             equipButton=ui.Key(layout,"EQUIP",0,-665,862,140,UIManager.Ice,null,null,49);
             equipButtonText=equipButton.GetComponentInChildren<TextMeshProUGUI>();
-            freeCoinsAdButton=ui.Key(layout,"WATCH AD   /   +100 COINS",0,-809,614,77,UIManager.Panel,OnFreeCoinsAdClicked,"Coin",30);
+            freeCoinsAdButton=ui.Key(layout,"WATCH AD FOR 100 COINS",0,-799,614,84,UIManager.Panel,OnFreeCoinsAdClicked,"Coin",30);
             freeCoinsAdButton.gameObject.SetActive(RewardedAdService.Available);
         }
 
@@ -295,6 +342,7 @@ namespace HijackHighway.UI
             EnsureUiAndCatalog();
             if (freeCoinsAdButton) freeCoinsAdButton.gameObject.SetActive(RewardedAdService.Available);
             openedAt = Time.unscaledTime;
+            if (upgradesButton) upgradesButton.gameObject.SetActive(owner.InLobby);
             if (garageGroup != null) UIStyleHelper.RevealPanel(layout, garageGroup, openedAt);
 
             if (ServiceLocator.TryGet<ISaveService>(out var save) && save is JsonSaveService jsonSave)
@@ -330,17 +378,31 @@ namespace HijackHighway.UI
             if(layout && safe)
             {
                 float extra=Mathf.Max(0,safe.rect.height-1720*layout.localScale.y);
-                float slide=garageGroup ? (1-garageGroup.alpha)*32 : 0;
-                layout.anchoredPosition=Vector2.up*(extra*.24f-slide);
+                var offset=garageGroup && garageGroup.alpha<1f
+                    ? UIStyleHelper.PanelOffset((Time.unscaledTime-openedAt)/.22f) : Vector2.zero;
+                layout.anchoredPosition=Vector2.up*(extra*.24f)+offset;
             }
             float dt=Time.unscaledDeltaTime;
+            garageSpend.Tick(dt);
             stage?.Tick(dt);
+            if(switchAge<.32f)
+            {
+                switchAge=Mathf.Min(.32f,switchAge+dt);
+                float t=switchAge/.32f;
+                float shift=(1-t)*(1-t)*(1-t);
+                float bounce=Mathf.Sin(t*Mathf.PI)*(1-t);
+                vehicleNameText.rectTransform.anchoredPosition=new Vector2(switchSide*38*shift,-53);
+                skillPlate.transform.localScale=Vector3.one*(1-.19f*shift+.18f*bounce);
+                skillPlate.transform.localRotation=Quaternion.Euler(0,0,-switchSide*11*shift);
+                if(carSticker.gameObject.activeSelf)
+                    carSticker.rectTransform.anchoredPosition=new Vector2(switchSide*70*shift,363+14*bounce);
+            }
             if(statAge<.5f && speedBarFill && steerBarFill && fuelBarFill)
             {
                 statAge=Mathf.Min(.5f,statAge+dt);
                 speedBarFill.fillAmount=Mathf.Lerp(previousStats.x,targetStats.x,UIStyleHelper.Entrance(statAge/.34f));
-                steerBarFill.fillAmount=Mathf.Lerp(previousStats.y,targetStats.y,UIStyleHelper.Entrance(statAge/.34f));
-                fuelBarFill.fillAmount=Mathf.Lerp(previousStats.z,targetStats.z,UIStyleHelper.Entrance(statAge/.34f));
+                steerBarFill.fillAmount=Mathf.Lerp(previousStats.y,targetStats.y,UIStyleHelper.Entrance(Mathf.Clamp01((statAge-.04f)/.34f)));
+                fuelBarFill.fillAmount=Mathf.Lerp(previousStats.z,targetStats.z,UIStyleHelper.Entrance(Mathf.Clamp01((statAge-.08f)/.34f)));
             }
             if (unlockTime<=0 || instruction==null) return;
             unlockTime=Mathf.Max(0f,unlockTime-dt);
@@ -374,10 +436,9 @@ namespace HijackHighway.UI
             if (instruction==null) return;
             dragging=false;
             unlockTime=2f;
-            accent=shownTier==3 ? new Color(1,.74f,.12f) : shownTier==2 ?
-                new Color(.81f,.49f,1f) : new Color(.22f,.92f,1f);
-            hint=viewport!=null && viewport.gameObject.activeSelf ? "DRAG TO ROTATE   /   TAP TO ZOOM" : "VEHICLE PREVIEW";
-            instruction.text=fromRoad ? "CAPTURED   /   ADDED TO GARAGE" : "UNLOCKED   /   READY TO RIDE";
+            accent=TierPaint[shownTier];
+            hint=viewport!=null && viewport.gameObject.activeSelf ? InspectHint : "VEHICLE PREVIEW";
+            instruction.text=fromRoad ? "NOW IN YOUR GARAGE" : "UNLOCKED AND READY TO RIDE";
             stage?.Unlock(accent);
             if (ServiceLocator.TryGet<IAudioService>(out var audio) && audio is AudioService sound)
                 sound.PlayGarageUnlock();
@@ -403,17 +464,25 @@ namespace HijackHighway.UI
         {
             unlockTime=0;
             foreach(var spark in sparks) if(spark!=null && spark.gameObject.activeSelf) spark.gameObject.SetActive(false);
-            if (instruction!=null) { instruction.transform.localScale=Vector3.one; instruction.text=hint; }
+            if (instruction!=null) { instruction.transform.localScale=Vector3.one; instruction.color=UIManager.Soft; instruction.text=hint; }
             if (vehicleNameText!=null) vehicleNameText.transform.localScale=Vector3.one;
             if (vehicleIconImage!=null) vehicleIconImage.transform.localScale=Vector3.one;
         }
 
-        private void RefreshDisplay()
+        private void RefreshDisplay(int direction=0)
         {
             if (vehicleCatalog == null || vehicleCatalog.Count == 0) return;
             currentIndex = Mathf.Clamp(currentIndex, 0, vehicleCatalog.Count - 1);
 
             VehicleDataSO currentVehicle = vehicleCatalog[currentIndex];
+            int hunted=CarHunt.IndexOf(currentVehicle.VehicleName);
+            int home=hunted<0 ? -1 : CarHunt.MapOf(hunted);
+            bool capture=currentVehicle.UnlockTier==VehicleUnlockTier.RodeoCapture;
+            int tier=currentVehicle.UnlockPriceCoins<=0 ? 0 : capture ? 1 : currentVehicle.UnlockPriceCoins>=103000 ? 3 : 2;
+            var known=saveService ? saveService.Data : null;
+            bool isUnlocked=currentVehicle.UnlockPriceCoins<=0 ||
+                (known!=null && known.unlockedVehicleIds.Contains(currentVehicle.VehicleName));
+            bool isEquipped=known!=null && known.equippedVehicleId==currentVehicle.VehicleName;
 
             if (vehicleNameText != null) vehicleNameText.text = currentVehicle.VehicleName.ToUpperInvariant();
 
@@ -433,37 +502,34 @@ namespace HijackHighway.UI
                     if(ride && ride.VehicleName==equipped && ride!=currentVehicle) {baseline=ride;break;}
                 Compare(0,currentVehicle.BaseSpeed,baseline ? baseline.BaseSpeed : -1);
                 Compare(1,currentVehicle.SteerSensitivity,baseline ? baseline.SteerSensitivity : -1);
-                Compare(2,currentVehicle.MaxFuelDurationSeconds,baseline ? baseline.MaxFuelDurationSeconds : -1,"S");
-                garageHint.text=baseline ? $"BASE STATS VS. {equipped.ToUpperInvariant()}" : "BASE STATS BEFORE UPGRADES";
+                Compare(2,currentVehicle.MaxFuelDurationSeconds,baseline ? baseline.MaxFuelDurationSeconds : -1," SEC");
+                garageHint.text=baseline ? $"WHITE MARK  /  YOUR {equipped.ToUpperInvariant()}" : "BASE STATS  /  BEFORE UPGRADES";
             }
 
             if (skillBadgeText != null)
             {
                 var vehicle = currentVehicle.VehiclePrefab != null
                     ? currentVehicle.VehiclePrefab.GetComponent<HijackHighway.Gameplay.Vehicles.BaseVehicle>() : null;
-                autoIcon.texture = HijackHighway.Gameplay.Player.PlayerFSM.RideSkill.Icon(vehicle);
-                autoIcon.enabled = autoIcon.texture != null;
-                skillPlate.SetActive(autoIcon.enabled);
-                skillTitle.alignment=skillBadgeText.alignment=autoIcon.enabled ? TextAlignmentOptions.Left : TextAlignmentOptions.Center;
-                skillTitle.rectTransform.anchoredPosition=new Vector2(autoIcon.enabled?70:0,-497);
-                skillBadgeText.rectTransform.anchoredPosition=new Vector2(autoIcon.enabled?70:0,-554);
                 bool special=vehicle && vehicle.HasUniqueSkill;
-                skillTitle.text=special ? vehicle.SkillDisplayName?.ToUpperInvariant() : "CLASSIC";
+                var icon=special ? HijackHighway.Gameplay.Player.PlayerFSM.RideSkill.Icon(vehicle) : null;
+                bool sticker=!icon && hunted>=0 && carSticker.texture;
+                autoIcon.texture=sticker ? carSticker.texture : icon;
+                autoIcon.uvRect=sticker ? HuntCard.CutCar(hunted) : new Rect(0,0,1,1);
+                autoIcon.rectTransform.sizeDelta=sticker ? new Vector2(116,80) : new Vector2(110,110);
+                skillPlate.SetActive(autoIcon.texture!=null);
+                skillBacking.color=Color.Lerp(UIManager.Panel,TierPaint[tier],.24f);
+                skillMode.text=special ? "AUTO" : "STANDARD";
+                skillMode.color=TierPaint[tier];
+                skillTitle.text=special ? vehicle.SkillDisplayName?.ToUpperInvariant() : "STREET RIDE";
                 skillBadgeText.text=special ? HijackHighway.Gameplay.Player.PlayerFSM.RideSkill.Hint(vehicle)?.ToUpperInvariant()
-                    : "BALANCED RIDE WITHOUT A SPECIAL ABILITY";
+                    : "NO SPECIAL SKILL";
             }
 
-            bool isUnlocked = currentVehicle.UnlockPriceCoins <= 0;
-            bool isEquipped = false;
-
-            if (saveService != null)
+            if (known!=null)
             {
-                var data = saveService.Data;
+                var data=known;
+                garageSpend.Finish();
                 if (totalCoinsText != null) totalCoinsText.text = $"{data.totalCoins:N0}";
-
-                isUnlocked = data.unlockedVehicleIds.Contains(currentVehicle.VehicleName) || currentVehicle.UnlockPriceCoins <= 0;
-                isEquipped = data.equippedVehicleId == currentVehicle.VehicleName;
-
                 ComicButton.SetKind(equipButton,isEquipped ? ComicKind.PrimaryTick : ComicKind.Ice);
                 if (isEquipped)
                 {
@@ -488,8 +554,8 @@ namespace HijackHighway.UI
                     if (buyButtonPriceText != null)
                     {
                         buyButtonPriceText.text = canAfford
-                            ? $"BUY AND EQUIP   /   {currentVehicle.UnlockPriceCoins:N0} COINS"
-                            : $"{currentVehicle.UnlockPriceCoins:N0}   /   NEED {currentVehicle.UnlockPriceCoins-data.totalCoins:N0}";
+                            ? $"BUY FOR {currentVehicle.UnlockPriceCoins:N0} COINS"
+                            : $"{currentVehicle.UnlockPriceCoins:N0} COINS  ·  {currentVehicle.UnlockPriceCoins-data.totalCoins:N0} TO GO";
                     }
                 }
             }
@@ -498,6 +564,19 @@ namespace HijackHighway.UI
             EndReveal();
             bool preview=stage!=null && stage.Display(currentVehicle.VehiclePrefab);
             if(viewport!=null) viewport.gameObject.SetActive(preview);
+            if(carSticker)
+            {
+                bool fallback=!preview && !currentVehicle.VehicleIcon && hunted>=0 && carSticker.texture;
+                carSticker.gameObject.SetActive(fallback);
+                if(fallback) carSticker.uvRect=HuntCard.CutCar(hunted);
+                carSticker.rectTransform.anchoredPosition=new Vector2(0,363);
+                switchSide=direction;
+                switchAge=direction==0 ? 1f : 0f;
+                vehicleNameText.rectTransform.anchoredPosition=new Vector2(0,-53);
+                skillPlate.transform.localRotation=Quaternion.identity;
+                skillPlate.transform.localScale=Vector3.one;
+                if(preview && direction!=0) stage.SelectPose(direction);
+            }
             if(vehicleIconImage!=null)
             {
                 vehicleIconImage.sprite=currentVehicle.VehicleIcon;
@@ -507,16 +586,18 @@ namespace HijackHighway.UI
             int owned=0;
             foreach(var item in vehicleCatalog)
                 if(item.UnlockPriceCoins<=0 || (saveService!=null && saveService.Data.unlockedVehicleIds.Contains(item.VehicleName))) owned++;
-            collection.text=$"COLLECTION  {owned}/{vehicleCatalog.Count}      /      BAY  {currentIndex+1:00}";
-            bool capture=currentVehicle.UnlockTier==VehicleUnlockTier.RodeoCapture;
-            int tier=currentVehicle.UnlockPriceCoins<=0 ? 0 : capture ? 1 : currentVehicle.UnlockPriceCoins>=103000 ? 3 : 2;
-            string tierName=tier==0 ? "COMMON" : tier==1 ? "RARE" : tier==2 ? "EPIC" : "LEGENDARY";
-            rarity.color=UIManager.Ink;
-            string state=isEquipped ? "EQUIPPED" : isUnlocked ? "OWNED" :
-                capture ? $"HIJACK & HOLD {currentVehicle.CaptureHoldSeconds:0.#}S OR BUY" : "SHOP EXCLUSIVE";
-            rarity.text=tierName+"   /   "+state;
+            collection.text=$"{owned} OF {vehicleCatalog.Count} CARS OWNED";
             shownTier=tier;
-            hint=preview ? InspectHint : "VEHICLE PREVIEW";
+            tierBand.color=TierPaint[tier];
+            rarity.text=tier==0 ? "COMMON" : tier==1 ? "RARE" : tier==2 ? "EPIC" : "LEGENDARY";
+            bool huntable=!isUnlocked && home>=0;
+            UIManager.SetSign(ownershipMark,isUnlocked ? UIManager.Mark.Tick :
+                huntable ? UIManager.Mark.Pin : UIManager.Mark.Lock);
+            ownership.text=isEquipped ? "EQUIPPED" : isUnlocked ? "OWNED" :
+                huntable ? $"HIJACK   {CarHunt.Times(known,hunted)} / {CarHunt.Needed[hunted]}" : "LOCKED";
+            ownership.color=isEquipped ? UIManager.Ice : UIManager.Cream;
+            huntLocation=huntable ? "HUNT IN "+HighwayZoneDirector.NameOf(home)+"   /   " : "";
+            hint=preview ? InspectHint : huntLocation+"VEHICLE PREVIEW";
             unlockTime=0;
             instruction.transform.localScale=Vector3.one;
             instruction.color = UIManager.Soft;
@@ -529,7 +610,7 @@ namespace HijackHighway.UI
             PlayClick();
             if (vehicleCatalog.Count == 0) return;
             currentIndex = (currentIndex - 1 + vehicleCatalog.Count) % vehicleCatalog.Count;
-            RefreshDisplay();
+            RefreshDisplay(-1);
         }
 
         private void OnNextClicked()
@@ -537,7 +618,7 @@ namespace HijackHighway.UI
             PlayClick();
             if (vehicleCatalog.Count == 0) return;
             currentIndex = (currentIndex + 1) % vehicleCatalog.Count;
-            RefreshDisplay();
+            RefreshDisplay(1);
         }
 
         private void OnBuyClicked() => SelectVehicle(true);
@@ -548,10 +629,15 @@ namespace HijackHighway.UI
             if (!saveService || vehicleCatalog.Count == 0) return;
             PlayClick();
             var vehicle = vehicleCatalog[currentIndex];
+            int before=saveService.Data?.totalCoins ?? 0;
             bool saved = saveService.CommitVehicle(vehicle.VehicleName, vehicle.UnlockPriceCoins, purchase);
             RefreshDisplay();
             if (!saved) return;
-            if (purchase) BeginReveal(false);
+            if (purchase)
+            {
+                garageSpend.Spend(totalCoinsText,before,saveService.Data.totalCoins);
+                BeginReveal(false);
+            }
             else gameObject.SetActive(false);
         }
 

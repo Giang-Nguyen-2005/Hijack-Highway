@@ -22,7 +22,7 @@ namespace HijackHighway.Gameplay.Player
             if (Rider == null || GameSessionManager.Instance?.CurrentState != SessionState.Playing) return;
             var car = Rider.CurrentVehicle;
             if (Rider.CurrentState != Rider.RidingState || car == null || !car.IsPlayerHijacked) return;
-            Rider.transform.SetPositionAndRotation(car.RiderPosition,car.RoofPivot.rotation);
+            Rider.transform.SetPositionAndRotation(car.RiderPosition,car.RiderRotation);
         }
 
         private void OnAnimatorIK(int layer)

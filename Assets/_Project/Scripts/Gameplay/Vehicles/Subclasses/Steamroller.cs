@@ -16,7 +16,7 @@ namespace HijackHighway.Gameplay.Vehicles.Subclasses
 
         public bool IsPlowingActive => IsSkillActive;
         public override bool HasUniqueSkill => true;
-        public override string SkillDisplayName => "CRUSH BOOST";
+        public override string SkillDisplayName => SkillNamed("CRUSH BOOST");
 
         protected override void Awake()
         {
@@ -41,7 +41,7 @@ namespace HijackHighway.Gameplay.Vehicles.Subclasses
             armorHits = 2;
             IsSkillActive = true;
             SetSpeedMultiplier(plowSpeedBoost);
-            RaiseSkillActivated("MONSTER CRUSH BOOST!");
+            RaiseSkillActivated(SkillDisplayName + " / SMASH THROUGH TRAFFIC");
 
             if (CameraController.Instance != null)
             {

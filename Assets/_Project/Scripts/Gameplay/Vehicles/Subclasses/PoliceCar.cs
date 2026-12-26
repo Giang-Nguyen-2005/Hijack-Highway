@@ -56,7 +56,7 @@ namespace HijackHighway.Gameplay.Vehicles.Subclasses
         {
             IsSkillActive = true;
             SetSpeedMultiplier(boostSpeedMultiplier);
-            RaiseSkillActivated("SIREN BOOST!");
+            RaiseSkillActivated("SIREN BOOST / TRAFFIC MOVES ASIDE");
 
             if (sirenLight != null) sirenLight.enabled = true;
 

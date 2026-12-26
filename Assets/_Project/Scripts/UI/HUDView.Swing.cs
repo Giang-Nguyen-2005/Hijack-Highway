@@ -94,9 +94,9 @@ namespace HijackHighway.UI
             bool fox = jump.FoxForm, pink = jump.PinkForm;
             int count = fox ? foxMarks.Length : TailMarks;
             int filled = pink ? count : fox ? Mathf.Min(jump.GatesPassed, count) : (jump.TailCount + 1) / 2;
-            foxTitle.text = pink ? "PINK FOX!" : fox ? "PINK FOX" : "BLUE FOX";
+            foxTitle.text = pink ? "PINK FOX" : fox ? "PINK FOX" : "BLUE FOX";
             foxTitle.color = fox ? MarkPink : MarkBlue;
-            foxHint.text = fox ? "TAP TO DASH  x2 COINS" : "RELEASE ON GOLD";
+            foxHint.text = fox ? "TAP TO DASH, DOUBLE COINS" : "RELEASE ON GOLD";
             // The hint beats while a tap counts.
             bool cue = jump.TapCue;
             foxHint.color = cue ? new Color(1f, .86f, .25f) : Color.white;

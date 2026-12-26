@@ -12,14 +12,18 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 140ac49bd6e40da4db9f5f3c906f6429, type: 3}
   m_Name: AudioLibraryConfig
   m_EditorClassIdentifier: Assembly-CSharp::HijackHighway.Data.AudioLibrarySO
-  lobbyBgm: {fileID: 8300000, guid: 282417c89ed5add4893bd938311d9337, type: 3}
-  gameplayBgm: {fileID: 8300000, guid: 6afaf146cf8a3b94b91a0697e9033e34, type: 3}
-  intenseZoneBgm: {fileID: 8300000, guid: 73e97450b4ef3cb48bf6001f25ae8ce7, type: 3}
+  lobbyBgm: {fileID: 8300000, guid: fbb31eb08729467f9e8bdf436ea7e7df, type: 3}
+  gameplayBgm: {fileID: 8300000, guid: 713ffc81279b47eda37c2af470dc3fd3, type: 3}
+  intenseZoneBgm: {fileID: 8300000, guid: 713ffc81279b47eda37c2af470dc3fd3, type: 3}
   runPlaylist:
+  - {fileID: 8300000, guid: 713ffc81279b47eda37c2af470dc3fd3, type: 3}
   - {fileID: 8300000, guid: 6afaf146cf8a3b94b91a0697e9033e34, type: 3}
   - {fileID: 8300000, guid: 205ae3f97bfdd7648af8c8514572e95d, type: 3}
   - {fileID: 8300000, guid: fc902509a2be91f43b9d7891e8f79e42, type: 3}
   - {fileID: 8300000, guid: 73e97450b4ef3cb48bf6001f25ae8ce7, type: 3}
+  lobbyPlaylist:
+  - {fileID: 8300000, guid: fbb31eb08729467f9e8bdf436ea7e7df, type: 3}
+  - {fileID: 8300000, guid: 282417c89ed5add4893bd938311d9337, type: 3}
   clickSfx: {fileID: 8300000, guid: 0f36b4154972f614e9c466672a4d0107, type: 3}
   coinSfx: {fileID: 8300000, guid: 9feff4fe2cfda194fb5598c25b99b433, type: 3}
   jumpSfx: {fileID: 8300000, guid: 95850984bca7f7e46a31aa7840d40583, type: 3}

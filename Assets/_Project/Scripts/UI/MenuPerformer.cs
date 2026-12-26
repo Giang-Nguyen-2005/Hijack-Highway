@@ -12,12 +12,12 @@ namespace HijackHighway.UI
     {
         internal const string Idle = "Long_Breathe_and_Look_Around", Toss = "Lobby_Toss",
             Taunt = "Lobby_Taunt", Cheer = "Cheer_with_Both_Hands", Agree = "Agree_Gesture",
-            Dance = "Hip_Hop_Dance_2", Groove = "OMG_Groove_Smooth", Cardio = "Cardio_Dance_Smooth";
+            Groove = "OMG_Groove_Smooth", Cardio = "Cardio_Dance_Smooth";
         // Keyed on the Thief rig in Blender (Tools/Blender/shop_clips.py): clean stance, feet planted.
         internal const string ShopIdle = "Shop_Idle", Equip = "Shop_Equip", Swap = "Shop_Swap", Shrug = "Shop_Shrug", Look = "Lobby_Look",
             Unlock = "Garage_Unlock", Approve = "Garage_Approve";
         // Mixamo menu clips, the Blender-polished dances, then the Skin Shop clips.
-        static readonly string[] ClipSets = { "Characters/ScoutMenu", "Characters/ScoutMenuDance", "Characters/ShopMotions", "Characters/RabbitShop", "Characters/RogueShop", "Characters/ChickenShop", "Characters/EmberShop", "Characters/KitsuneShop", "Characters/SkyfangShop" };
+        static readonly string[] ClipSets = { "Characters/ScoutMenu", "Characters/ScoutMenuDance", "Characters/ShopMotions", "Characters/GraffitiLobby", "Characters/ThiefLobby", "Characters/RabbitLobby", "Characters/RabbitShop", "Characters/RogueShop", "Characters/ChickenShop", "Characters/EmberShop", "Characters/KitsuneShop", "Characters/SkyfangShop", "Characters/SkyfangLobby", "Characters/KitsuneLobby" };
         readonly Transform actor, left, right, hand, head;
         readonly AnimationClip[] clips;
         readonly AnimationClipPlayable[] motions;
@@ -170,7 +170,7 @@ namespace HijackHighway.UI
                 head.position.y - Mathf.Min(left.position.y,right.position.y);
             if (body > .01f)
             {
-                float fit = Gameplay.Player.RunnerLooks.IsChicken(model) ? Gameplay.Player.RunnerLooks.ChickenMenuFit : 1f;
+                float fit = Gameplay.Player.RunnerLooks.MenuFit(model);
                 actor.localScale *= 1.47f*fit/body;
             }
             Place(floor);
@@ -331,7 +331,8 @@ namespace HijackHighway.UI
             var actor = Object.Instantiate(prefab,room.transform,false);
             actor.transform.localRotation = Quaternion.Euler(0,165,0);
             foreach (var t in actor.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = 29;
-            dancer = new MenuPerformer(actor);
+            // Hip_Hop_Dance_2 and the Mixamo idle roll the left foot over 120 degrees on every runner. These two do not.
+            dancer = new MenuPerformer(actor, null, Gameplay.Player.RunnerLooks.ShopIdle(Gameplay.Player.RunnerLooks.Selected) ?? MenuPerformer.ShopIdle);
             if (!dancer.Ready) return;
             dancer.Place(room.transform.position);
             frame = new RenderTexture(224,256,16,RenderTextureFormat.ARGB32);
@@ -354,7 +355,7 @@ namespace HijackHighway.UI
             light.intensity = 23;
             image.texture = frame;
             image.enabled = true;
-            dancer.Play(MenuPerformer.Dance);
+            dancer.Play(MenuPerformer.Groove);
         }
 
         internal void Tick(float dt, bool visible)

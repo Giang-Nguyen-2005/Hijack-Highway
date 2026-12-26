@@ -34,7 +34,7 @@ namespace HijackHighway.Systems.Save
                 int count = m.tuning ? PurchasedUpgrades : completedMissionsCount;
                 fraction = Mathf.Clamp01((float)count / m.goal);
                 string progress = $"{count}/{m.goal} {(m.tuning ? "UPGRADES" : "MISSIONS")}";
-                return lookId == null ? $"{m.name}  /  {progress}" : $"FREE AT {progress}  /  OR BUY NOW";
+                return lookId == null ? $"NEXT SKIN: {m.name}  ·  {progress}" : $"FREE AFTER {m.goal} {(m.tuning ? "UPGRADES" : "MISSIONS")}  ·  {count} DONE";
             }
             return null;
         }
@@ -52,6 +52,10 @@ namespace HijackHighway.Systems.Save
         public List<string> ownedLooks = new List<string> { "graffiti" };
         public string equippedVehicleId = "Taxi";
         public List<string> unlockedVehicleIds = new List<string> { "Taxi" };
+        public int[] carHijacks = new int[15];      // wanted cars taken so far, in the order of CarHunt.Cars
+        public int seenMaps = 1, startMap;          // bits and number of the map theme
+        public int[] mapStars = new int[8], mapHijacks = new int[8];        // MapStars, by map theme
+        public int starChests;
 
         // Casual 1-Tap Upgrade Levels (Level 1..10)
         public int fuelUpgradeLevel = 1;
@@ -83,7 +87,7 @@ namespace HijackHighway.Systems.Save
             if (persist) SaveAll();
         }
 
-        internal static readonly string[] Goals={"DRIVE","HIJACK CARS","NEAR MISSES","PERFECT HIJACKS","AIR TIME","SMASH CARS"};
+        internal static readonly string[] Goals={"DISTANCE","CARS HIJACKED","NEAR MISSES","PERFECT HIJACKS","AIR TIME","CARS SMASHED"};
         internal static readonly string[] Art={"Road","Hijack","Dodge","Perfect","Wings","Smash"};
         static readonly int[] dailyTargets={800,8,6,2,6,4};
         static readonly int[] firstTier={2000,20,15,5,18,10};
@@ -269,6 +273,9 @@ namespace HijackHighway.Systems.Save
                 ProfileRules.Retired(data.equippedLook))
                 data.equippedLook = "graffiti";
             data.unlockedVehicleIds ??= new List<string>();
+            if (data.carHijacks == null || data.carHijacks.Length != 15) Array.Resize(ref data.carHijacks, 15);
+            if (data.mapStars == null || data.mapStars.Length != 8) Array.Resize(ref data.mapStars, 8);
+            if (data.mapHijacks == null || data.mapHijacks.Length != 8) Array.Resize(ref data.mapHijacks, 8);
             if (!data.unlockedVehicleIds.Contains("Taxi")) data.unlockedVehicleIds.Add("Taxi");
             return data;
         }

@@ -50,7 +50,7 @@ namespace HijackHighway.Gameplay.Vehicles.Subclasses
         private IEnumerator FireCannonShellRoutine()
         {
             IsSkillActive = true;
-            RaiseSkillActivated("CANNON BLAST!");
+            RaiseSkillActivated("CANNON BLAST");
 
             if (CameraController.Instance != null)
             {

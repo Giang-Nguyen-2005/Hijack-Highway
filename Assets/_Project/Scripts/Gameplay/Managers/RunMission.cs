@@ -30,32 +30,32 @@ namespace HijackHighway.Gameplay.Managers
                 case MissionMetric.Hijacks:
                     Target = tier == 1 ? 3 : 4 + tier * 2;
                     Reward = 40 + tier * 15;
-                    Description = $"HIJACK {Target} CARS IN 1 RUN";
+                    Description = $"HIJACK {Target} CARS IN ONE RUN";
                     break;
                 case MissionMetric.NearMisses:
                     Target = tier == 1 ? 1 : 3 + tier * 2;
                     Reward = 45 + tier * 15;
-                    Description = Target == 1 ? "SCORE 1 NEAR MISS" : $"SCORE {Target} NEAR MISSES";
+                    Description = Target == 1 ? "PULL OFF A NEAR MISS" : $"PULL OFF {Target} NEAR MISSES";
                     break;
                 case MissionMetric.Distance:
                     Target = tier == 1 ? 200 : 200 + tier * 100;
                     Reward = 50 + tier * 20;
-                    Description = $"SURVIVE {Target}m";
+                    Description = $"DRIVE {Target} M IN ONE RUN";
                     break;
                 case MissionMetric.PerfectCatches:
                     Target = 1 + tier / 2;
                     Reward = 50 + tier * 10;
-                    Description = Target == 1 ? "LAND 1 PERFECT HIJACK" : $"LAND {Target} PERFECT HIJACKS";
+                    Description = Target == 1 ? "LAND A PERFECT HIJACK" : $"LAND {Target} PERFECT HIJACKS";
                     break;
                 case MissionMetric.BestChain:
                     Target = 2 + tier / 2;
                     Reward = 45 + tier * 10;
-                    Description = $"REACH A {Target} CAR CHAIN";
+                    Description = $"CHAIN {Target} HIJACKS IN A ROW";
                     break;
                 case MissionMetric.AirSeconds:
                     Target = tier == 1 ? 2 : 2 + tier;
                     Reward = 40 + tier * 10 + 400; // Sixth contract closes the set.
-                    Description = $"GET {Target}s AIR TIME";
+                    Description = $"SPEND {Target} SECONDS IN THE AIR";
                     break;
                 default: throw new ArgumentOutOfRangeException(nameof(completed));
             }

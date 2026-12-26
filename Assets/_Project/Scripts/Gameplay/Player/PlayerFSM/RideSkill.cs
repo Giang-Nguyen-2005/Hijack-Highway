@@ -38,15 +38,15 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
 
         internal static string Hint(BaseVehicle v) => v switch
         {
-            TaxiVehicle => "2X COINS",
-            PoliceCar => "CLEAR LANES",
-            Steamroller => "2 HITS",
-            SportsCarVehicle => "SPEED ONLY",
-            FireTruckVehicle => "COOL ENGINE",
-            IceCreamTruck => "SHIELD + COINS",
-            TankVehicle => "2 ARMOR",
-            VipGoldVehicle => "PULL COINS",
-            _ => "AUTO"
+            TaxiVehicle => "DOUBLE COINS FOR A WHILE",
+            PoliceCar => "PUSHES TRAFFIC OUT OF YOUR WAY",
+            Steamroller => "SMASHES THROUGH TWO CARS",
+            SportsCarVehicle => "A BURST OF TOP SPEED",
+            FireTruckVehicle => "REFUELS THE TANK ON THE MOVE",
+            IceCreamTruck => "A SHIELD AND BONUS COINS",
+            TankVehicle => "ARMOR THAT TAKES TWO HITS",
+            VipGoldVehicle => "PULLS IN EVERY COIN NEARBY",
+            _ => "FIRES ON ITS OWN WHEN CHARGED"
         };
 
         internal void Reset(BaseVehicle ride)
@@ -85,7 +85,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
 
         static Exit Shield(ScoreManager score)
         {
-            score?.ShowExitBonus("LANDING SHIELD");
+            score?.ShowExitBonus("SHIELD ON LANDING");
             return Exit.Shield;
         }
 
@@ -97,10 +97,10 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             var score = ScoreManager.Instance;
             switch (source)
             {
-                case TaxiVehicle _: score?.ShowExitBonus("FARE BONUS",5); break;
+                case TaxiVehicle _: score?.ShowExitBonus("BONUS PAY",5); break;
                 case VipGoldVehicle _:
                     CasualUpgradeHelper.ActiveMagnetPowerupTimer = Mathf.Max(2.5f,CasualUpgradeHelper.ActiveMagnetPowerupTimer);
-                    score?.ShowExitBonus("MAGNET CARRY");
+                    score?.ShowExitBonus("MAGNET STAYS WITH YOU");
                     break;
                 case Steamroller _:
                 case TankVehicle _:
@@ -114,7 +114,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
                 case PoliceCar _:
                 case FireTruckVehicle _:
                     if (targeted) return Shield(score);
-                    score?.ShowExitBonus("WIDER CATCH");
+                    score?.ShowExitBonus("WIDER CATCH RING");
                     return Exit.Grip;
                 case IceCreamTruck _:
                     return Shield(score);

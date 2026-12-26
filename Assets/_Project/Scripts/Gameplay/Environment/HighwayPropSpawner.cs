@@ -101,6 +101,13 @@ namespace HijackHighway.Gameplay.Environment
 
         private void SpawnSegmentProps(float baseZ)
         {
+            if (FirstDrive.Active)
+            {
+                // An unbroken line of coins, one lane over, up to the first car.
+                for (int i = 0; i < 9; i++)
+                    SpawnSingleCoin(new Vector3(FirstDrive.Live.Lane, 1.05f, baseZ + i * 4f));
+                return;
+            }
             if (baseZ >= guideEndZ && !ScoreManager.RampsOpen)
             {
                 var easyLanes = GameConstants.LANE_X_POSITIONS;
@@ -116,6 +123,8 @@ namespace HijackHighway.Gameplay.Environment
                 return;
             }
             var director=HighwayActionDirector.Instance;
+            // The truck of the closing event brings its own coins and its own trouble.
+            if(director!=null && director.FinaleOn) return;
             if(director!=null)
                 foreach(float lane in GameConstants.LANE_X_POSITIONS)
                     if(director.FeatureLane(lane,baseZ+12) || director.FeatureLane(lane,baseZ))
@@ -310,6 +319,18 @@ namespace HijackHighway.Gameplay.Environment
             }
         }
 
+        /// The load of a robbed cash truck bursts out ahead of the driver, over all four lanes.
+        internal void Jackpot(Vector3 origin)
+        {
+            for(int i=0;i<32;i++)
+            {
+                float t=i/31f;
+                var end=new Vector3(-5.7f+3.8f*(i%4)+.5f*Mathf.Sin(i*2.3f),1.12f,origin.z+15f+34f*t);
+                var coin=SpawnSingleCoin(origin);
+                if(coin!=null) coin.ScatterTo(end,.34f+.4f*t);
+            }
+        }
+
         internal void SpillCash(Vector3 origin,int side)
         {
             for(int i=0;i<24;i++)
@@ -490,7 +511,8 @@ namespace HijackHighway.Gameplay.Environment
         private static readonly string[] EffectShaders =
         {
             "VFX/CatchInk", "VFX/BuffShell", "VFX/VehicleWreck", "VFX/HighwayV1/Flipbook", "VFX/HighwayPalette", "VFX/HighwayContact",
-            "VFX/HeistCoinGold", "VFX/GrappleRope", "Grapple/V2/HookFlash", "Grapple/PaperRing/PaperRingSmooth", "Grapple/Skyline/Skyline",
+            "VFX/HeistCoinGold", "VFX/GrappleRope", "Grapple/V2/HookFlash", "Grapple/PaperRing/PaperRingFlipbook",
+            "Grapple/AeroRing/AeroRingCel", "Grapple/AeroRing/AeroRingRibbon", "Grapple/AeroRing/AeroStarFlare", "Grapple/Skyline/Skyline",
             "Grapple/Comic/GrappleComic", "Grapple/Comic/GrappleComicScreen", "VFX/AirPatrolPaint", "VFX/AirPool", "VFX/PatrolBeam"
         };
         private static readonly List<Shader> readyShaders = new();

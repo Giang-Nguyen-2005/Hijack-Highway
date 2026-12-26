@@ -16,6 +16,9 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
         private bool isSubscribed;
         private float rideElapsedUnscaled;
         private const float ReleaseWindow = .12f;
+        // Lifting a finger that held the wheel this long always jumps: right away, or as soon as the grip ends.
+        private const float DriveHold = .2f;
+        private float heldOnRide;
         private BaseVehicle pendingRide;
         private int pendingVersion;
 
@@ -58,6 +61,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
         public override void Enter()
         {
             CancelRelease();
+            heldOnRide = 0f;
             rideElapsedUnscaled = 0.0f;
             Skill.Reset(Controller.CurrentVehicle);
 
@@ -97,13 +101,14 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             if (BaseVehicle.GlobalSpeedScale > 0.05f && Time.timeScale > 0f)
             {
                 rideElapsedUnscaled += Time.unscaledDeltaTime;
+                if (Controller.InputService?.IsHoldingTouch == true) heldOnRide += Time.unscaledDeltaTime;
                 Skill.Tick(Controller);
             }
 
             if (Controller.CurrentVehicle != null)
             {
                 Controller.transform.position = Controller.CurrentVehicle.RiderPosition;
-                Controller.transform.rotation = Controller.CurrentVehicle.RoofPivot.rotation;
+                Controller.transform.rotation = Controller.CurrentVehicle.RiderRotation;
             }
             if (Time.timeScale > 0f && BaseVehicle.GlobalSpeedScale > .05f &&
                 Controller.CurrentState == this) ConsumeRelease();
@@ -114,7 +119,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             if (isSubscribed || Controller.InputService == null) return;
 
             Controller.InputService.OnSteerInput += HandleSteerInput;
-            Controller.InputService.OnTouchStarted += CancelRelease;
+            Controller.InputService.OnTouchStarted += HandleTouchStarted;
             Controller.InputService.OnJumpRequested += HandleJumpRequested;
             Controller.InputService.OnVehicleClicked += HandleVehicleClicked;
             isSubscribed = true;
@@ -125,10 +130,16 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             if (!isSubscribed || Controller.InputService == null) return;
 
             Controller.InputService.OnSteerInput -= HandleSteerInput;
-            Controller.InputService.OnTouchStarted -= CancelRelease;
+            Controller.InputService.OnTouchStarted -= HandleTouchStarted;
             Controller.InputService.OnJumpRequested -= HandleJumpRequested;
             Controller.InputService.OnVehicleClicked -= HandleVehicleClicked;
             isSubscribed = false;
+        }
+
+        private void HandleTouchStarted()
+        {
+            CancelRelease();
+            heldOnRide = 0f;
         }
 
         private void HandleSteerInput(float deltaX)
@@ -136,19 +147,34 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             if (HijackHighway.Gameplay.Environment.HighwayActionDirector.Instance?.TryTurn(deltaX) == true) return;
             if (Time.timeScale > 0f && Controller.CurrentVehicle != null)
             {
-                Controller.CurrentVehicle.Steer(deltaX);
+                Controller.CurrentVehicle.Steer(deltaX * ThumbGain(deltaX));
             }
+        }
+
+        private float swipeSpeed, lastSwipe;
+
+        // Lifting the finger jumps, so a thumb can never take a second grip: the whole road has to fit in one short swipe.
+        // A slow drag stays fine for lining up behind a car, a quick one reaches further. Keys keep their own speed.
+        private float ThumbGain(float deltaX)
+        {
+            if (Controller.InputService?.IsHoldingTouch != true) return 1f;
+            float now = Time.unscaledTime;
+            float speed = Mathf.Abs(deltaX) / Mathf.Clamp(Time.unscaledDeltaTime, .008f, .05f);
+            swipeSpeed = now - lastSwipe > .12f ? speed * .5f : Mathf.Lerp(swipeSpeed, speed, .5f);
+            lastSwipe = now;
+            return Mathf.Lerp(1.2f, 1.85f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.3f, 1.6f, swipeSpeed)));
         }
 
         private void HandleJumpRequested()
         {
             if (HijackHighway.Gameplay.Environment.HighwayActionDirector.Instance?.TurnInputActive == true) return;
-            if (BaseVehicle.GlobalSpeedScale <= 0.05f) return;
+            if (BaseVehicle.GlobalSpeedScale <= 0.05f || HijackHighway.Gameplay.Environment.FirstDrive.HoldsJump) return;
 
             if (!CanLeaveNow())
             {
-                // Preserve the cooldown. Remember only a release just before the grip ends.
-                if (GameConstants.POST_LANDING_JUMP_COOLDOWN - rideElapsedUnscaled <= ReleaseWindow &&
+                // Preserve the cooldown. Remember the end of a drive, or a tap just before the grip ends.
+                if ((heldOnRide >= DriveHold ||
+                     GameConstants.POST_LANDING_JUMP_COOLDOWN - rideElapsedUnscaled <= ReleaseWindow) &&
                     Controller.CurrentVehicle)
                 {
                     pendingRide = Controller.CurrentVehicle;
@@ -178,7 +204,8 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
 
         private void HandleVehicleClicked(BaseVehicle clickedVehicle)
         {
-            if (HijackHighway.Gameplay.Environment.HighwayActionDirector.Instance?.TurnInputActive==true) return;
+            if (HijackHighway.Gameplay.Environment.HighwayActionDirector.Instance?.TurnInputActive==true ||
+                HijackHighway.Gameplay.Environment.FirstDrive.Active) return;
             if (Time.timeScale <= 0f || BaseVehicle.GlobalSpeedScale <= .05f || !InTapRange(clickedVehicle)) return;
             if (CanLeaveNow())
             {

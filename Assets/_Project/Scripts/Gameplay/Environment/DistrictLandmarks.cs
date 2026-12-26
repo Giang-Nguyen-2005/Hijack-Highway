@@ -150,7 +150,7 @@ namespace HijackHighway.Gameplay.Environment
         }
 
         // One shared transient mesh for the passing aircraft, rain streaks and record sparks.
-        internal void CityMotion(Mesh mesh,float at,float time,float planeX,float burst,float rain)
+        internal void CityMotion(Mesh mesh,float at,float time,float planeX,float burst,float rain,int sky)
         {
             vertices.Clear(); colors.Clear(); indices.Clear();
             if(Mathf.Abs(planeX)<35)
@@ -172,7 +172,8 @@ namespace HijackHighway.Gameplay.Environment
                     for(int j=-2;j<=2;j++) Box(planeX+j*.82f,y+.56f,z+side*.65f,.4f,.18f,.04f,Ink);
                 }
             }
-            if(rain>0)
+            if(rain>0 && sky>=HighwayZoneDirector.Blossom) Drifting(sky,at,time,rain);
+            else if(rain>0)
             {
                 for(int i=0;i<81;i++)
                 {

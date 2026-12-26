@@ -52,9 +52,14 @@ namespace HijackHighway.Gameplay.Managers
         private float learningSeconds;
         private int coachHints;
         internal const int FuelTip = 1, SkillTip = 2, NearMissTip = 4, ChainTip = 8;
-        internal bool Coaching => learningSeconds < 600f && DiscoveryMetres < HighwayZoneDirector.METERS_PER_ZONE;
-        internal bool NeedsHint(int bit) => Coaching && (coachHints & bit) == 0;
+        internal bool Coaching => learningSeconds < 600f && DiscoveryMetres < LearnMetres;
+        internal const int LearnMetres = 880;       // a best below this still counts as a new player
+        internal bool Knows(int bit) => (coachHints & bit) != 0;
         internal void MarkHint(int bit) => coachHints |= bit;
+        // Taught once in a lifetime, whatever the distance. Bounce, wings and hook take 16, 32 and 64.
+        internal const int SkillLesson = 16, ExitLesson = 128, NewCarLesson = 256, CatchLesson = 512, TruckLesson = 1024;
+        /// One bit for each road skill the player has used.
+        internal static int SkillLessons => Instance ? Instance.coachHints / SkillLesson & 7 : 7;
 
         // Cumulative practice may unlock toys, never hazards or pursuit.
         private static bool Practised(float seconds, int catches) =>
@@ -63,6 +68,7 @@ namespace HijackHighway.Gameplay.Managers
         internal static bool AutoSkillsOpen => !LearningControls || Practised(120f, 3);
         internal static bool RampsOpen => DiscoveryMetres >= 400 || Practised(240f, 5);
         internal static bool PickupsOpen => DiscoveryMetres >= 500 || Practised(360f, 8);
+        internal static bool SkillsOpen => DiscoveryMetres >= 450 || Practised(300f, 7);
         internal bool OpeningMission => mission != null && mission.FirstSet && !mission.Complete;
         internal MissionMetric? CoachingMetric => OpeningMission ? mission.Metric : null;
 
@@ -82,9 +88,9 @@ namespace HijackHighway.Gameplay.Managers
             Mathf.Max(Instance.PreviousBest, Instance.CurrentDistanceScore);
         internal static bool LearningControls => DiscoveryMetres < 300;
         internal static bool LearningSkills => DiscoveryMetres < 600;
-        internal static bool IntroRoute => DiscoveryMetres < HighwayZoneDirector.METERS_PER_ZONE;
+        internal static bool IntroRoute => DiscoveryMetres < LearnMetres;
         internal HijackHighway.Systems.CrashPhotos.CrashFailureReason? FailureReason => playerController ? playerController.LastFailureReason : null;
-        internal string RunEndReason => playerController != null ? playerController.RunEndReason : "RUN OVER";
+        internal string RunEndReason => playerController != null ? playerController.RunEndReason : "RUN ENDED";
         private int incomeCarry;
         public int HijackComboCount { get; private set; }
         public int TotalHijacksThisRun { get; private set; }
@@ -94,6 +100,7 @@ namespace HijackHighway.Gameplay.Managers
         public float FeverChargeNormalized { get; private set; }
 
         private RunMission mission;
+        internal MissionMetric? CurrentMissionMetric => mission?.Metric;
         public string ActiveMissionDescription => mission?.Description;
         public int MissionProgress => mission?.Progress ?? 0;
         public int MissionTarget => mission?.Target ?? 0;
@@ -103,6 +110,10 @@ namespace HijackHighway.Gameplay.Managers
         private PlayerController playerController;
         private float startZ;
         public float DistanceOriginZ => startZ;
+        // The first drive is practice: its road is behind the zero mark. Scenery follows the road itself.
+        private float lessonMetres;
+        internal int RoadMetres => CurrentDistanceScore + (int)lessonMetres;
+        internal float RecordZ => startZ + lessonMetres + PreviousBest;
         private bool isTracking = true;
         private bool runEnded;
 
@@ -198,7 +209,8 @@ namespace HijackHighway.Gameplay.Managers
             }
             var route=HighwayActionDirector.Instance;
             float z=route!=null && route.ShowingTurn ? route.TrackZ : playerTransform.position.z;
-            float distance = Mathf.Max(0.0f, z - startZ);
+            if (FirstDrive.Active) lessonMetres = Mathf.Max(lessonMetres, z - startZ);
+            float distance = Mathf.Max(0.0f, z - startZ - lessonMetres);
             // Returning to an earlier gap on revive must not lose or re-award metres.
             int newScore = Mathf.Max(CurrentDistanceScore, Mathf.FloorToInt(distance));
 
@@ -210,7 +222,7 @@ namespace HijackHighway.Gameplay.Managers
                 if (km > oldKm)
                 {
                     int reward = AddCoinsWithMultiplier(50 * (km - oldKm));
-                    OnBonusPopupGlobal?.Invoke(reward, $"{km} KM  +{reward} COINS");
+                    OnBonusPopupGlobal?.Invoke(reward, $"{km} KM REACHED  +{reward}");
                 }
                 if (onScoreChangedChannel != null) onScoreChangedChannel.RaiseEvent(CurrentDistanceScore);
                 OnScoreChangedGlobal?.Invoke(CurrentDistanceScore);
@@ -248,6 +260,7 @@ namespace HijackHighway.Gameplay.Managers
             bool perfect = locked.Perfect;
             perfectRow = locked.PerfectRow;
             TotalHijacksThisRun++;
+            MapStars.Hijack();
             HijackComboCount = locked.Combo;
             chainDeadline = Time.time + ChainWindow;
             var payout = CatchPayout.Calculate(locked, fuel, airborneSeconds);
@@ -278,8 +291,8 @@ namespace HijackHighway.Gameplay.Managers
             bool rushFare = playerController != null &&
                 playerController.CurrentVehicle is Vehicles.Subclasses.TaxiVehicle taxi && taxi.IsSkillActive;
             int reward = AddCoinsWithMultiplier((4 + tier * 2) * (rushFare ? 2 : 1));
-            string extra = CasualUpgradeHelper.ExtendFever() ? " +0.25s" : "";
-            OnBonusPopupGlobal?.Invoke(reward, $"NEAR MISS x{NearMissChain} +{reward}{extra}");
+            CasualUpgradeHelper.ExtendFever();
+            OnBonusPopupGlobal?.Invoke(reward, NearMissChain > 1 ? $"NEAR MISS ×{NearMissChain}  +{reward}" : $"NEAR MISS  +{reward}");
             AddFeverCharge(.24f + .03f * tier);
 
             ReportMission(MissionMetric.NearMisses, TotalNearMissesThisRun);
@@ -289,14 +302,14 @@ namespace HijackHighway.Gameplay.Managers
         {
             if (!isTracking) return;
             int reward = AddCoinsWithMultiplier(15);
-            OnBonusPopupGlobal?.Invoke(reward, $"AIRTIME STUNT! +{reward}");
+            OnBonusPopupGlobal?.Invoke(reward, $"BIG AIR  +{reward}");
             AddFeverCharge(0.35f);
         }
 
         private void HandleTurboPadBoosted(BaseVehicle vehicle)
         {
             if (!isTracking) return;
-            OnBonusPopupGlobal?.Invoke(0, "TURBO BOOST!");
+            OnBonusPopupGlobal?.Invoke(0, "TURBO BOOST");
             AddFeverCharge(0.18f);
         }
 
@@ -304,7 +317,7 @@ namespace HijackHighway.Gameplay.Managers
         {
             if (!isTracking) return;
             int reward = AddCoinsWithMultiplier(rawCoins);
-            OnBonusPopupGlobal?.Invoke(reward, $"DEATH DODGE! +{reward}");
+            OnBonusPopupGlobal?.Invoke(reward, $"LAST-SECOND DODGE  +{reward}");
             AddFeverCharge(0.42f);
         }
 
@@ -312,14 +325,14 @@ namespace HijackHighway.Gameplay.Managers
         {
             if (!isTracking) return;
             int paid = coins > 0 ? AddCoinsWithMultiplier(coins) : 0;
-            OnBonusPopupGlobal?.Invoke(paid, paid > 0 ? $"{text} +{paid}" : text);
+            OnBonusPopupGlobal?.Invoke(paid, paid > 0 ? $"{text}  +{paid}" : text);
         }
 
         internal void RewardCloseEscape()
         {
             if(!isTracking) return;
             int payout=AddCoinsWithMultiplier(12);
-            OnBonusPopupGlobal?.Invoke(payout,$"CLOSE ESCAPE! +{payout}");
+            OnBonusPopupGlobal?.Invoke(payout,$"NARROW ESCAPE  +{payout}");
             AddFeverCharge(.18f);
         }
 
@@ -327,7 +340,7 @@ namespace HijackHighway.Gameplay.Managers
         {
             if (!isTracking) return;
             int reward = AddCoinsWithMultiplier(8);
-            OnBonusPopupGlobal?.Invoke(reward, $"SMASH BONUS! +{reward}");
+            OnBonusPopupGlobal?.Invoke(reward, $"SMASH  +{reward}");
             AddFeverCharge(0.14f);
         }
 
@@ -335,7 +348,7 @@ namespace HijackHighway.Gameplay.Managers
         {
             if (!isTracking) return;
             int reward = AddCoinsWithMultiplier(5);
-            OnBonusPopupGlobal?.Invoke(reward, $"BARRIER SMASH! +{reward}");
+            OnBonusPopupGlobal?.Invoke(reward, $"BARRIER SMASHED  +{reward}");
             AddFeverCharge(0.10f);
         }
 
@@ -356,7 +369,7 @@ namespace HijackHighway.Gameplay.Managers
                     HijackHighway.Gameplay.Mechanics.CameraController.Instance.TriggerShake(0.32f, 0.42f);
                 }
 
-                OnBonusPopupGlobal?.Invoke(0, "HIJACK FEVER RUSH! (6s)");
+                OnBonusPopupGlobal?.Invoke(0, "FEVER / SMASH THROUGH TRAFFIC FOR 6 SECONDS");
                 OnFeverChangedGlobal?.Invoke(1.0f);
             }
         }
@@ -374,8 +387,8 @@ namespace HijackHighway.Gameplay.Managers
             }
 
             OnCoinsChangedGlobal?.Invoke(CurrentRunCoins);
-            string label = MissionRewardCoins >= 400 ? "SET COMPLETE!" : "MISSION COMPLETE!";
-            OnMissionCompletedGlobal?.Invoke($"{label} +{MissionRewardCoins} COINS");
+            string label = MissionRewardCoins >= 400 ? "MISSION SET COMPLETE" : "MISSION COMPLETE";
+            OnMissionCompletedGlobal?.Invoke($"{label} / +{MissionRewardCoins} COINS");
         }
 
         public void AddCoins(int amount)

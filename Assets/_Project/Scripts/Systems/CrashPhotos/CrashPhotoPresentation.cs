@@ -536,7 +536,7 @@ namespace HijackHighway.Systems.CrashPhotos
             };
             float[] startRots = { -20f, 19f, -12f };
             float[] restRots = { -7f, 6f, -3f };
-            string[] labels = { "01  IMPACT", "02  CHAOS", "03  AFTERMATH" };
+            string[] labels = { "IMPACT", "CHAOS", "AFTERMATH" };
             string[] indices = { "01", "02", "03" };
 
             for (int i = 0; i < CrashPhotoCapture.MaxPhotos; i++)

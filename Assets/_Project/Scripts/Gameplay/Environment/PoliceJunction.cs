@@ -18,7 +18,6 @@ namespace HijackHighway.Gameplay.Environment
         private readonly HighwayPropSpawner props;
         private readonly List<(Transform node,Vector3 position,Quaternion rotation)> projected=new();
         private Vector3 pivot, previous;
-        private Quaternion heading;
         private int side, marks, puffs;
         private Camera rendering;
         private bool live;
@@ -58,7 +57,6 @@ namespace HijackHighway.Gameplay.Environment
         {
             side=direction;
             pivot=Vector3.forward*centre;
-            heading=Quaternion.Euler(0,90*side,0);
             root.transform.position=pivot;
             root.transform.localScale=new Vector3(side,1,1);
             builder.BuildJunction(meshes[0],0,theme);
@@ -76,8 +74,25 @@ namespace HijackHighway.Gameplay.Environment
             RenderPipelineManager.endCameraRendering+=Restore;
         }
 
-        // The traffic simulation uses distance along the highway. Only the outgoing
-        // branch needs its pose transformed before URP culls the visible objects.
+        // The traffic simulation uses distance along the highway. From ten metres before the crossing on, a lane bends
+        // into the outgoing road: a quarter circle, then straight. Beyond 30 m the two roads count the same metres.
+        internal static void Bend(float centre,int side,ref Vector3 pos,ref Quaternion rotation)
+        {
+            float z=pos.z-centre;
+            if(z<=-10) return;
+            float yaw=90;
+            if(z>30) pos=new Vector3(side*z,pos.y,centre-side*pos.x);
+            else
+            {
+                float x=side*pos.x, r=Mathf.Max(.5f,10-x), arc=r*Mathf.PI*.5f;
+                float s=(z+10)/40*(arc+20), angle=Mathf.Min(1,s/arc)*Mathf.PI*.5f;
+                yaw=angle*Mathf.Rad2Deg;
+                pos=new Vector3(side*(x+r*(1-Mathf.Cos(angle))+Mathf.Max(0,s-arc)),pos.y,centre-10+r*Mathf.Sin(angle));
+            }
+            rotation=Quaternion.Euler(0,side*yaw,0)*rotation;
+        }
+
+        // Only the pose on screen changes, before URP culls the visible objects.
         private void Project(ScriptableRenderContext context,Camera camera)
         {
             if(rendering!=null || !exit.gameObject.activeSelf || camera.cameraType!=CameraType.Game) return;
@@ -102,9 +117,11 @@ namespace HijackHighway.Gameplay.Environment
         private void ProjectNode(Transform node)
         {
             Vector3 pos=node.position;
-            if(pos.z<=pivot.z+30) return;
-            projected.Add((node,pos,node.rotation));
-            node.SetPositionAndRotation(pivot+heading*(pos-pivot),heading*node.rotation);
+            if(pos.z<=pivot.z-10) return;
+            var rotation=node.rotation;
+            projected.Add((node,pos,rotation));
+            Bend(pivot.z,side,ref pos,ref rotation);
+            node.SetPositionAndRotation(pos,rotation);
         }
 
         private void Restore(ScriptableRenderContext context,Camera camera)
@@ -239,7 +256,8 @@ namespace HijackHighway.Gameplay.Environment
             else if(id==5)
             {
                 Flat(19.3f,0,0,21.4f,17.2f,Asphalt[theme]);
-                Flat(0,-.3f,27,132,34,theme==2 ? 0x20284b : theme==HighwayZoneDirector.Port ? 0x425765 : 0x74a184);
+                Flat(0,-.3f,27,132,34,theme==2 ? 0x20284b : theme==HighwayZoneDirector.Port ? 0x425765 :
+                    theme>=HighwayZoneDirector.Blossom ? Bedrock[theme-HighwayZoneDirector.Blossom] : 0x74a184);
                 for(int i=-1;i<=1;i++)
                     for(int j=0;j<4;j++) Flat(12+j*5,.019f,i*3.8f,2,.14f,Ivory);
                 for(int k=-1;k<=1;k+=2)
@@ -253,6 +271,11 @@ namespace HijackHighway.Gameplay.Environment
                 {
                     float x=i*8;
                     Box(x,-.3f,16,8,.6f,12,Walk[theme]);
+                    if (theme>=HighwayZoneDirector.Blossom)
+                    {
+                        JunctionLot(theme,x,i);
+                        continue;
+                    }
                     Box(x,.25f,19,7.8f,6+(i+4)%3*2,10,theme==2 ? 0x303356 : Walls[(i+4)%Walls.Length]);
                     Box(x,1,13.92f,6.7f,2,.25f,0x294174);
                     Box(x,3,13.4f,7,.4f,1,Trim[theme],Lit);

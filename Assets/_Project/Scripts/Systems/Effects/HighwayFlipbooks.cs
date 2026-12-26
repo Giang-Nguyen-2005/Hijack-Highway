@@ -592,7 +592,7 @@ namespace HijackHighway.Systems.Effects
             var axle = basePos - Vector3.forward*length*.68f;
             axle.y = .052f;
             Vector3 delta = axle-lastAxle;
-            bool drift = !car.IsRampAirborne && Mathf.Abs(car.Velocity.x)>4.5f;
+            bool drift = !car.IsRampAirborne && Mathf.Abs(car.Velocity.x)>6f;
             smokeDelay -= dt;
             skidDelay -= dt;
             if (drift && sliding && skidDelay > 0f) return;

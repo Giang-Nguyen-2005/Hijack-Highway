@@ -1,11 +1,12 @@
 Shader "HijackHighway/HighwayPalette"
 {
+    Properties { [HideInInspector] _Cull("Cull", Float) = 0 }
     SubShader
     {
         Tags { "RenderPipeline"="UniversalPipeline" "RenderType"="Opaque" "Queue"="Geometry" }
         Pass
         {
-            Cull Off
+            Cull [_Cull]
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag
@@ -14,6 +15,8 @@ Shader "HijackHighway/HighwayPalette"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
+            // Extra light on bright paint only: snow, petals and sand keep their colour after tonemapping.
+            half _DistrictGlare;
             struct Varyings {
                 float4 pos : SV_POSITION;
                 float3 world : TEXCOORD0;
@@ -108,6 +111,7 @@ Shader "HijackHighway/HighwayPalette"
                 #ifndef UNITY_COLORSPACE_GAMMA
                 c = SRGBToLinear(max(c,0));
                 #endif
+                c *= 1 + _DistrictGlare*dot(c,half3(.3,.59,.11));
                 if(mode == 1 || mode == 5)
                 {
                     half light = MainLightRealtimeShadow(TransformWorldToShadowCoord(i.world));

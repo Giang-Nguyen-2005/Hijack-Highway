@@ -11,7 +11,7 @@ namespace HijackHighway.Gameplay.Vehicles.Subclasses
     public class SportsCarVehicle : BaseVehicle
     {
         public override bool HasUniqueSkill => true;
-        public override string SkillDisplayName => "HYPER NITRO";
+        public override string SkillDisplayName => SkillNamed("HYPER NITRO");
         public override int CoinMultiplier => 2; // Passive 2x Coins!
 
         protected override void Awake()
@@ -30,7 +30,7 @@ namespace HijackHighway.Gameplay.Vehicles.Subclasses
         {
             IsSkillActive = true;
             SetSpeedMultiplier(1.95f);
-            RaiseSkillActivated("HYPER NITRO OVERDRIVE!");
+            RaiseSkillActivated(SkillDisplayName);
 
             yield return new WaitForSeconds(3.0f);
 

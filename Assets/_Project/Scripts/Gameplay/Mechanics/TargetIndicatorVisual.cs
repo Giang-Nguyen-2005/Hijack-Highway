@@ -119,15 +119,13 @@ namespace HijackHighway.Gameplay.Mechanics
             bool impacting = impactAge < ImpactDuration && vehicle != null && vehicle.IsPlayerHijacked
                 && playerController.CurrentVehicle == vehicle && playerController.CurrentState == playerController.RidingState;
             if (jump == null) CurrentTargetVehicle = null;
-            var traffic = playerController.Traffic;
-            var marked = traffic != null ? traffic.MarkedRide : null;
             var score = ScoreManager.Instance;
-            float recordZ = score != null ? score.DistanceOriginZ + score.PreviousBest : 0f;
+            float recordZ = score != null ? score.RecordZ : 0f;
             float gap = recordZ - playerController.transform.position.z;
             bool showBest = score != null && score.PreviousBest > 0 && gap > -6f && gap < 65f &&
                 GameSessionManager.Instance?.CurrentState == SessionState.Playing &&
                 HijackHighway.Gameplay.Environment.HighwayActionDirector.Instance?.ShowingTurn != true;
-            if (!showBest && jump == null && !impacting && marked == null) { impactAge = 2f; ink.Hide(); return; }
+            if (!showBest && jump == null && !impacting) { impactAge = 2f; ink.Hide(); return; }
 
             if (view == null) view = Camera.main;
             right = view != null ? view.transform.right : Vector3.right;
@@ -135,7 +133,6 @@ namespace HijackHighway.Gameplay.Mechanics
             Vector3 player = playerController.transform.position;
             ink.Begin(player);
             if (showBest) DrawBestLine(recordZ);
-            if (marked != null) DrawReward(marked.RoofPivot.position,traffic.OfferKind);
             if (jump != null)
             {
                 if (jump.CurrentCatchCandidate != CurrentTargetVehicle) lockAge = 0f;
@@ -192,55 +189,6 @@ namespace HijackHighway.Gameplay.Mechanics
             }
         }
 
-        private static readonly Color GrappleTint = new Color(.55f,1f,.3f);
-
-        // A rope strip facing the camera, sagging while slack.
-        private void DrawReward(Vector3 roof,int kind)
-        {
-            bool rush = kind == 2;
-            var center = roof + Vector3.up*(1.55f+.15f*Mathf.Sin(Time.time*5f));
-            Color tint = rush ? new Color(1f,.78f,.08f) : kind == 3 ? GrappleTint : new Color(.15f,.9f,1f);
-            // The 3D marker model replaces the flat hook icon when the art is in.
-            if (kind == 3 && HijackHighway.Gameplay.Player.GrappleRig.HasMarkerModel)
-            {
-                ink.Arc(new Vector3(roof.x,.1f,roof.z),2.25f,0,Tau,.11f,tint,48);
-                return;
-            }
-            ink.Stamp(center,right*.97f,up*.97f,new Color(.025f,.07f,.16f,.92f),true);
-            if (kind == 3)
-            {
-                // Hook: a shaft, then a curl to the right ending in a barb.
-                ink.Pair(center+up*.6f,right*.09f,tint,true);
-                ink.Pair(center-up*.25f,right*.09f,tint,false);
-                Vector3 bend = center-up*.25f+right*.28f;
-                for (int k=0;k<=7;k++)
-                {
-                    float a = Mathf.PI*k/7f;
-                    Vector3 radial = -right*Mathf.Cos(a)-up*Mathf.Sin(a);
-                    ink.Pair(bend+radial*.28f,radial*.09f,tint,k==0);
-                }
-                ink.Pair(center+right*.56f-up*.25f,right*.09f,tint,true);
-                ink.Pair(center+right*.4f-up*.02f,right*.04f,tint,false);
-            }
-            else if (rush)
-            {
-                ink.Pair(center+up*.75f+right*.24f,right*.22f,tint,true);
-                ink.Pair(center-up*.07f-right*.22f,right*.24f,tint,false);
-                ink.Pair(center+up*.07f+right*.20f,right*.23f,tint,true);
-                ink.Pair(center-up*.76f-right*.24f,right*.02f,tint,false);
-            }
-            else
-            {
-                for(int side=-1;side<=1;side+=2)
-                {
-                    ink.Pair(center-up*.15f,up*.18f,Color.white,true);
-                    ink.Pair(center+right*(side*.52f),up*.28f,tint,false);
-                    ink.Pair(center+right*(side*1.15f)+up*.43f,up*.04f,tint,false);
-                }
-            }
-            ink.Arc(new Vector3(roof.x,.1f,roof.z),2.25f,0,Tau,.11f,tint,48);
-        }
-
         private void DrawAim(SlowMoJumpingState jump)
         {
             bool ready = CurrentTargetVehicle != null;
@@ -271,7 +219,7 @@ namespace HijackHighway.Gameplay.Mechanics
             Bounds bounds = CurrentTargetVehicle.GetApproximateWorldBounds();
             Vector3 pivot = bounds.center;
             pivot.y = Mathf.Max(CurrentTargetVehicle.RoofPivot.position.y, bounds.max.y) + 0.12f;
-            if (dive <= 0f && CurrentTargetVehicle != playerController.Traffic?.MarkedRide)
+            if (dive <= 0f)
             {
                 var tip = pivot + up * (.55f + .09f * Mathf.Sin(lockAge*12f));
                 for (int side=-1; side<=1; side+=2)

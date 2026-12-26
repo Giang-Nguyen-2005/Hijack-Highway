@@ -150,15 +150,22 @@ namespace HijackHighway.Core
             impactEnd = 0;
         }
 
+        // From the second map on: one gear when a map begins, a smaller one in the middle of it.
+        private static readonly float[] Gears = { .11f, .05f, .07f, .04f, .05f, .03f, .04f, .02f, .03f, .02f };
+
         private float DriveSpeed()
         {
             float metres = scoreManager != null ? scoreManager.CurrentDistanceScore : 0f;
-            // Past 1000 m speed keeps creeping up (max +0.12) and holds steady in easy stretches.
-            float late = Mathf.InverseLerp(1f, HijackHighway.Gameplay.Environment.DifficultyCurve.Max,
-                HijackHighway.Gameplay.Environment.DifficultyCurve.Raw(metres));
-            return 1f + .16f * Mathf.InverseLerp(200f, 500f, metres)
-                      + .22f * Mathf.InverseLerp(500f, 1000f, metres)
-                      + .12f * late;
+            float pace = 1f + .16f * Mathf.InverseLerp(200f, 500f, metres) + .10f * Mathf.InverseLerp(500f, 880f, metres);
+            // Every new map is a gear up that can be felt, and the pace holds steady until the next one.
+            const float half = HijackHighway.Gameplay.Environment.HighwayZoneDirector.METERS_PER_ZONE * .5f;
+            float from = 2f * half;
+            foreach (float gear in Gears)
+            {
+                pace += gear * Mathf.InverseLerp(from, from + 70f, scoreManager != null ? scoreManager.RoadMetres : 0f);
+                from += half;
+            }
+            return pace;
         }
 
         #if DEVELOPMENT_BUILD && !UNITY_EDITOR
@@ -206,6 +213,7 @@ namespace HijackHighway.Core
 #if DEVELOPMENT_BUILD && !UNITY_EDITOR
             SamplePerformance();
 #endif
+            Bootstrapper.ReportMenuFrame();
             if (impactEnd > 0 && Time.unscaledTimeAsDouble >= impactEnd) EndImpact();
             if (CurrentState == SessionState.Playing)
             {
@@ -320,14 +328,15 @@ namespace HijackHighway.Core
                 guideScale = 0f;
             }
             if (factor >= 1f || CurrentState != SessionState.Playing || impactEnd > 0 ||
-                playerController == null || HighwayActionDirector.Instance?.JunctionLive == true) return;
+                playerController == null || (HighwayActionDirector.Instance?.JunctionLive == true &&
+                HighwayActionDirector.Instance.Prompt == false)) return;
             bool flying = playerController.CurrentState == playerController.JumpingState;
             if (!flying && playerController.CurrentState != playerController.RidingState) return;
             float expected = flying ? GameConstants.DEFAULT_SLOWMO_TIMESCALE : 1f;
             if (!Mathf.Approximately(Time.timeScale,expected)) return;
             guidePrevious = Time.timeScale;
             guideStep = Time.fixedDeltaTime;
-            guideScale = expected * Mathf.Clamp(factor,.24f,1f);
+            guideScale = expected * Mathf.Clamp(factor,.05f,1f);
             Time.timeScale = guideScale;
             Time.fixedDeltaTime = Mathf.Max(.002f,guideStep*factor);
         }

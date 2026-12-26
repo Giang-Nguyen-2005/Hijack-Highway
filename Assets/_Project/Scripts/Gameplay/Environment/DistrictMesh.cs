@@ -41,9 +41,9 @@ namespace HijackHighway.Gameplay.Environment
     {
         private const byte Road = 1, Water = 2, Leaf = 3, Lit = 4, Pavement = 5;
         private const int Ivory = 0xfff3d3, Ink = 0x203554, Gold = 0xffbb45, Aqua = 0x4cebec;
-        private static readonly int[] Asphalt = { 0x52647c, 0x665a74, 0x253258, 0x463458, 0x495467 };
-        private static readonly int[] Walk = { 0xe3d8ba, 0xe28d77, 0x344176, 0x79456a, 0x788693 };
-        private static readonly int[] Trim = { 0xffba41, 0xff9264, 0x24f7fa, 0xff614e, 0xffb338 };
+        private static readonly int[] Asphalt = { 0x52647c, 0x665a74, 0x253258, 0x463458, 0x495467, 0x635f80, 0x566c8c, 0x6e5a62 };
+        private static readonly int[] Walk = { 0xe3d8ba, 0xe28d77, 0x344176, 0x79456a, 0x788693, 0xeee0d4, 0xe9f2ff, 0xf0a064 };
+        private static readonly int[] Trim = { 0xffba41, 0xff9264, 0x24f7fa, 0xff614e, 0xffb338, 0xff7fa6, 0xe8413c, 0x1fb7b2 };
         private static readonly int[] Walls = { 0xf69373, 0x56bec8, 0xffc857, 0x92c8e5, 0xfb7979 };
         private readonly List<Vector3> vertices = new List<Vector3>(10000);
         private readonly List<Color32> colors = new List<Color32>(10000);
@@ -110,8 +110,8 @@ namespace HijackHighway.Gameplay.Environment
             seed = Mathf.Abs(index);
             vertices.Clear(); colors.Clear(); indices.Clear();
             var stretch = StretchAt(index);
-            int pavement = stretch == Stretch.Underpass ? 0x34425b :
-                stretch == Stretch.Viaduct ? 0x596b82 : Asphalt[zone];
+            int pavement = stretch == Stretch.Underpass ? zone>=HighwayZoneDirector.Blossom ? Blend(Asphalt[zone],Ink,.28f) : 0x34425b :
+                stretch == Stretch.Viaduct && zone<HighwayZoneDirector.Blossom ? 0x596b82 : Asphalt[zone];
             Flat(0,0,10,17.2f,20,pavement,Road);
             if (entrance)
             {
@@ -132,7 +132,7 @@ namespace HijackHighway.Gameplay.Environment
                     BuildStretch(stretch,side,index);
                     continue;
                 }
-                Shoulder(side);
+                if (zone<HighwayZoneDirector.Snow) Shoulder(side);
                 if (index==0 && side<0 && HighwayScenery.BankAvailable)
                 {
                     Flat(-19,.03f,10,20,20,0x85c790);
@@ -148,6 +148,9 @@ namespace HijackHighway.Gameplay.Environment
                 else if (zone == 1) Coast(side);
                 else if (zone == 2) Night(side);
                 else if (zone==HighwayZoneDirector.Port) PortSide(side);
+                else if (zone==HighwayZoneDirector.Blossom) BlossomSide(side);
+                else if (zone==HighwayZoneDirector.Snow) SnowSide(side,index);
+                else if (zone==HighwayZoneDirector.Canyon) CanyonSide(side,index);
                 else Circuit(side);
                 if (!entrance) Landmark(side);
                 if (entrance) Marker(side);
@@ -186,20 +189,22 @@ namespace HijackHighway.Gameplay.Environment
             if (gate || stretch == Stretch.Underpass || station % 5 == 2) site = SkySite.Courier;
             else if (stretch == Stretch.Works) site = SkySite.Industrial;
             else if (stretch == Stretch.Marina) site = SkySite.Coast;
-            else if (stretch == Stretch.Viaduct || theme == 3)
-                site = station % 4 == 0 ? SkySite.Highway : SkySite.Courier;
-            else if (theme == HighwayZoneDirector.Port) site = SkySite.Industrial;
+            // Only drones above bridges and the circuit: a sign bridge over the lanes hid the car when the camera passed it.
+            else if (stretch == Stretch.Viaduct || theme == 3) site = SkySite.Courier;
+            // The cable car takes the left side of the snow pass, so only drones fly there.
+            else if (theme == HighwayZoneDirector.Snow && (station & 1) == 0) site = SkySite.Courier;
+            else if (theme == HighwayZoneDirector.Port || theme >= HighwayZoneDirector.Snow) site = SkySite.Industrial;
             else if (theme == 2) site = SkySite.Neon;
             else if (theme == 1) site = SkySite.Coast;
             else site = SkySite.Downtown;
 
             float side = (station & 1) == 0 ? -1f : 1f;
-            float x = site == SkySite.Highway ? 0f : site == SkySite.Courier ? 4.3f : 14.05f;
-            float y = site == SkySite.Highway ? 17f : site == SkySite.Courier ? 16.8f :
+            float x = site == SkySite.Courier ? 4.3f : 14.05f;
+            float y = site == SkySite.Courier ? 16.8f :
                       site == SkySite.Coast || site == SkySite.Industrial ? 11.6f : 15.6f;
             y += (station % 3 - 1) * .6f;
-            // Recess roadside signs beyond the carriageway. Keep the bridge span and drone at full scale.
-            float scale = site == SkySite.Highway || site == SkySite.Courier ? 1f : .88f;
+            // Recess roadside signs beyond the carriageway. Keep the drone at full scale.
+            float scale = site == SkySite.Courier ? 1f : .88f;
             return new SkyAnchor {site = site, world = Matrix4x4.TRS(P(side*x,y,z+origin),
                 Quaternion.identity, P(-side,1,1)*scale), frame = 20f, visibility = 1f};
         }
@@ -209,25 +214,15 @@ namespace HijackHighway.Gameplay.Environment
             var anchor = AnchorAt(station, localZ - StationZ(station));
             if (anchor.site == SkySite.Courier) return;
             Vector3 foot = anchor.world.MultiplyPoint3x4(Vector3.zero);
-            if (anchor.site == SkySite.Highway)
-            {
-                for (int s = -1; s <= 1; s += 2)
-                {
-                    Box(s*8.95f,0,localZ,.42f,foot.y+.65f,.58f,Ink);
-                    Box(s*8.76f,foot.y,localZ,.83f,.47f,.64f,0x65819a);
-                }
-            }
-            else
-            {
-                // Back the sign with a rooftop/service tower, always outside the lanes.
-                float s = Mathf.Sign(foot.x);
-                bool crane = anchor.site == SkySite.Industrial || anchor.site == SkySite.Coast;
-                float h = crane ? foot.y : foot.y + .7f;
-                Box(foot.x + s*.76f,0,localZ,1.43f,h,1.65f,Ink);
-                Box(foot.x + s*.76f,h-.35f,localZ,1.93f,.35f,2.04f,Trim[zone]);
-                if (crane) Box(foot.x,h-.26f,localZ,2.2f,.26f,1.8f,Ink);
-                else Box(foot.x+s*.36f,h-.2f,localZ,.62f,1.84f,.54f,Ink);
-            }
+            // Back the sign with a rooftop/service tower, always outside the lanes.
+            float s = Mathf.Sign(foot.x);
+            bool crane = anchor.site == SkySite.Industrial || anchor.site == SkySite.Coast;
+            float h = crane ? foot.y : foot.y + .7f;
+            if (zone >= HighwayZoneDirector.Blossom) Lattice(foot.x+s*.76f,localZ,h,(int)s);
+            else Box(foot.x + s*.76f,0,localZ,1.43f,h,1.65f,Ink);
+            Box(foot.x + s*.76f,h-.35f,localZ,1.93f,.35f,2.04f,Trim[zone]);
+            if (crane) Box(foot.x,h-.26f,localZ,2.2f,.26f,1.8f,Ink);
+            else Box(foot.x+s*.36f,h-.2f,localZ,.62f,1.84f,.54f,Ink);
 
             var part = SkylineModel.Get(anchor.site).body;
             int first = vertices.Count;
@@ -259,9 +254,12 @@ namespace HijackHighway.Gameplay.Environment
             if(stretch==Stretch.Viaduct) return Soundscape.Bridge;
             int zone=HighwayZoneDirector.ThemeAt(metres/HighwayZoneDirector.METERS_PER_ZONE);
             int local=metres%HighwayZoneDirector.METERS_PER_ZONE;
-            if(zone==HighwayZoneDirector.Port && local>=45 && local<375) return Soundscape.Shower;
+            if(zone==HighwayZoneDirector.Port && local>=45 && local<ShowerEnd) return Soundscape.Shower;
+            if(zone>HighwayZoneDirector.Blossom) return Soundscape.Street;
             return stretch==Stretch.Marina || zone==1 ? Soundscape.Coast : Soundscape.Street;
         }
+
+        internal const int ShowerEnd = 700;         // metres of rain at the start of the port
 
         internal static bool OpenSky(int index) => StretchAt(index)!=Stretch.Underpass;
 
@@ -270,19 +268,25 @@ namespace HijackHighway.Gameplay.Environment
             if (index < 0) return Stretch.Normal;
             const int blocks = HighwayZoneDirector.METERS_PER_ZONE / 20;
             int local = index % blocks;
-            // Leave district gates, the tutorial and normal city blocks between landmarks.
-            int slot = local >= 6 && local < 10 ? 0 : local >= 15 && local < 20 ? 1 :
-                local >= 25 && local < 29 ? 2 : local >= 35 && local < 40 ? 3 : -1;
+            // A landmark in the second half of every 200 m. Gates, the tutorial and city blocks stay free.
+            int slot = local / 10, part = local % 10;
+            if (local >= blocks - 5 || part < (slot == 0 ? 6 : 5) || part > ((slot & 3) == 2 ? 8 : 9)) slot = -1;
             return slot < 0 ? Stretch.Normal : (Stretch)(1 + (slot + index / blocks) % 4);
         }
 
         // All geometry stays outside the driving lanes and is recycled with the 20 m block.
         private void BuildStretch(Stretch kind,int s,int index)
         {
-            Flat(s*7.76f,.014f,10,.115f,20,Ivory,Pavement);
-            Flat(s*8.3f,.015f,10,.12f,20,Trim[zone],Lit);
+            bool ownEdge = kind == Stretch.Works && zone >= HighwayZoneDirector.Snow ||
+                kind == Stretch.Marina && zone == HighwayZoneDirector.Snow;
+            if (!ownEdge)
+            {
+                Flat(s*7.76f,.014f,10,.115f,20,Ivory,Pavement);
+                Flat(s*8.3f,.015f,10,.12f,20,Trim[zone],Lit);
+            }
             bool first = StretchAt(index-1) != kind, last = StretchAt(index+1) != kind;
-            int accent = zone == 2 ? Aqua : zone == 3 ? 0xff7951 : 0xf26c40;
+            if (zone >= HighwayZoneDirector.Blossom && OwnStretch(kind,s,index,last)) return;
+            int accent = zone == 2 ? Aqua : zone == 3 ? 0xff7951 : zone >= HighwayZoneDirector.Snow ? Trim[zone] : 0xf26c40;
             if (kind == Stretch.Works)
             {
                 Flat(s*24,-.18f,10,31,20,0xb88b6b);
@@ -313,6 +317,11 @@ namespace HijackHighway.Gameplay.Environment
             if (kind == Stretch.Underpass)
             {
                 // Cutaway vault. A solid roof would hide the catch target from the chase camera.
+                if (zone >= HighwayZoneDirector.Blossom)
+                {
+                    RockTunnel(s,first,last);
+                    return;
+                }
                 Box(s*10.15f,-.2f,10,3.1f,5.6f,20,0x394460);
                 Box(s*22,0,10,21,5.38f,20,0x58627b);
                 Box(s*8.65f,0,10,.47f,.62f,20,0x8f9fb0);
@@ -336,7 +345,9 @@ namespace HijackHighway.Gameplay.Environment
                 return;
             }
 
-            Flat(s*36.6f,-1.8f,10,56,20,zone==2 ? 0x204578 : 0x39b9cd,Water);
+            if (zone == HighwayZoneDirector.Snow) Ravine(s,last,7,0xa6e2f4,0,0x5a6c9c,0xaebfe0,0xf4f9ff);
+            else if (zone == HighwayZoneDirector.Canyon) Ravine(s,last,9,0x25b9b4,Water,RockDark,RockLight,0xffb373);
+            else Flat(s*36.6f,-1.8f,10,56,20,zone==2 ? 0x204578 : 0x39b9cd,Water);
             Box(s*9,-.65f,10,.85f,1.05f,20,Ink);
             Box(s*9,1,10,.2f,.16f,20,Ivory);
             for(int j=0;j<8;j++) Box(s*9,.36f,1.25f+2.5f*j,.15f,.65f,.15f,0x92a7b9);
@@ -371,12 +382,12 @@ namespace HijackHighway.Gameplay.Environment
         private void RoadDetails(bool entrance)
         {
             int block = seed % 11;
-            if (entrance || block==5)
+            if ((entrance || block==5) && zone<HighwayZoneDirector.Snow)
             {
                 for(int j=-8;j<=8;j++)
                     Flat(.87f*j,.019f,5,.48f,1.68f,zone==2 ? 0x758dbb : 0xa2abba,Pavement);
             }
-            if (seed%3==1)
+            if (seed%3==1 && zone<HighwayZoneDirector.Snow)
             {
                 float x=seed%2==0 ? -6.6f : 6.6f;
                 Disc(x,.014f,12,.55f,.55f,Ink);
@@ -478,7 +489,7 @@ namespace HijackHighway.Gameplay.Environment
         {
             float s = side;
             Flat(s*7.76f,.014f,10,.115f,20,Ivory,Pavement);
-            Flat(s*8.31f,.013f,10,.12f,20,Trim[zone],zone>=2 ? Lit : Pavement);
+            Flat(s*8.31f,.013f,10,.12f,20,Trim[zone],zone>=2 && zone<HighwayZoneDirector.Blossom ? Lit : Pavement);
             float width = zone==1 ? 2.45f : 5.2f;
             Box(s*(8.58f+width/2),-.42f,10,width,.64f,20,Walk[zone],Pavement);
             for(int i=0;i<10;i++)
@@ -693,6 +704,11 @@ namespace HijackHighway.Gameplay.Environment
 
         private void Marker(int s)
         {
+            if (zone>=HighwayZoneDirector.Blossom)
+            {
+                Gateway(s);
+                return;
+            }
             Box(s*9.55f,.22f,.7f,.59f,5.23f,.74f,Ink);
             Box(s*9.55f,.25f,.30f,.24f,5.19f,.08f,Trim[zone],Lit);
             Box(s*9.55f,5.44f,.7f,1.95f,1.92f,.58f,Ink);

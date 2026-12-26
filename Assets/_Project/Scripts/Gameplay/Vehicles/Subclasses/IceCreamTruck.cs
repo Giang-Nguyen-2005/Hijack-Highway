@@ -41,7 +41,7 @@ namespace HijackHighway.Gameplay.Vehicles.Subclasses
             IsSkillActive = true;
             SetSpeedMultiplier(1.28f);
             GrantShield();
-            RaiseSkillActivated("RESCUE PULSE + SHIELD + COINS!");
+            RaiseSkillActivated("RESCUE PULSE / A SHIELD AND BONUS COINS");
 
             float elapsed = 0f;
             float tickTimer = 0f;

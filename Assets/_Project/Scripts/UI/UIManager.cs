@@ -37,12 +37,12 @@ namespace HijackHighway.UI
         private bool pendingCheer;
         private VehicleDataSO[] rides;
         private string equipped;
-        private TextMeshProUGUI playLabel, medalLabel, settingsExit;
+        private TextMeshProUGUI playLabel, settingsExit;
+        private int dailyWaiting, medalsWaiting, starsWaiting;
         private GameObject settingsHome;
         private float entrance;
         private bool leaving, covered, rideDirty;
         private Vector2 oldSize;
-        private RectTransform logoGroupRect;
 
 
 
@@ -60,14 +60,14 @@ namespace HijackHighway.UI
             if (CrashPhotoDirector.Instance && CrashPhotoDirector.Instance.HandleBack()) return;
             if (pauseSettingsModal && pauseSettingsModal.activeSelf)
             {
+                if (settingsQuestion.activeSelf) { ShowSettingsQuestion(false); return; }
                 if (session.CurrentState == SessionState.Paused) BeginResume();
                 else pauseSettingsModal.SetActive(false);
                 return;
             }
             if (rewards != null && rewards.Visible) { rewards.Close(); return; }
             if (shopView && shopView.gameObject.activeInHierarchy) { shopView.gameObject.SetActive(false); return; }
-            if (stuntPanel && stuntPanel.activeInHierarchy) { stuntPanel.SetActive(false); return; }
-            if ((wardrobe && wardrobe.activeInHierarchy) || (tuning && tuning.activeInHierarchy)) { Home(); return; }
+            if ((wardrobe && wardrobe.activeInHierarchy) || (tuning && tuning.activeInHierarchy) || (mapPage && mapPage.activeInHierarchy)) { Home(); return; }
             switch (session.CurrentState)
             {
                 case SessionState.Playing: session.PauseGame(); break;
@@ -94,14 +94,14 @@ namespace HijackHighway.UI
 
         private void OpenSettingsPanel()
         {
-            settingsOpened = Time.unscaledTime;
+            ShowSettingsQuestion(false);
             pauseSettingsModal.transform.SetAsLastSibling();
             pauseSettingsModal.SetActive(true);
-            UIStyleHelper.RevealPanel(settingsCard, settingsGroup, settingsOpened);
         }
-        private TextMeshProUGUI bgmToggleText;
-        private TextMeshProUGUI sfxToggleText;
-        private TextMeshProUGUI hapticToggleText;
+        private GameObject settingsOptions, settingsQuestion;
+        private TextMeshProUGUI questionTitle, questionBody, questionAccept;
+        private bool replayRequested;
+        private readonly SwitchRow[] switches = new SwitchRow[3];
 
         private void Awake()
         {
@@ -167,17 +167,17 @@ namespace HijackHighway.UI
         private RewardBoard rewards;
         private TextMeshProUGUI rewardLabel;
         private float rewardRefreshAt;
-        public void OpenRewards() => ShowRewards(false);
-        private void ShowRewards(bool medals)
+        public void OpenRewards() => ShowRewards(RewardBoard.Tab.Daily);
+        private void ShowRewards(RewardBoard.Tab tab)
         {
             PlayClick();
             if(rewards==null) rewards=new RewardBoard(transform,sharedFont,RefreshEconomy);
-            rewards.Open(medals);
+            rewards.Open(tab);
         }
 
         private void UpdateBadges()
         {
-            if(rewardLabel==null || medalLabel==null ||
+            if(rewardLabel==null ||
                 !ServiceLocator.TryGet<ISaveService>(out var service) || !(service is JsonSaveService save) || save.Data==null) return;
             save.RefreshDay();
             int daily=save.Ready(JsonSaveService.LoginSlot)?1:0,medals=0;
@@ -187,8 +187,12 @@ namespace HijackHighway.UI
                 if(i<3 || i==21) daily++;
                 else medals++;
             }
-            rewardLabel.text=daily>0 ? daily.ToString() : "";
-            medalLabel.text=medals>0 ? medals.ToString() : "";
+            dailyWaiting=daily;
+            medalsWaiting=medals;
+            starsWaiting=MapStars.ChestsWaiting(save.Data);
+            int all=daily+medals+starsWaiting;
+            rewardLabel.text=all>9 ? "9+" : all.ToString();
+            rewardBadge.gameObject.SetActive(all>0);
         }
 
         private void CloseLobby()
@@ -219,8 +223,8 @@ namespace HijackHighway.UI
 
         private void TickLobby()
         {
-            bool blocked=(tuning && tuning.activeSelf) || (shopView!=null && shopView.gameObject.activeSelf) ||
-                (rewards!=null && rewards.Visible) || (stuntPanel!=null && stuntPanel.activeSelf) ||
+            bool blocked=(tuning && tuning.activeSelf) || (mapPage && mapPage.activeSelf) || (shopView!=null && shopView.gameObject.activeSelf) ||
+                (rewards!=null && rewards.Visible) ||
                 (pauseSettingsModal!=null && pauseSettingsModal.activeSelf);
             lobby?.SetVisible(!blocked);
             if(blocked) {covered=true;return;}
@@ -244,7 +248,7 @@ namespace HijackHighway.UI
             if(oldSize!=titleSafe.rect.size)
             {
                 oldSize=titleSafe.rect.size;
-                titleLayout.localScale=Vector3.one*Mathf.Min(oldSize.x/1040f,oldSize.y/1720f);
+                Lift(oldSize);
             }
             bool fullScene=!wardrobe.activeSelf && rooftop.enabled && lobby!=null && rooftop.texture==lobby.Output;
             var stageSize=new Vector2(1040,975);
@@ -257,7 +261,8 @@ namespace HijackHighway.UI
             }
             rooftop.rectTransform.sizeDelta=stageSize;
             rooftop.rectTransform.anchoredPosition=fullScene ? Vector2.zero : new Vector2(0,256);
-            lobby?.FrameHome(stageSize);
+            // The thief stands on the dock: his place is measured from the bottom of the safe area.
+            lobby?.FrameHome(stageSize,new Vector2(17.6f,464f-lift));
             lobby?.Tick(dt);
             TickFront(dt);
             if (lobby != null && actorTap != null)
@@ -285,7 +290,7 @@ namespace HijackHighway.UI
                 t=Mathf.Min(1,t+Time.unscaledDeltaTime/.28f);
                 float f=t*t;
                 titleGroup.alpha=1-f;
-                dock.anchoredPosition=Vector2.down*(170*f);
+                dock.anchoredPosition=Vector2.down*(lift+170*f);
                 rooftop.rectTransform.localScale=Vector3.one*(1+.14f*f);
                 yield return null;
             }
@@ -342,10 +347,10 @@ namespace HijackHighway.UI
                 rect.anchorMin = rect.anchorMax = anchor;
             rect.anchoredPosition = driving ? Vector2.zero : Vector2.up * (49f * scale);
             rect.localScale = Vector3.one * scale;
-            saveAlertLabel.text = blocked ? "SAVE LOCKED - REOPEN TO RETRY" :
-                driving ? "UNSAVED - PAUSE TO RETRY" :
-                cooling ? "CHECK STORAGE - TRY AGAIN" :
-                profileStore.PurchaseCancelled ? "BUY CANCELLED - RETRY SAVE" : "SAVE FAILED - TAP TO RETRY";
+            saveAlertLabel.text = blocked ? "SAVING IS BLOCKED, REOPEN THE GAME" :
+                driving ? "NOT SAVED, PAUSE TO RETRY" :
+                cooling ? "CHECK STORAGE, THEN TRY AGAIN" :
+                profileStore.PurchaseCancelled ? "PURCHASE CANCELLED, TAP TO SAVE" : "SAVE FAILED, TAP TO RETRY";
         }
 
         private void RetryProfileSave()
@@ -372,10 +377,11 @@ namespace HijackHighway.UI
             if (resumeOverlay && resumeOverlay.activeSelf) TickResume();
             prize?.Tick(Time.unscaledDeltaTime);
             rewards?.Tick();
+            if(prize==null || !prize.Visible) titleSpend.Tick(Time.unscaledDeltaTime);
             if(pagePanel)
             {
-                float t=Mathf.Clamp01((Time.unscaledTime-pageEntered)/.24f);
-                pagePanel.anchoredPosition=Vector2.down*(64*(1-UIStyleHelper.Entrance(t)));
+                float t=Mathf.Clamp01((Time.unscaledTime-pageEntered)/.22f);
+                PlacePage(t);
                 if(t>=1) pagePanel=null;
             }
             if (pauseSettingsModal != null && pauseSettingsModal.activeSelf)
@@ -383,30 +389,28 @@ namespace HijackHighway.UI
                 var size = settingsSafe.rect.size;
                 settingsCard.localScale = Vector3.one * Mathf.Min(1f, Mathf.Min(size.x/800f, size.y/960f));
                 if (settingsGroup.alpha < 1f) UIStyleHelper.RevealPanel(settingsCard, settingsGroup, settingsOpened);
+                if(settingsOptions.activeSelf)
+                    foreach(var row in switches) row.Tick();
             }
             if (stuntPanel != null && stuntPanel.activeInHierarchy)
             {
-                var size = titleSafe.rect.size;
-                stuntCard.localScale = Vector3.one * Mathf.Min(1f, Mathf.Min(size.x/1030f, size.y/1710f));
                 if (stuntGroup.alpha < 1f) UIStyleHelper.RevealPanel(stuntCard, stuntGroup, stuntsOpened);
-                for(int i=0;i<4;i++)
+                if(stuntEntering)
                 {
-                    float t=Mathf.Clamp01((Time.unscaledTime-stuntsOpened-i*.048f)/.32f);
-                    float tilt=(i%2==0?-1:1)*(1.5f+8f*(1-t))+Mathf.Sin(Time.unscaledTime*2+i*1.7f)*.65f;
-                    stuntTags[i].localRotation=Quaternion.Euler(0,0,tilt);
-                    float stamp=Mathf.Clamp01((Time.unscaledTime-stampedAt[i])/.34f);
-                    float kick = stamp < 1 ? Mathf.Sin(stamp*Mathf.PI) : 0;
-                    stuntIcons[i].localScale=Vector3.one*(1+.14f*kick);
-                    stuntIcons[i].localRotation=Quaternion.Euler(0,0,(i%2==0?-8:8)*kick);
-                    stuntTags[i].localScale=Vector3.one*(UIStyleHelper.Entrance(t)+.056f*Mathf.Sin(t*Mathf.PI)+.07f*Mathf.Sin(stamp*Mathf.PI));
+                    float age=Time.unscaledTime-stuntsOpened;
+                    for(int i=0;i<stuntTags.Length;i++)
+                    {
+                        float t=Mathf.Clamp01((age-i*.045f)/.29f);
+                        stuntTags[i].localRotation=Quaternion.Euler(0,0,(i%2==0?-1:1)*(.85f+6*(1-t)));
+                        stuntTags[i].localScale=Vector3.one*(UIStyleHelper.Entrance(t)+.05f*Mathf.Sin(t*Mathf.PI));
+                    }
+                    stuntEntering=age<.43f;
                 }
             }
-            if (tuning && tuning.activeInHierarchy)
+            if (tuning && tuning.activeInHierarchy || mapPage && mapPage.activeInHierarchy)
             {
-                var bounds=titleSafe.rect.size;
-                titleLayout.localScale=Vector3.one*Mathf.Min(bounds.x/1040f,bounds.y/1720f);
-                oldSize=bounds;
-                TickTuning();
+                if(oldSize!=titleSafe.rect.size) Lift(oldSize=titleSafe.rect.size);
+                if(tuning.activeInHierarchy) TickTuning();
             }
             if (mainTitleOverlay != null && mainTitleOverlay.activeSelf && !leaving) TickLobby();
         }
@@ -549,7 +553,7 @@ namespace HijackHighway.UI
             var touch = new GameObject("Tap the thief",typeof(RectTransform),typeof(Image),typeof(Button));
             actorTap = touch.GetComponent<RectTransform>();
             actorTap.SetParent(rooftop.transform,false);
-            actorTap.sizeDelta = new Vector2(176,246);
+            actorTap.sizeDelta = new Vector2(280,600);
             touch.GetComponent<Image>().color = Color.clear;
             var react = touch.GetComponent<Button>();
             react.transition = Selectable.Transition.None;
@@ -563,87 +567,74 @@ namespace HijackHighway.UI
         }
 
         private GameObject stuntPanel;
-        private TextMeshProUGUI stuntWallet;
         private readonly Button[] stuntButtons = new Button[4];
         private readonly TextMeshProUGUI[] stuntHints = new TextMeshProUGUI[4];
         private readonly TextMeshProUGUI[] stuntLabels = new TextMeshProUGUI[4];
 
-        private readonly Image[,] stuntTicks=new Image[4,3];
-        private readonly float[] stampedAt={-1f,-1f,-1f,-1f};
+        private readonly InkPlate[,] stuntTicks=new InkPlate[4,3];
+        private bool stuntEntering;
         private readonly RectTransform[] stuntIcons=new RectTransform[4];
         private readonly RectTransform[] stuntTags=new RectTransform[4];
         private readonly Image[] stuntStamps=new Image[4];
-        private void OpenStunts()
-        {
-            PlayClick();
-            if (stuntPanel == null) BuildStunts();
-            stuntPanel.SetActive(true);
-            stuntsOpened = Time.unscaledTime;
-            UIStyleHelper.RevealPanel(stuntCard, stuntGroup, stuntsOpened);
-            RefreshStunts();
-        }
-
         private void BuildStunts()
         {
-            stuntPanel = new GameObject("StuntShop", typeof(RectTransform), typeof(Image), typeof(Button));
-            var bg = stuntPanel.GetComponent<Image>();
-            bg.color = new Color32(13,42,54,255);
-            var rect = bg.rectTransform;
-            rect.SetParent(mainTitleOverlay.transform,false);
-            rect.anchorMin = rect.offsetMin = Vector2.zero;
-            rect.anchorMax = Vector2.one;
-            rect.offsetMax = Vector2.zero;
-            var body = new GameObject("Cards",typeof(RectTransform)).GetComponent<RectTransform>();
-            stuntCard = body;
+            stuntPanel=Box(tuning.transform,"Rider",0,0,1040,1720).gameObject;
+            UpgradeTabs(stuntPanel.transform,true);
+            var body=stuntCard=Box(stuntPanel.transform,"Cards",0,0,1020,1700);
             stuntGroup = body.gameObject.AddComponent<CanvasGroup>();
-            var bounds = new GameObject("Safe upgrades", typeof(RectTransform)).GetComponent<RectTransform>();
-            bounds.SetParent(rect,false);
-            bounds.gameObject.AddComponent<SafeAreaFitter>();
-            body.SetParent(bounds,false);
-            body.sizeDelta=new Vector2(1020,1700);
-            PageHeading(body,"STUNTS",()=>{PlayClick();stuntPanel.SetActive(false);},766);
-            stuntWallet=WalletStamp(body,325,766);
             string[] titles={"SPRING SHOES","MAGNETIC GLOVES","EXPLOSIVE LANDING","GOLDEN TOUCH"};
-            string[] icons={"SpringShoes","MagneticGloves","ExplosiveLanding","GoldenTouch"};
             string[] tags={"TagIvory","TagMint","TagCoral","TagIvory"};
             for(int i=0;i<4;i++)
             {
                 var id=(Stunt)i;
-                var card=Print(body,tags[i],i%2==0?-247:247,i<2?404:-174,470,552,true).rectTransform;
+                var card=Print(body,tags[i],i%2==0?-244:244,i<2?286:-218,466,493,true).rectTransform;
                 stuntTags[i]=card;
-                Copy(card,titles[i],0,171,406,74,48,Ink,true);
-                stuntIcons[i]=Print(card,icons[i],0,28,246,218).rectTransform;
-                stuntHints[i]=Copy(card,"",0,-103,422,56,30,Ink);
+                Copy(card,titles[i],0,158,394,64,48,Ink,true);
+                stuntIcons[i]=WorkshopIcon(card,5+i,0,44,183);
+                stuntHints[i]=Copy(card,"",0,-68,394,51,35,Ink,true);
+                InkPlate.Chip(card,"Rank track",0,-110,246,32,Ink,10);
                 for(int k=0;k<3;k++)
-                    stuntTicks[i,k]=Art(card,"Rank",(k-1)*57,-146,48,16,Ink,null);
-                var btn=Key(card,"BUY",0,-205,322,84,Gold,null,null,36);
+                {
+                    var cell=stuntTicks[i,k]=InkPlate.Chip(card,"Rank "+(k+1),-115+78*k,-110,74,19,Panel,7);
+                    cell.rectTransform.pivot=new Vector2(0,.5f);
+                }
+                var btn=Key(card,"BUY",0,-175,342,90,Gold,null,null,39);
                 stuntStamps[i]=btn.targetGraphic as Image;
                 stuntButtons[i] = btn;
                 stuntLabels[i] = btn.GetComponentInChildren<TextMeshProUGUI>();
                 btn.onClick.AddListener(() => {
+                    int cost=CasualUpgradeHelper.StuntPrice(id);
                     if (!CasualUpgradeHelper.BuyStunt(id)) return;
-                    stampedAt[(int)id]=Time.unscaledTime;
                     pendingCheer = true;
                     StampReward();
                     RefreshTitleStats();
                     RefreshStunts();
+                    int rank=CasualUpgradeHelper.StuntLevel(id);
+                    if(rank>0 && rank<=stuntTicks.GetLength(1) &&
+                        ServiceLocator.TryGet<ISaveService>(out var service) && service is JsonSaveService saved)
+                    {
+                        int balance=saved.Data.totalCoins;
+                        StartTuneStamp(stuntIcons[(int)id],stuntTicks[(int)id,rank-1].rectTransform,
+                            balance+cost,balance,rank==CasualUpgradeHelper.MaxRank(id));
+                    }
                 });
             }
-            Print(body,"SpecSheet",0,-638,977,294,true);
-            Copy(body,"HIJACK THE MARKED CAR",0,-546,850,64,42,Ink,true);
-            Print(body,"Wingsuit",-367,-671,164,142);
-            Print(body,"BounceRush",84,-671,134,137);
-            Copy(body,"WINGSUIT",-139,-634,289,62,42,Ink,true);
-            Copy(body,$"{RareRideController.PerfectStreak} PERFECT IN A ROW",-139,-695,286,56,31,Ink);
-            Copy(body,"BOUNCE RUSH",311,-634,287,62,41,Ink,true);
-            Copy(body,$"{RareRideController.RushChain} CHAIN OR PERFECT ESCAPE",311,-695,286,56,29,Ink);
+            InkPlate.Chip(body,"Truck panel",0,-629,958,282,Ink,29);
+            InkPlate.Chip(body,"Truck header",0,-531,830,68,Gold,24);
+            Copy(body,"STEAL THE TRUCK, THEN JUMP",0,-531,768,62,42,Ink,true);
+            string[] names={"BOUNCE","WINGSUIT","HOOK"};
+            for(int i=0;i<3;i++)
+            {
+                WorkshopIcon(body,9+i,(i-1)*300,-631,137);
+                Copy(body,names[i],(i-1)*300,-726,270,52,38,Cream,true);
+            }
         }
 
         private static string StuntBenefit(Stunt id, int rank) => id switch
         {
             Stunt.Shoes => $"+{8*rank}%",
-            Stunt.Gloves => $"+{.4f*rank:0.0}m",
-            Stunt.Landing => $"{(rank == 0 ? 0 : 3+rank)}m",
+            Stunt.Gloves => $"+{.4f*rank:0.#} m",
+            Stunt.Landing => $"{(rank == 0 ? 0 : 3+rank)} m",
             _ => $"{10*rank}%"
         };
 
@@ -651,24 +642,23 @@ namespace HijackHighway.UI
         {
             int coins = ServiceLocator.TryGet<ISaveService>(out var service) && service is JsonSaveService save && save.Data != null
                 ? save.Data.totalCoins : 0;
-            stuntWallet.text = $"{coins:N0}";
             for (int i=0;i<stuntButtons.Length;i++)
             {
                 var id=(Stunt)i;
                 int rank=CasualUpgradeHelper.StuntLevel(id), max=CasualUpgradeHelper.MaxRank(id);
                 string stat = id switch
                 {
-                    Stunt.Shoes => "HEIGHT & RANGE", Stunt.Gloves => "CATCH RADIUS",
-                    Stunt.Landing => "PUSH RADIUS", _ => "2X CHANCE"
+                    Stunt.Shoes => "JUMP POWER", Stunt.Gloves => "CATCH RADIUS",
+                    Stunt.Landing => "PUSH RADIUS", _ => "GOLD CAR CHANCE"
                 };
                 string before = StuntBenefit(id, rank);
                 stuntHints[i].text = rank < max
-                    ? $"{stat}  {before} > {StuntBenefit(id,rank+1)}" : $"{stat}  {before}";
+                    ? $"{stat}  {before} › {StuntBenefit(id,rank+1)}" : $"{stat}  {before}";
                 int price=CasualUpgradeHelper.StuntPrice(id);
                 stuntButtons[i].interactable = rank < max && coins >= price;
-                for(int k=0;k<3;k++) stuntTicks[i,k].color=k<rank ? Ink : new Color(.07f,.1f,.14f,.24f);
+                for(int k=0;k<3;k++) stuntTicks[i,k].color=k<rank ? (rank==max ? Gold : TuneMint) : Panel;
                 if(stuntButtons[i].GetComponent<ComicButton>())
-                    ComicButton.SetKind(stuntButtons[i],rank==max ? ComicKind.PrimaryTick : ComicKind.Primary);
+                    ComicButton.SetKind(stuntButtons[i],rank==max ? ComicKind.PrimaryTick : coins>=price ? ComicKind.Ice : ComicKind.Primary);
                 else if(prints.TryGetValue(rank==max ? "EquippedStroke" : "PrimaryButton",out var stamp))
                     stuntStamps[i].sprite=stamp;
                 stuntLabels[i].text=rank==max ? "MAX" : $"{price:N0} COINS";
@@ -686,13 +676,14 @@ namespace HijackHighway.UI
                     equipped=d.equippedVehicleId;
                     rideDirty=true;
                 }
-                if (titleBestText != null) titleBestText.text = $"{d.highScoreDistance:N0} m";
+                RefreshHome(jsonSave);
+                titleSpend.Finish();
                 if (titleWalletText != null) titleWalletText.text = $"{d.totalCoins:N0}";
 
                 if (firstUpgradeTag)
                 {
                     bool ready = d.tutorialCompleted && d.learningSeconds < 600f &&
-                        d.highScoreDistance < HighwayZoneDirector.METERS_PER_ZONE &&
+                        d.highScoreDistance < ScoreManager.LearnMetres &&
                         d.PurchasedUpgrades == 0 && d.totalCoins >= CasualUpgradeHelper.GetUpgradeCost(1);
                     if (firstUpgradeTag.activeSelf != ready) firstUpgradeTag.SetActive(ready);
                 }
@@ -705,7 +696,8 @@ namespace HijackHighway.UI
             if (scoreManager == null) scoreManager = FindFirstObjectByType<ScoreManager>();
             if (titleMissionText != null && scoreManager != null && !string.IsNullOrEmpty(scoreManager.ActiveMissionDescription))
             {
-                titleMissionText.text = $"{scoreManager.ActiveMissionDescription} (+{scoreManager.MissionRewardCoins})";
+                titleMissionText.text = scoreManager.ActiveMissionDescription;
+                missionPrize.text = scoreManager.MissionRewardCoins.ToString();
             }
         }
 
@@ -730,12 +722,11 @@ namespace HijackHighway.UI
             };
             if (!bought) return;
             StampReward();
-            ResetTuningPulse();
-            tunedIndex=statIndex;
-            tunedLevel=currentLv+1;
-            tunePulse=.38f;
+
             pendingCheer = true;
             RefreshTitleStats();
+            var row=upgradeRows[statIndex];
+            StartTuneStamp(row.icon,row.cells[currentLv].rectTransform,d.totalCoins+cost,d.totalCoins,currentLv+1==10);
             if (jsonSave.LastUpgradeLook != null)
                 ShowPrize("SKIN UNLOCKED", jsonSave.LastUpgradeLook, "UPGRADE REWARD");
         }
@@ -756,23 +747,24 @@ namespace HijackHighway.UI
             var bg = pauseSettingsModal.AddComponent<Image>();
             bg.color = new Color(0.04f, 0.06f, 0.12f, 0.88f);
 
-            // Centered Rounded Modal Box
-            GameObject modalCard = new GameObject("SettingsCard");
             settingsSafe = new GameObject("Safe settings",typeof(RectTransform)).GetComponent<RectTransform>();
             settingsSafe.SetParent(rect,false);
             settingsSafe.gameObject.AddComponent<SafeAreaFitter>();
-            modalCard.transform.SetParent(settingsSafe, false);
-            var mRect = modalCard.AddComponent<RectTransform>();
-            settingsCard = mRect;
-            settingsGroup = modalCard.AddComponent<CanvasGroup>();
-            mRect.sizeDelta = new Vector2(740f, 880f);
-            var mImg = modalCard.AddComponent<Image>();
-            mImg.color=Color.clear;
-            Print(mRect,"SpecSheet",0,0,740,880,true);
-            Print(mRect,"EquippedStroke",0,348,502,106,true);
-            settingsHeader=Copy(mRect,"SETTINGS",0,350,451,92,69,Ink,true);
-            var bgmBtn=Key(mRect,"MUSIC",0,200,580,102,Panel,null,null,41);
-            bgmToggleText = bgmBtn.GetComponentInChildren<TextMeshProUGUI>();
+            settingsCard=Box(settingsSafe,"Settings card",0,0,740,880);
+            settingsGroup=settingsCard.gameObject.AddComponent<CanvasGroup>();
+            var mRect=Box(settingsCard,"Options",0,0,740,880);
+            settingsOptions=mRect.gameObject;
+            SettingsPaper(mRect,860);
+            var ribbon=InkPlate.Chip(mRect,"Header",0,355,650,108,Gold,32);
+            Print(ribbon.transform,"Settings",-236,0,76,76);
+            settingsHeader=Copy(ribbon.transform,"SETTINGS",23,0,411,88,70,Ink,true);
+            InkPlate.Chip(ribbon.transform,"Stripe",240,0,49,108,Ink,32);
+            InkPlate.Chip(ribbon.transform,"Stripe",270,0,49,108,Ink,32);
+
+            bool quality=MobileGraphics.Supported;
+            float gap=quality ? 108 : 139;
+            float top=quality ? 222 : 204;
+            var bgmBtn=SettingsSwitch(mRect,0,"MUSIC",top);
             bgmBtn.onClick.AddListener(() =>
             {
                 if (ServiceLocator.TryGet<IAudioService>(out var audio))
@@ -783,8 +775,7 @@ namespace HijackHighway.UI
                 RefreshSettingsLabels();
             });
 
-            var sfxBtn=Key(mRect,"SOUND FX",0,75,580,102,Panel,null,null,41);
-            sfxToggleText = sfxBtn.GetComponentInChildren<TextMeshProUGUI>();
+            var sfxBtn=SettingsSwitch(mRect,1,"SOUND FX",top-gap);
             sfxBtn.onClick.AddListener(() =>
             {
                 if (ServiceLocator.TryGet<IAudioService>(out var audio))
@@ -795,19 +786,21 @@ namespace HijackHighway.UI
                 RefreshSettingsLabels();
             });
 
-            bool quality = MobileGraphics.Supported;
-            var hapBtn=Key(mRect,"VIBRATION",quality ? -148 : 0,-50,quality ? 282 : 580,102,Panel,null,null,quality ? 29 : 41);
-            if (quality)
+            var hapBtn=SettingsSwitch(mRect,2,"VIBRATION",top-2*gap);
+            if(quality)
             {
-                var graphics = Key(mRect, MobileGraphics.Label,148,-50,282,102,Panel,() =>
+                var qualityRow=Box(mRect,"Graphics",0,top-3*gap,620,102);
+                InkPlate.Chip(qualityRow,"Graphics rail",0,0,620,90,Panel,17);
+                graphicsLabel=Copy(qualityRow,MobileGraphics.Label,0,0,448,68,42,Cream,true);
+                graphicsLabel.richText=true;
+                Copy(qualityRow,">",251,0,58,64,46,Ice,true);
+                Tap(qualityRow,() =>
                 {
                     PlayClick();
                     MobileGraphics.Cycle();
                     graphicsLabel.text=MobileGraphics.Label;
-                },null,29);
-                graphicsLabel=graphics.GetComponentInChildren<TextMeshProUGUI>(true);
+                });
             }
-            hapticToggleText = hapBtn.GetComponentInChildren<TextMeshProUGUI>();
             hapBtn.onClick.AddListener(() =>
             {
                 PlayClick();
@@ -818,7 +811,7 @@ namespace HijackHighway.UI
                 RefreshSettingsLabels();
             });
 
-            var resumeBtn=Key(mRect,"RESUME",0,-199,616,136,Gold,null,null,54);
+            var resumeBtn=Key(mRect,"RESUME",0,-223,646,126,Gold,null,null,55);
             settingsExit=resumeBtn.GetComponentInChildren<TextMeshProUGUI>();
             resumeBtn.onClick.AddListener(() =>
             {
@@ -828,33 +821,126 @@ namespace HijackHighway.UI
                 else pauseSettingsModal.SetActive(false);
             });
 
-            var homeBtn=Key(mRect,"MAIN MENU",0,-330,530,94,Panel,null,null,38);
+            var homeBtn=Key(mRect,"MAIN MENU",0,-349,568,101,Panel,null,null,40);
             settingsHome=homeBtn.gameObject;
-            homeBtn.onClick.AddListener(() =>
-            {
-                PlayClick();
-                pauseSettingsModal.SetActive(false);
-                var session = GameSessionManager.Instance;
-                if (session == null) return;
-                if (session.CurrentState == SessionState.WaitingToStart)
-                {
-                    if (!ServiceLocator.TryGet<ISaveService>(out var store) || !(store is JsonSaveService data)) return;
-                    data.Data.tutorialCompleted = false;
-                    data.SaveAll();
-                }
-                // Rebuild the opening traffic and coin lanes before Start Heist.
-                session.ReturnToMainMenu();
-            });
+            homeBtn.onClick.AddListener(()=>{PlayClick(); ShowSettingsQuestion(true);});
 
+            var q=Box(settingsCard,"Confirm action",0,0,740,614);
+            settingsQuestion=q.gameObject;
+            SettingsPaper(q,614);
+            InkPlate.Chip(q,"Caution",0,210,650,118,Gold,30);
+            questionTitle=Copy(q,"",0,210,584,90,62,Ink,true);
+            questionBody=Copy(q,"",0,61,652,136,38,Panel,true);
+            Key(q,"CANCEL",0,-84,618,120,Gold,()=>{PlayClick(); ShowSettingsQuestion(false);},null,49);
+            var accept=Key(q,"MAIN MENU",0,-215,564,102,Panel,ConfirmSettingsAction,null,40);
+            questionAccept=accept.GetComponentInChildren<TextMeshProUGUI>();
+            settingsQuestion.SetActive(false);
             pauseSettingsModal.SetActive(false);
             BuildResumeOverlay();
         }
 
-        private static void ToggleLabel(TextMeshProUGUI label,string title,bool enabled)
+        private static void SettingsPaper(Transform parent,float height)
         {
-            if(!label) return;
-            label.richText=true;
-            label.text=title+(enabled ? "     <color=#59EDBA>ON</color>" : "     <color=#FFB799>OFF</color>");
+            InkPlate.Chip(parent,"Ink shadow",0,-7,742,height+16,Ink,23);
+            InkPlate.Chip(parent,"Paper",0,0,726,height,CreamPlate,23);
+        }
+
+        private sealed class SwitchRow
+        {
+            internal TextMeshProUGUI label;
+            internal InkPlate slider;
+            internal Button button;
+            private float from, target, start;
+            private bool moving;
+
+            internal void Set(bool available,bool on,bool animate)
+            {
+                button.interactable=available;
+                label.text=!available ? "N/A" : on ? "ON" : "OFF";
+                slider.color=!available ? Soft : on ? new Color32(89,237,186,255) : new Color32(255,171,135,255);
+                float next=available ? (on ? 44 : -44) : 0;
+                if(animate && next==target) return;
+                from=slider.rectTransform.anchoredPosition.x;
+                target=next;
+                start=Time.unscaledTime;
+                moving=animate && from!=target;
+                if(!moving) slider.rectTransform.anchoredPosition=new Vector2(target,0);
+            }
+
+            internal void Tick()
+            {
+                if(!moving) return;
+                float t=Mathf.Clamp01((Time.unscaledTime-start)/.14f);
+                slider.rectTransform.anchoredPosition=new Vector2(Mathf.SmoothStep(from,target,t),0);
+                moving=t<1;
+            }
+        }
+
+        private Button SettingsSwitch(Transform parent,int index,string title,float y)
+        {
+            var root=Box(parent,title,0,y,620,104);
+            var row=switches[index]=new SwitchRow();
+            row.button=Tap(root,null);
+            InkPlate.Chip(root,"Switch panel",0,0,620,90,Panel,17);
+            Copy(root,title,-82,0,350,67,45,Cream,true).alignment=TextAlignmentOptions.Left;
+            var rail=InkPlate.Chip(root,"Track",168,0,207,68,Ink,12);
+            row.slider=InkPlate.Chip(rail.transform,"State",0,0,102,56,Soft,10);
+            row.label=Copy(row.slider.transform,"",0,0,86,50,36,Ink,true);
+            return row.button;
+        }
+
+        private void ShowSettingsQuestion(bool ask)
+        {
+            if(ask)
+            {
+                var session=GameSessionManager.Instance;
+                if(!session || (session.CurrentState!=SessionState.Paused &&
+                    session.CurrentState!=SessionState.WaitingToStart)) return;
+                replayRequested=session.CurrentState==SessionState.WaitingToStart;
+                questionTitle.text=replayRequested ? "REPLAY TUTORIAL?" : "LEAVE THIS RUN?";
+                questionBody.text=replayRequested ? "YOUR NEXT RUN WILL SHOW THE TUTORIAL.\nYOUR UNLOCKS WILL STAY." :
+                    "THIS RUN WILL END.\nYOU CAN'T RESUME IT LATER.";
+                questionAccept.text=replayRequested ? "RESET TUTORIAL" : "END RUN";
+            }
+            settingsOptions.SetActive(!ask);
+            settingsQuestion.SetActive(ask);
+            settingsOpened=Time.unscaledTime;
+            UIStyleHelper.RevealPanel(settingsCard,settingsGroup,settingsOpened);
+        }
+
+        private void ConfirmSettingsAction()
+        {
+            if(!settingsQuestion.activeSelf) return;
+            PlayClick();
+            var session=GameSessionManager.Instance;
+            if(!session || session.CurrentState!=(replayRequested ? SessionState.WaitingToStart : SessionState.Paused))
+            {
+                ShowSettingsQuestion(false);
+                return;
+            }
+            if(replayRequested)
+            {
+                if(!ServiceLocator.TryGet<ISaveService>(out var store) || !(store is JsonSaveService save) ||
+                    save.Data==null || save.ReadBlocked)
+                {
+                    questionBody.text="SAVE UNAVAILABLE.\nCANCEL AND TRY AGAIN LATER.";
+                    return;
+                }
+                var data=save.Data;
+                bool completed=data.tutorialCompleted;
+                var hints=data.coachHints;
+                data.tutorialCompleted=false;
+                data.coachHints=0;
+                if(!save.TrySave())
+                {
+                    data.tutorialCompleted=completed;
+                    data.coachHints=hints;
+                    questionBody.text="COULD NOT SAVE.\nPLEASE TRY AGAIN.";
+                    return;
+                }
+            }
+            pauseSettingsModal.SetActive(false);
+            session.ReturnToMainMenu();
         }
 
         private void RefreshSettingsLabels()
@@ -866,21 +952,18 @@ namespace HijackHighway.UI
             {
                 bool replay = !paused && GameSessionManager.Instance?.CurrentState == SessionState.WaitingToStart &&
                     ServiceLocator.TryGet<ISaveService>(out var store) && store is JsonSaveService data &&
-                    data.Data.tutorialCompleted;
+                    data.Data!=null && data.Data.tutorialCompleted;
                 settingsHome.SetActive(paused || replay);
                 var label = settingsHome.GetComponentInChildren<TextMeshProUGUI>(true);
                 if (label != null) label.text = paused ? "MAIN MENU" : "REPLAY TUTORIAL";
             }
-            if (ServiceLocator.TryGet<IAudioService>(out var audio))
-            {
-                ToggleLabel(bgmToggleText,"MUSIC",audio.IsBGMEnabled);
-                ToggleLabel(sfxToggleText,"SOUND FX",audio.IsSFXEnabled);
-            }
-
-            if (ServiceLocator.TryGet<HapticService>(out var hap))
-            {
-                ToggleLabel(hapticToggleText,"VIBRATION",hap.IsEnabled);
-            }
+            bool animate=pauseSettingsModal.activeSelf && settingsOptions.activeSelf;
+            bool sound=ServiceLocator.TryGet<IAudioService>(out var audio) && audio!=null;
+            bool vibration=ServiceLocator.TryGet<HapticService>(out var hap) && hap!=null;
+            switches[0].Set(sound,sound && audio.IsBGMEnabled,animate);
+            switches[1].Set(sound,sound && audio.IsSFXEnabled,animate);
+            switches[2].Set(vibration,vibration && hap.IsEnabled,animate);
+            if(graphicsLabel) graphicsLabel.text=MobileGraphics.Label;
         }
 
         private void PlayClick()

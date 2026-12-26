@@ -13,7 +13,11 @@ namespace HijackHighway.Gameplay.Environment
         FeverNitro = 1,
         FuelAndShield = 2,
         Shield = 3,
-        Shockwave = 4
+        Shockwave = 4,
+        // Skill icons, see RoadSkills
+        Bounce = 5,
+        Wingsuit = 6,
+        Hook = 7
     }
 
     /// <summary>
@@ -22,6 +26,16 @@ namespace HijackHighway.Gameplay.Environment
     public class HighwayPowerup : MonoBehaviour, IPoolable
     {
         public static event Action<CasualPowerupType, string> OnPowerupCollectedGlobal;
+        internal static void Announce(CasualPowerupType type, string message) => OnPowerupCollectedGlobal?.Invoke(type, message);
+
+        internal static Color32 Tint(CasualPowerupType type) => type switch
+        {
+            CasualPowerupType.Shield => new Color32(87, 255, 158, 255),
+            CasualPowerupType.Shockwave => new Color32(255, 134, 219, 255),
+            CasualPowerupType.Bounce => new Color32(255, 200, 56, 255),
+            CasualPowerupType.Hook => new Color32(140, 255, 77, 255),
+            _ => new Color32(79, 232, 255, 255)
+        };
 
         private CasualPowerupType powerupType;
         private PlayerController playerController;
@@ -105,17 +119,17 @@ namespace HijackHighway.Gameplay.Environment
             {
                 case CasualPowerupType.CoinMagnet:
                     CasualUpgradeHelper.ActiveMagnetPowerupTimer = Mathf.Max(8f, CasualUpgradeHelper.ActiveMagnetPowerupTimer);
-                    OnPowerupCollectedGlobal?.Invoke(powerupType, "COIN MAGNET! (8s)");
+                    OnPowerupCollectedGlobal?.Invoke(powerupType, "COIN MAGNET / 8 SECONDS");
                     break;
 
                 case CasualPowerupType.FeverNitro:
                     CasualUpgradeHelper.StartFever(5.5f, 1.55f);
-                    OnPowerupCollectedGlobal?.Invoke(powerupType, "FEVER SMASH MODE!");
+                    OnPowerupCollectedGlobal?.Invoke(powerupType, "FEVER / SMASH THROUGH TRAFFIC");
                     break;
 
                 case CasualPowerupType.Shield:
                     currentCar.GrantShield();
-                    OnPowerupCollectedGlobal?.Invoke(powerupType, "SHIELD / 1 HIT");
+                    OnPowerupCollectedGlobal?.Invoke(powerupType, "SHIELD / BLOCKS ONE CRASH");
                     break;
 
                 case CasualPowerupType.Shockwave:
@@ -127,13 +141,12 @@ namespace HijackHighway.Gameplay.Environment
                         for (int i = 0; i < cars.Count; i++)
                         {
                             var other = cars[i];
-                            if (!other || !other.isActiveAndEnabled || other == currentCar ||
-                                other == traffic.MarkedRide || !other.CanBeHijacked) continue;
+                            if (!other || !other.isActiveAndEnabled || other == currentCar || !other.CanBeHijacked) continue;
                             if ((other.transform.position - origin).sqrMagnitude <= ShockRadius * ShockRadius)
                                 other.PushFromPickup(origin.x);
                         }
                     }
-                    OnPowerupCollectedGlobal?.Invoke(powerupType, "SHOCKWAVE!");
+                    OnPowerupCollectedGlobal?.Invoke(powerupType, "SHOCKWAVE / TRAFFIC PUSHED ASIDE");
                     break;
 
                 case CasualPowerupType.FuelAndShield:
@@ -143,7 +156,7 @@ namespace HijackHighway.Gameplay.Environment
                         var rage = currentCar.GetComponent<VehicleRageController>();
                         if (rage != null) rage.RestoreFuel(.25f);
                     }
-                    OnPowerupCollectedGlobal?.Invoke(powerupType, "+25% FUEL + 1 SHIELD!");
+                    OnPowerupCollectedGlobal?.Invoke(powerupType, "FUEL AND SHIELD / +25% FUEL, BLOCKS ONE CRASH");
                     break;
             }
 

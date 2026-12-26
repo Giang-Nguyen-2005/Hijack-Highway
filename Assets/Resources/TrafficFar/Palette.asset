@@ -12,9 +12,9 @@ Texture2D:
     Hash: 00000000000000000000000000000000
   m_IsAlphaChannelOptional: 0
   serializedVersion: 4
-  m_Width: 13
+  m_Width: 19
   m_Height: 1
-  m_CompleteImageSize: 52
+  m_CompleteImageSize: 76
   m_MipsStripped: 0
   m_TextureFormat: 4
   m_MipCount: 1
@@ -39,8 +39,8 @@ Texture2D:
   m_LightmapFormat: 0
   m_ColorSpace: 1
   m_PlatformBlob: 
-  image data: 52
-  _typelessdata: 058ad1ff030000ff365c82ffd4cfe6fffff9ffff9a0620ff030000ffd4cfe6ffdb8f14ff005926ffa1afc8ff3a0e19ff000e4eff
+  image data: 76
+  _typelessdata: 058ad1ff030000ff365c82ffd4cfe6fffff9ffff9a0620ff030000ffd4cfe6ffdb8f14ff005926ffa1afc8ff3a0e19ff000e4eff013dbcfffbecb5fffffd30ffc6261cff576078ffffce3dff
   m_StreamData:
     serializedVersion: 2
     offset: 0

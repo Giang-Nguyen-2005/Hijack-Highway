@@ -63,6 +63,8 @@ namespace HijackHighway.Gameplay.Vehicles
 
         public virtual bool HasUniqueSkill => false;
         public virtual string SkillDisplayName => skillDisplayName;
+        /// Cars that share a skill can give it a name of their own.
+        protected string SkillNamed(string usual) => string.IsNullOrEmpty(skillDisplayName) ? usual : skillDisplayName;
         public bool IsSkillActive { get; protected set; }
         public float SkillCooldownNormalized => skillCooldownSeconds > 0.01f
             ? Mathf.Clamp01(1.0f - (skillCooldownTimer / skillCooldownSeconds))
@@ -131,10 +133,21 @@ namespace HijackHighway.Gameplay.Vehicles
             Passing=speed>0;
             if(Passing) trafficCruiseSpeed=speed;
         }
+        private float heldPace;
+        /// Oncoming cars wait on the exit road until the driver has turned into it.
+        internal void Hold(bool stop)
+        {
+            if(stop)
+            {
+                if(heldPace<=0) heldPace=trafficCruiseSpeed;
+                trafficCruiseSpeed=Mathf.MoveTowards(trafficCruiseSpeed,0,18f*Time.deltaTime);
+            }
+            else if(heldPace>0) { trafficCruiseSpeed=heldPace; heldPace=0; }
+        }
         private float shiftTime, shiftStart, shiftEnd, yieldUntil;
         internal bool Shifting => shiftTime>0;
         internal bool HeavyTraffic => this is Subclasses.FireTruckVehicle || this is Subclasses.TankVehicle ||
-            this is Subclasses.IceCreamTruck;
+            this is Subclasses.IceCreamTruck || this is Subclasses.Steamroller && mainCollider && mainCollider.size.z > 3.5f;
 
         internal bool TrafficWreck { get; private set; }
         internal bool Bypassing { get; private set; }
@@ -200,7 +213,7 @@ namespace HijackHighway.Gameplay.Vehicles
             if(IsPlayerHijacked || IsRampAirborne || !IsOperational || dz>3f || dz < -Mathf.Max(.6f, lastTrafficStep - 3f)) return;
             bool sport=this is Subclasses.SportsCarVehicle;
             baseGroundY=transform.position.y;
-            bool monster=this is Subclasses.Steamroller;
+            bool monster=this is Subclasses.Steamroller && !HeavyTraffic;
             rampPeakHeight=monster ? 4.25f : HeavyTraffic ? 2.1f : sport ? 3.65f : 2.65f;
             rampAirTimer=rampAirDuration=monster ? 1.65f : sport ? 1.55f : 1.26f;
             shiftTime=0;
@@ -266,7 +279,24 @@ namespace HijackHighway.Gameplay.Vehicles
         private float catchOffset;
         private bool roofFollowsModel;
 
-        public Vector3 RiderPosition => RoofPivot.position + (roofFollowsModel ? Vector3.zero : Vector3.up * catchOffset);
+        public Vector3 RiderPosition => RoofPivot.position + (roofFollowsModel ? Vector3.zero : Vector3.up * catchOffset + RoofSway);
+
+        // The roof point hangs on the root, so a leaning body used to slide away under a rider who stood still.
+        private bool BodyLeans => IsPlayerHijacked && !roofFollowsModel && enableSuspension && visualModelTransform != null &&
+            visualModelTransform.parent == transform;
+        private Quaternion BodyLean => visualModelTransform.rotation * Quaternion.Inverse(transform.rotation * initialVisualLocalRot);
+        private Vector3 RoofSway
+        {
+            get
+            {
+                if (!BodyLeans) return Vector3.zero;
+                Vector3 arm = RoofPivot.position - transform.TransformPoint(initialVisualLocalPos);
+                return BodyLean * arm - arm + Vector3.up * leanLift;
+            }
+        }
+        /// Turns with the nose of the car and takes half of its roll. The rider's own lean adds the rest.
+        internal Quaternion RiderRotation => !BodyLeans ? RoofPivot.rotation
+            : RoofPivot.rotation * Quaternion.Euler(0f, leanYaw, leanRoll * .5f);
 
         public void PlayCatchLanding(float strength)
         {
@@ -418,6 +448,7 @@ namespace HijackHighway.Gameplay.Vehicles
             isSmashedAway = false;
             speedMultiplier = 1.0f;
             currentSteerVelocity = 0.0f;
+            ResetLean();
             skillCooldownTimer = 0.0f;
             invulnerableTimer = 0.0f;
             slipTimer = 0.0f;
@@ -429,7 +460,7 @@ namespace HijackHighway.Gameplay.Vehicles
             baseGroundY = 0.45f;
             playerActiveSpeed = defaultBaseSpeed;
             Passing=false;
-            shiftTime=yieldUntil=0;
+            shiftTime=yieldUntil=heldPace=0;
             requestedCruise=0;
             trafficCruiseSpeed = defaultBaseSpeed * UnityEngine.Random.Range(0.62f, 0.82f);
             nearMissedIds.Clear();
@@ -553,7 +584,9 @@ namespace HijackHighway.Gameplay.Vehicles
             transform.Translate(Vector3.forward * deltaZ, Space.World);
 
 
-            currentSteerVelocity *= Mathf.Exp(-Time.deltaTime * Mathf.Lerp(5.8f,9f,Agility));
+            if (IsPlayerHijacked && route!=null && route.HasControl(this)) LetGoOfWheel();
+            else if (IsPlayerHijacked) FollowSteer();
+            else currentSteerVelocity *= Mathf.Exp(-Time.deltaTime * Mathf.Lerp(5.8f,9f,Agility));
         }
 
         // Only civilian traffic prefabs have baked wheels. The player and wrecks
@@ -571,7 +604,7 @@ namespace HijackHighway.Gameplay.Vehicles
             if (checkedWheelMesh) return;
             checkedWheelMesh = true;
             string key = prefab.name;
-            if (!key.StartsWith("Traffic_", StringComparison.Ordinal) || wheelTransforms.Count < 4) return;
+            if (!key.StartsWith("Traffic_", StringComparison.Ordinal) && !key.StartsWith("Map_", StringComparison.Ordinal) || wheelTransforms.Count < 4) return;
             var mesh = Resources.Load<Mesh>("TrafficWheels/" + key);
             if (!mesh || mesh.subMeshCount != 2) return;
 
@@ -689,13 +722,78 @@ namespace HijackHighway.Gameplay.Vehicles
         {
             if (!IsOperational || !IsPlayerHijacked) return;
 
-            // Direct input remains one-to-one with finger displacement, even at low FPS.
-            float deltaX = normalizedDeltaX * Handling;
+            // The whole drag always arrives, at any frame rate. Nothing piles up behind the edge of the road,
+            // so the car answers at once when the finger turns back.
+            float x = transform.position.x;
+            steerPending = Mathf.Clamp(x + steerPending + normalizedDeltaX * Handling, minXLane, maxXLane) - x;
+        }
 
-            Vector3 currentPos = transform.position;
-            float newX = Mathf.Clamp(currentPos.x + deltaX, minXLane, maxXLane);
-            currentSteerVelocity = (newX-currentPos.x)/Mathf.Max(Time.deltaTime,.001f);
-            transform.position = new Vector3(newX, currentPos.y, currentPos.z);
+        private float steerPending;
+        // No faster to the side than this. Without it one flick jumped over a whole lane between two frames, straight
+        // through the car in it.
+        private const float SideSpeed = 36f;
+
+        // The car closes in on the finger within a few hundredths of a second: a body with weight, not a cursor.
+        // Real time, because a finger does not slow down with the game.
+        private void FollowSteer()
+        {
+            float dt = Mathf.Min(Time.unscaledDeltaTime, .05f);
+            if (Time.timeScale <= 0f || dt <= 0f) return;
+            float step = Mathf.Clamp(steerPending * (1f - Mathf.Exp(-dt / Mathf.Lerp(.052f, .032f, Agility))), -SideSpeed * dt, SideSpeed * dt);
+            steerPending -= step;
+            Vector3 pos = transform.position;
+            float x = Mathf.Clamp(pos.x + step, minXLane, maxXLane);
+            float speed = (x - pos.x) / dt;
+            if (step != 0f) transform.position = new Vector3(x, pos.y, pos.z);
+            // Quick to build up and to turn round, slow to die out: camera, rider and tyre smoke read this.
+            bool building = Mathf.Abs(speed) > Mathf.Abs(currentSteerVelocity) || speed * currentSteerVelocity < 0f;
+            currentSteerVelocity = Mathf.Lerp(currentSteerVelocity, speed,
+                1f - Mathf.Exp(-dt * (building ? 24f : Mathf.Lerp(5.8f, 9f, Agility))));
+            // The body lets go sooner than the camera and the smoke.
+            building = Mathf.Abs(speed) > Mathf.Abs(swerve) || speed * swerve < 0f;
+            swerve = Mathf.Lerp(swerve, speed, 1f - Mathf.Exp(-dt * (building ? 24f : 16f)));
+        }
+
+        // The police exit drives the car itself and takes it off this road. Steering that kept running here pulled the
+        // car back into the lanes, out of the picture, and saved up a dart for the moment the wheel came back.
+        private void LetGoOfWheel()
+        {
+            steerPending = 0f;
+            currentSteerVelocity *= Mathf.Exp(-Time.deltaTime * 9f);
+            swerve *= Mathf.Exp(-Time.deltaTime * 16f);
+        }
+
+        internal float LeanYaw => leanYaw;
+        private float swerve, leanYaw, leanYawSpeed, leanRoll, leanRollSpeed, leanLift;
+
+        private void ResetLean() => steerPending = swerve = leanYaw = leanYawSpeed = leanRoll = leanRollSpeed = leanLift = 0f;
+
+        // The nose swings toward the new lane first, the body rolls after it and settles without rocking: weaving all the time must not make anyone seasick.
+        private void SpringLean()
+        {
+            float dt = Mathf.Min(Time.unscaledDeltaTime, .05f);
+            if (Time.timeScale <= 0f) return;
+            float drift = Mathf.Abs(swerve);
+            // A resting thumb trembles by a pixel. That must not shake the car.
+            float push = swerve / (drift + 10f) * Mathf.InverseLerp(.2f, 2.2f, drift);
+            float yaw = push * 16f * Mathf.Lerp(.78f, 1.1f, Agility);
+            float roll = -push * 15f * Mathf.Lerp(.72f, 1.05f, Agility);
+            float pace = Mathf.Lerp(.8f, 1.1f, Agility);
+            for (float left = dt; left > 0f; left -= 1f / 120f)
+            {
+                float h = Mathf.Min(left, 1f / 120f);
+                Spring(ref leanYaw, ref leanYawSpeed, yaw, 15f * pace, .85f, h);
+                Spring(ref leanRoll, ref leanRollSpeed, roll, 11f * pace, .8f, h);
+            }
+            // Roll over the outer wheels instead of sinking them into the road.
+            float half = mainCollider != null ? mainCollider.size.x * .5f * transform.lossyScale.x : 1f;
+            leanLift = Mathf.Sin(Mathf.Abs(leanRoll) * Mathf.Deg2Rad) * half * .7f;
+        }
+
+        private static void Spring(ref float value, ref float speed, float goal, float rate, float damping, float h)
+        {
+            speed += (rate * rate * (goal - value) - 2f * damping * rate * speed) * h;
+            value += speed * h;
         }
 
         /// <summary>
@@ -794,7 +892,17 @@ namespace HijackHighway.Gameplay.Vehicles
         {
             if (mainCollider != null)
             {
-                return mainCollider.bounds;
+                // A collider keeps the pose of the last physics step. In a quick swerve the crash box, the ground
+                // shadow and the shield trailed metres behind the car on screen, so measure the ridden car as it stands.
+                if (!IsPlayerHijacked || !mainCollider.enabled) return mainCollider.bounds;
+                Matrix4x4 m = transform.localToWorldMatrix;
+                Vector3 half = mainCollider.size * .5f;
+                Vector3 x = m.MultiplyVector(new Vector3(half.x, 0f, 0f)), y = m.MultiplyVector(new Vector3(0f, half.y, 0f)),
+                    z = m.MultiplyVector(new Vector3(0f, 0f, half.z));
+                return new Bounds(m.MultiplyPoint3x4(mainCollider.center), 2f * new Vector3(
+                    Mathf.Abs(x.x) + Mathf.Abs(y.x) + Mathf.Abs(z.x),
+                    Mathf.Abs(x.y) + Mathf.Abs(y.y) + Mathf.Abs(z.y),
+                    Mathf.Abs(x.z) + Mathf.Abs(y.z) + Mathf.Abs(z.z)));
             }
 
             var rend = GetComponentInChildren<Renderer>();
@@ -883,6 +991,11 @@ namespace HijackHighway.Gameplay.Vehicles
             UpdateCatchSuspension();
             currentLocalPos.y += bounceY;
             if (catchOffset != 0f) currentLocalPos.y += catchOffset / Mathf.Max(0.01f, transform.lossyScale.y);
+            if (IsPlayerHijacked)
+            {
+                SpringLean();
+                currentLocalPos.y += leanLift / Mathf.Max(.01f, transform.lossyScale.y);
+            }
             visualModelTransform.localPosition = currentLocalPos;
 
             float normalizedSteer = Mathf.Clamp(currentSteerVelocity / Mathf.Max(steerSensitivity, 1f), -1.5f, 1.5f);
@@ -905,9 +1018,18 @@ namespace HijackHighway.Gameplay.Vehicles
                 targetPitchX = Mathf.Lerp(-24.0f, 10.0f, airT);
             }
 
+            // The ridden car leans on springs of its own (SpringLean). Traffic keeps the plain easing.
+            if (IsPlayerHijacked) targetYawY = targetRollZ = 0f;
+            else if (leanYaw != 0f || leanRoll != 0f)
+            {
+                // Just left behind in mid-swerve: straighten out from here, do not snap.
+                targetVisualRotation = visualModelTransform.localRotation;
+                ResetLean();
+            }
             Quaternion desiredRot = initialVisualLocalRot * Quaternion.Euler(targetPitchX, targetYawY, targetRollZ);
             targetVisualRotation = Quaternion.Slerp(targetVisualRotation, desiredRot, 1f - Mathf.Exp(-Time.deltaTime * tiltSmoothSpeed * Mathf.Lerp(.8f,1.35f,response)));
-            visualModelTransform.localRotation = targetVisualRotation;
+            visualModelTransform.localRotation = IsPlayerHijacked
+                ? Quaternion.Euler(0f, leanYaw, leanRoll) * targetVisualRotation : targetVisualRotation;
         }
 
         private float shoveSpeed;
@@ -983,6 +1105,7 @@ namespace HijackHighway.Gameplay.Vehicles
             ClearStunts();
             coastRemaining=0;
             slipTimer = currentSteerVelocity = 0f;
+            ResetLean();
             targetVisualRotation = initialVisualLocalRot;
             if (visualModelTransform != null && visualModelTransform != transform)
                 visualModelTransform.localRotation = initialVisualLocalRot;

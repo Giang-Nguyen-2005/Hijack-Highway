@@ -17,6 +17,9 @@ namespace HijackHighway.Data
         [Tooltip("Run music playlist: each track plays to its end, then crossfades into the next one. Empty slots are skipped; an empty list falls back to gameplay BGM.")]
         public AudioClip[] runPlaylist = new AudioClip[4];
 
+        [Tooltip("Lobby music, played in turn like the run playlist. An empty list falls back to lobby BGM.")]
+        public AudioClip[] lobbyPlaylist = new AudioClip[0];
+
         [Header("Sound Effects (DecompressOnLoad)")]
         public AudioClip clickSfx;
         public AudioClip coinSfx;

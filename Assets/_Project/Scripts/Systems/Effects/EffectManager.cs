@@ -413,7 +413,7 @@ namespace HijackHighway.Systems.Effects
                 artwork.Play(RoadFx.Shockwave, point + Vector3.up * .12f, 2f * HighwayPowerup.ShockRadius, tint:new Color32(255,104,217,255));
             else
             {
-                var tint = type == CasualPowerupType.Shield ? new Color32(87,255,158,255) : new Color32(79,232,255,255);
+                var tint = HighwayPowerup.Tint(type);
                 artwork.Play(RoadFx.Shockwave, point + Vector3.up * .14f, 4.2f, tint:tint);
                 artwork.Play(RoadFx.CoinSparkle, point + Vector3.up * 1.4f, 3.4f);
             }
@@ -436,6 +436,14 @@ namespace HijackHighway.Systems.Effects
 
         public void PlayCrashEffect(Vector3 position)
             => artwork.Play(RoadFx.CrashExplosion, position, 6.5f);
+
+        /// A snowball bursts in white puffs, not in fire.
+        public void PlaySnowBurst(Vector3 position)
+        {
+            artwork.Play(RoadFx.DriftSmoke, position + Vector3.up * .3f, 4.6f);
+            artwork.Play(RoadFx.DriftSmoke, position + new Vector3(-1.1f, 0f, .3f), 3.2f);
+            artwork.Play(RoadFx.DriftSmoke, position + new Vector3(1.1f, 0f, .3f), 3.2f, true);
+        }
 
         private void BuildDynamicVehicleAuras()
         {

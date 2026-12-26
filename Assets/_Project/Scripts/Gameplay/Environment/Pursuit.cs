@@ -65,11 +65,12 @@ namespace HijackHighway.Gameplay.Environment
         private void Catch(CatchFeedback result)
         {
             if (!Live) return;
+            RaceGain(1f);
             if(AirEvent)
             {
                 if(AirSeconds>0)
                 {
-                    if(airUnit.BreakLock()) RewardDodge();
+                    if(airUnit.BreakLock()) AirDodged?.Invoke();
                     airDiversion=result.Perfect ? 1.9f : 1.25f;
                 }
                 return;
@@ -93,7 +94,7 @@ namespace HijackHighway.Gameplay.Environment
                 if(close && !unlocked && result.Perfect && ScoreManager.Instance)
                 {
                     int reward=ScoreManager.Instance.AddCoinsWithMultiplier(6);
-                    OnActionBannerGlobal?.Invoke($"PERFECT ESCAPE MOVE  +{reward}",Color.yellow);
+                    OnActionBannerGlobal?.Invoke($"PERFECT SWITCH  +{reward}",Color.yellow);
                 }
             }
             former = result.Vehicle;
@@ -103,6 +104,7 @@ namespace HijackHighway.Gameplay.Environment
         private void CloseCall(Vector3 pos)
         {
             if (!Live) return;
+            RaceGain(.25f);
             if (pursuing) Advance(TaskKind.NearMiss);
             else Heat(5);
         }
@@ -119,7 +121,7 @@ namespace HijackHighway.Gameplay.Environment
             if (count == 0) return;
             pressure *= .45f;
             for(int i=0;i<count;i++) Advance(TaskKind.Disable);
-            OnActionBannerGlobal?.Invoke("PATROL DISABLED!",Color.cyan);
+            OnActionBannerGlobal?.Invoke("PATROL KNOCKED OUT",Color.cyan);
         }
 
         internal static event System.Action ChaseStarted;
@@ -136,14 +138,14 @@ namespace HijackHighway.Gameplay.Environment
             goal = objective==TaskKind.Hijack ? 3 : objective==TaskKind.NearMiss ? 4 :
                 objective==TaskKind.Speed ? 8 : 2;
             Describe();
-            OnActionBannerGlobal?.Invoke("POLICE PURSUIT!",new Color(1,.48f,.32f));
+            OnActionBannerGlobal?.Invoke("POLICE CHASE / FINISH THE TASK TO OPEN AN EXIT",new Color(1,.48f,.32f));
         }
 
         private void Describe()
         {
-            string task = objective==TaskKind.Hijack ? "HIJACK" : objective==TaskKind.NearMiss ? "NEAR MISS" :
-                objective==TaskKind.Speed ? "SPEED 22+ M/S" : "AUTO SKILL / BAIT COPS";
-            ObjectiveText = $"W{WantedTier} / " + task+"   "+progress+"/"+goal;
+            string task = objective==TaskKind.Hijack ? "HIJACK CARS" : objective==TaskKind.NearMiss ? "NEAR MISSES" :
+                objective==TaskKind.Speed ? "KEEP YOUR SPEED UP" : "KNOCK OUT PATROLS";
+            ObjectiveText = task+"  "+progress+"/"+goal;
         }
 
         private void Advance(TaskKind kind)
@@ -153,8 +155,8 @@ namespace HijackHighway.Gameplay.Environment
             Describe();
             if (progress < goal) return;
             unlocked = true;
-            ObjectiveText = $"W{WantedTier} / EXIT OPEN";
-            OnActionBannerGlobal?.Invoke("ESCAPE ROUTE OPEN",Color.cyan);
+            ObjectiveText = "EXIT AHEAD";
+            OnActionBannerGlobal?.Invoke("ESCAPE ROUTE OPEN / TAKE THE NEXT EXIT",Color.cyan);
         }
 
         private void ResetChase()
@@ -175,6 +177,7 @@ namespace HijackHighway.Gameplay.Environment
             cooldown = Mathf.Max(0,cooldown-dt);
             if (!pursuing)
             {
+                if (FinaleSoon) return;
                 if (!firstChaseStarted && ScoreManager.Instance != null && ScoreManager.Instance.PreviousBest < 600 &&
                     ScoreManager.Instance.CurrentDistanceScore >= 600 && riding && !isEventRunning && activeCurveTimer <= 0)
                 {
@@ -210,7 +213,7 @@ namespace HijackHighway.Gameplay.Environment
                 Advance(TaskKind.Disable);
                 decoy=null;
                 pressure*=.4f;
-                OnActionBannerGlobal?.Invoke("DECOY HIT!",Color.yellow);
+                OnActionBannerGlobal?.Invoke("DECOY WORKED / PATROL KNOCKED OUT",Color.yellow);
             }
             // Patrol closes visually without overriding the player steering input.
         }
@@ -230,8 +233,8 @@ namespace HijackHighway.Gameplay.Environment
             }
             ResetChase();
             cooldown = 5;
-            OnActionBannerGlobal?.Invoke(result==3 ? $"PERFECT W{tier} +{coins} / FEVER + FUEL" :
-                $"ESCAPED W{tier}! +{coins} / FULL FUEL",Color.cyan);
+            OnActionBannerGlobal?.Invoke(result==3 ? $"PERFECT ESCAPE  +{coins} / FEVER AND A FULL TANK" :
+                $"ESCAPED  +{coins} / FULL TANK",Color.cyan);
         }
     }
 }

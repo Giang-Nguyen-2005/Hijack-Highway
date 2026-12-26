@@ -140,8 +140,8 @@ namespace HijackHighway.Systems.CrashPhotos
             rootObj.SetActive(true);
             CloseZoom();
 
-            string reason = string.IsNullOrEmpty(ctx.ReasonLabel) ? "VEHICLE CRASHED" : ctx.ReasonLabel.ToUpperInvariant();
-            runSummaryText.text = $"{ctx.DistanceMetres}m   •   {reason}";
+            string reason = string.IsNullOrEmpty(ctx.ReasonLabel) ? "WRECKED" : ctx.ReasonLabel.ToUpperInvariant();
+            runSummaryText.text = $"{ctx.DistanceMetres:N0} m   •   {reason}";
             if (newRecordStampObj != null) newRecordStampObj.SetActive(ctx.IsNewRecord);
 
             bool hasAny = displayedShots.Count > 0;
@@ -422,7 +422,7 @@ namespace HijackHighway.Systems.CrashPhotos
             runSummaryText = UIStyleHelper.CreateArcadeLabel(
                 infoRect,
                 "RunSummary",
-                "0m   •   VEHICLE CRASHED",
+                "0 m   •   WRECKED",
                 30f,
                 Color.white,
                 Vector2.zero,
@@ -514,7 +514,7 @@ namespace HijackHighway.Systems.CrashPhotos
             UIStyleHelper.CreateArcadeLabel(
                 efRect,
                 "EmptyNotice",
-                "NO CRASH PHOTOS AVAILABLE\nFOR THIS RUN",
+                "NO CRASH PHOTOS\nFROM THIS RUN",
                 36f,
                 Color.white,
                 Vector2.zero,

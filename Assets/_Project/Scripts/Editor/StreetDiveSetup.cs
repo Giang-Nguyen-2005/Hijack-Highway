@@ -12,6 +12,8 @@ namespace HijackHighway.Editor
         const string Source = Folder+"StreetDive.fbx";
         const string Output = "Assets/Resources/Characters/StreetDive.prefab";
         const string Controller = Folder+"ThiefAnimator.controller";
+        // 3: fingers, eyes, lids, brows and loose straps have bones of their own.
+        const string Version = "StreetDive.BindPose.5";
 
         [InitializeOnLoadMethod]
         static void Schedule()
@@ -29,7 +31,7 @@ namespace HijackHighway.Editor
             var previous = AssetDatabase.LoadAssetAtPath<GameObject>(Output);
             if (previous && previous.GetComponent<Animator>() &&
                 previous.GetComponent<Animator>().avatar &&
-                AssetImporter.GetAtPath(Source)?.userData == "StreetDive.BindPose.2") return;
+                AssetImporter.GetAtPath(Source)?.userData == Version) return;
             if (AssetDatabase.LoadAssetAtPath<GameObject>(Source)) Build();
         }
 
@@ -88,6 +90,12 @@ namespace HijackHighway.Editor
                 Bone(side+"Hand",side+"Hand"); Bone(side+"UpperLeg",side+"UpLeg");
                 Bone(side+"LowerLeg",side+"Leg"); Bone(side+"Foot",side+"Foot");
                 Bone(side+"Toes",side+"ToeBase");
+                foreach(var (finger,bone) in new[]{("Thumb","Thumb"),("Index","Index"),("Middle","Middle"),("Ring","Ring"),("Little","Pinky")})
+                {
+                    Bone(side+" "+finger+" Proximal",side+"Hand"+bone+"1");
+                    Bone(side+" "+finger+" Intermediate",side+"Hand"+bone+"2");
+                    Bone(side+" "+finger+" Distal",side+"Hand"+bone+"3");
+                }
             }
             importer.animationType=ModelImporterAnimationType.Human;
             importer.avatarSetup=ModelImporterAvatarSetup.CreateFromThisModel;
@@ -111,7 +119,7 @@ namespace HijackHighway.Editor
             dive.keepOriginalOrientation=true;
             dive.keepOriginalPositionY=dive.keepOriginalPositionXZ=false;
             importer.clipAnimations=new[]{dive};
-            importer.userData="StreetDive.BindPose.2";
+            importer.userData=Version;
             importer.SaveAndReimport();
         }
 
@@ -185,6 +193,7 @@ namespace HijackHighway.Editor
                 AssetDatabase.SaveAssets();
             }
             finally { Object.DestroyImmediate(actor); }
+            LobbyStanceSetup.Import("Graffiti","StreetDive");      // the lobby clips are read with the avatar made above
         }
     }
 }

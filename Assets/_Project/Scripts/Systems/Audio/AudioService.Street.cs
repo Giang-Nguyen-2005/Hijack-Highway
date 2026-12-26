@@ -128,6 +128,7 @@ namespace HijackHighway.Systems.Audio
         private void UpdateStreetAudio(BaseVehicle v,float dt)
         {
             boostWait=Mathf.Max(0,boostWait-dt);
+            UpdateSharkLoops(dt);
             if(!IsSFXEnabled || sfxVolume<=0) return;
             var route=HighwayActionDirector.Instance;
             bool air=route && route.AirEvent;
@@ -174,6 +175,7 @@ namespace HijackHighway.Systems.Audio
             if(districtBed) { districtBed.Stop(); districtBed.volume=0; }
             if(blades) { blades.Stop(); blades.volume=0; }
             if(accents) accents.Stop();
+            StopSharkLoops();
             pingStep=0;
         }
 

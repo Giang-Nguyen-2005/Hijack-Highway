@@ -22,47 +22,116 @@ namespace HijackHighway.UI
     /// </summary>
     public class JuicyButtonAnimator : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerExitHandler
     {
-        private Vector3 baseScale = Vector3.one;
-        private Vector3 targetScale = Vector3.one;
-        private bool initialized;
+        private Vector3 rest;
+        private Button button;
+        private Coroutine motion;
+        private int pointer;
+        private bool held;
+        private float depth;
 
         private void Awake()
         {
-            baseScale = transform.localScale;
-            targetScale = baseScale;
-            initialized = true;
+            button=GetComponent<Button>();
+            // Comic faces already travel into their own shadow.
+            depth=GetComponent<ComicButton>() ? .035f : .065f;
         }
 
-        private void OnEnable()
+        public void OnPointerDown(PointerEventData e)
         {
-            if (initialized)
+            if(held || e.button!=PointerEventData.InputButton.Left ||
+                (button && !button.IsInteractable())) return;
+            if(motion==null) rest=transform.localScale;
+            else StopCoroutine(motion);
+            held=true;
+            pointer=e.pointerId;
+            motion=StartCoroutine(PressMotion());
+        }
+
+        public void OnPointerUp(PointerEventData e) => Release(e);
+        public void OnPointerExit(PointerEventData e) => Release(e);
+
+        private void Release(PointerEventData e)
+        {
+            if(!held || pointer!=e.pointerId) return;
+            held=false;
+            if(motion!=null) StopCoroutine(motion);
+            motion=StartCoroutine(ReleaseMotion());
+        }
+
+        private System.Collections.IEnumerator PressMotion()
+        {
+            var from=transform.localScale;
+            var compressed=Vector3.Scale(rest,new Vector3(1-depth*.67f,1-depth,1));
+            float start=Time.unscaledTime;
+            do
             {
-                targetScale = baseScale;
-                transform.localScale = baseScale;
-            }
+                float t=(Time.unscaledTime-start)/.075f;
+                transform.localScale=Vector3.Lerp(from,compressed,UIStyleHelper.Entrance(t));
+                yield return null;
+            } while(Time.unscaledTime-start<.075f);
+            transform.localScale=compressed;
+            motion=null;
         }
 
-        private void Update()
+        private System.Collections.IEnumerator ReleaseMotion()
         {
-            if (!initialized) return;
-            transform.localScale = Vector3.Lerp(transform.localScale, targetScale, Time.unscaledDeltaTime * 18f);
+            var from=transform.localScale;
+            float start=Time.unscaledTime;
+            do
+            {
+                float t=Mathf.Clamp01((Time.unscaledTime-start)/.17f);
+                float bump=depth*1.25f*Mathf.Sin(Mathf.PI*t)*(1-t);
+                transform.localScale=Vector3.Lerp(from,rest,UIStyleHelper.Entrance(t))+rest*bump;
+                yield return null;
+            } while(Time.unscaledTime-start<.17f);
+            transform.localScale=rest;
+            motion=null;
         }
 
-        public void OnPointerDown(PointerEventData eventData)
+        private void OnDisable()
         {
-            var btn = GetComponent<Button>();
-            if (btn != null && !btn.interactable) return;
-            targetScale = baseScale * 0.92f;
+            if(motion!=null) StopCoroutine(motion);
+            if(held || motion!=null) transform.localScale=rest;
+            held=false;
+            motion=null;
+        }
+    }
+
+    // Only the displayed balance changes. Transactions have already been committed.
+    internal struct WalletMotion
+    {
+        private TextMeshProUGUI label;
+        private int from, to, shown;
+        private float age;
+
+        internal void Spend(TextMeshProUGUI text,int before,int after)
+        {
+            Finish();
+            if(!text || before<=after) return;
+            label=text;
+            from=shown=before;
+            to=after;
+            age=0;
+            text.text=before.ToString("N0");
         }
 
-        public void OnPointerUp(PointerEventData eventData)
+        internal void Tick(float dt)
         {
-            targetScale = baseScale;
+            if(!label) return;
+            age+=dt;
+            float t=Mathf.Clamp01(age/.32f);
+            if(t>=1) { Finish(); return; }
+            int next=to+Mathf.RoundToInt((from-to)*(1-UIStyleHelper.Entrance(t)));
+            if(next!=shown) label.text=(shown=next).ToString("N0");
+            label.rectTransform.localScale=Vector3.one*(1+.07f*Mathf.Sin(t*Mathf.PI));
         }
 
-        public void OnPointerExit(PointerEventData eventData)
+        internal void Finish()
         {
-            targetScale = baseScale;
+            if(!label) return;
+            label.rectTransform.localScale=Vector3.one;
+            label.text=to.ToString("N0");
+            label=null;
         }
     }
 
@@ -86,7 +155,15 @@ namespace HijackHighway.UI
             float ease = Entrance(t);
             group.alpha = ease;
             group.interactable = t >= .45f;
-            panel.anchoredPosition = Vector2.down * (32f*(1f-ease));
+            panel.anchoredPosition = PanelOffset(t);
+        }
+
+        // A short angled entrance with a small settle. Never scale the safe-area root.
+        internal static Vector2 PanelOffset(float t)
+        {
+            t=Mathf.Clamp01(t);
+            float tail=1-t;
+            return new Vector2(-26,-48)*(tail*tail*tail)+Vector2.up*(14*t*tail);
         }
 
         private static UIThemeAssetSO cachedTheme;

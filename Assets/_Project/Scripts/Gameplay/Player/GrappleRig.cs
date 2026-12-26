@@ -9,10 +9,9 @@ using UnityEngine.Rendering;
 namespace HijackHighway.Gameplay.Player
 {
     /// Draws the grapple: the wrist launcher while Grapple is active, a tensioned rope from the right hand to the
-    /// hook, the hook head, and a 3D marker over a car offering the Green Hook. Plays the grapple sounds.
+    /// hook, and the hook head. Plays the grapple sounds.
     /// Comic feedback (lock mark, gates, impact star, launch, landing) lives in GrappleComicFX.
-    /// Uses the art in Resources/Grapple/GrappleHook (children Grapple_Launcher, Grapple_Hook, Grapple_Marker)
-    /// when it exists, otherwise simple procedural parts. Everything is drawn with RenderMesh:
+    /// Everything is drawn with RenderMesh:
     /// no extra GameObjects, no per-frame allocation, and nothing runs while Grapple is idle.
     [DisallowMultipleComponent]
     internal sealed class GrappleRig : MonoBehaviour
@@ -31,28 +30,38 @@ namespace HijackHighway.Gameplay.Player
             return section;
         }
 
-        private const float RopeRadius = .145f, RetractSeconds = .19f;
-        private const string ArtPath = "Grapple/GrappleHook";
+        private const float RopeRadius = .088f, RetractSeconds = .19f;
         private static readonly int ColorId = Shader.PropertyToID("_Color");
         private static readonly int StripeId = Shader.PropertyToID("_Stripe");
         private static readonly int NightId = Shader.PropertyToID("_CableNight");
         private static readonly int FlowId = Shader.PropertyToID("_Flow");
+        private static readonly int PerfectId = Shader.PropertyToID("_Perfect");
         private static readonly int VertexTintId = Shader.PropertyToID("_VertexTint");
-
-        /// True when the 3D marker art is loaded, so the flat ink hook icon can step aside.
-        internal static bool HasMarkerModel { get; private set; }
+        private static readonly int InkId = Shader.PropertyToID("_Ink");
+        private static readonly int CullId = Shader.PropertyToID("_Cull");
+        private static readonly int InkWidthId = Shader.PropertyToID("_InkWidth");
+        private static readonly int InkPushId = Shader.PropertyToID("_InkPush");
+        private static readonly int ClockId = Shader.PropertyToID("_Clock");
+        private static readonly int ScrollId = Shader.PropertyToID("_Scroll");
+        private static readonly int TileId = Shader.PropertyToID("_Tile");
+        private static readonly int ErodeId = Shader.PropertyToID("_Erode");
+        private static readonly int GoldMixId = Shader.PropertyToID("_GoldMix");
+        private static readonly int WrapUId = Shader.PropertyToID("_WrapU");
+        private static readonly int AlphaId = Shader.PropertyToID("_Alpha");
 
         private PlayerController player;
         private Camera view;
-        private Mesh rope, launcherMesh, markerMesh, beacon;
-        private Material cueMat, holdMat;
+        private Mesh rope, launcherMesh, beacon, helixMesh, anchorShockMesh;
+        private Material cueMat, holdMat, cableInkMat, cableFxMat;
+        private MaterialPropertyBlock cableProps;
+        private readonly Vector3[] helixVerts = new Vector3[2 * Points * 2];
+        private bool ropePerfect;
         private static readonly int PulseId = Shader.PropertyToID("_Pulse");
         private static readonly int LengthId = Shader.PropertyToID("_CableLength");
         private float waveAge, flow;
         private bool wasLatched;
-        private Material ropeMat, hookMat, launcherMat, markerMat, artMat;
+        private Material ropeMat, hookMat, launcherMat, artMat;
         internal Vector3 RopeOrigin { get; private set; }
-        private Matrix4x4 markerOffset = Matrix4x4.identity;
         private readonly List<Object> owned = new List<Object>(8);
         private readonly Vector3[] pos = new Vector3[Points];
         private readonly Vector3[] verts = new Vector3[Points * Ring], norms = new Vector3[Points * Ring];
@@ -102,6 +111,7 @@ namespace HijackHighway.Gameplay.Player
             }
             rope = Own(BuildRope());
             beacon = Own(BuildBeacon());
+            PrepareCableFX();
             if (ropeMat != null) PreparePrizes();
             comic = new GrappleComicFX();
             if (!comic.Ready) { comic.Dispose(); comic = null; }
@@ -128,7 +138,6 @@ namespace HijackHighway.Gameplay.Player
             ink?.Dispose();
             comic?.Dispose();
             comic = null;
-            HasMarkerModel = false;
         }
 
         private T Own<T>(T o) where T : Object
@@ -147,12 +156,6 @@ namespace HijackHighway.Gameplay.Player
         private void LoadArt()
         {
             if (artMat == null) return;
-            // Keep the original floating pickup marker; the V2 kit replaces the wearable parts.
-            var art = Resources.Load<GameObject>(ArtPath);
-            if (art != null)
-                HasMarkerModel = Take(art.transform, "Grapple_Marker", art.transform.worldToLocalMatrix,
-                    ref markerMesh, ref markerMat, ref markerOffset);
-
             ropeMat.SetTexture("_Helix", Resources.Load<Texture2D>("Grapple/V2/Helix"));
             launcherMesh = Own(new GreenHookGeometry("Launcher").Create());
             launcherMat = hookMat = artMat;
@@ -181,29 +184,6 @@ namespace HijackHighway.Gameplay.Player
             Graphics.RenderMesh(Params(fx, new Bounds(center, Vector3.one * size)), flashQuad, 0,
                 Matrix4x4.TRS(center, view.transform.rotation, Vector3.one * size));
             age += dt;
-        }
-
-        // Parts are authored in their own node space (hook: tail pivot, +Z forward). Keep only the import scale,
-        // not where the node sits in the file.
-        private bool Take(Transform art, string name, Matrix4x4 root, ref Mesh mesh, ref Material material, ref Matrix4x4 offset)
-        {
-            var part = FindChild(art, name);
-            if (part == null || !part.TryGetComponent<MeshFilter>(out var filter) || filter.sharedMesh == null) return false;
-            mesh = filter.sharedMesh;
-            material = artMat;
-            offset = Matrix4x4.Scale((root * part.localToWorldMatrix).lossyScale);
-            return true;
-        }
-
-        private static Transform FindChild(Transform t, string name)
-        {
-            if (t.name == name) return t;
-            for (int i = 0; i < t.childCount; i++)
-            {
-                var found = FindChild(t.GetChild(i), name);
-                if (found != null) return found;
-            }
-            return null;
         }
 
         private void OnMoment(Vector3 point, SlowMoJumpingState.GrapplePhase phase)
@@ -360,21 +340,12 @@ namespace HijackHighway.Gameplay.Player
             bool active = traffic != null && traffic.GrappleActive;
             // Kitsune Striker throws fire from his hands: KitsuneFoxfire draws the rope, without launcher and hook.
             bool flames = player.VisualAnimator != null && player.VisualAnimator.Foxfire != null;
-            bool marker = HasMarkerModel && traffic != null && traffic.OfferKind == 3 && traffic.MarkedRide != null;
-            if (!swinging && !active && !simLive && !marker && (!lockFx || (lockAge >= .6f && perfectAge >= .6f))
+            if (!swinging && !active && !simLive && (!lockFx || (lockAge >= .6f && perfectAge >= .6f))
                 && (comic == null || !comic.Busy)) return;
             if (view == null) view = Camera.main;
             float dt = Time.timeScale > 0f ? Time.unscaledDeltaTime : 0f;
             bool comicOn = comic != null && view != null;
             if (comicOn) comic.Begin(view, gameObject.layer, transform.position, dt);
-
-            if (marker)
-            {
-                Vector3 roof = traffic.MarkedRide.RoofPivot.position;
-                float t = Time.time;
-                var at = roof + Vector3.up * (1.75f + .15f * Mathf.Sin(t * 5f));
-                Draw(markerMesh, markerMat, Matrix4x4.TRS(at, Quaternion.Euler(0f, t * 120f, 0f), Vector3.one) * markerOffset);
-            }
 
             Vector3 hand = player.JumpingState.HandPosition;
             RopeOrigin = hand;
@@ -428,28 +399,32 @@ namespace HijackHighway.Gameplay.Player
                 else waveAge += dt;
                 simLive = true;
                 wasLatched = jump.HookLatched;
-                Simulate(hand, hook, jump.HookLatched, false);
+                bool perfectNow = jump.InPerfectWindow;
+                ropePerfect = perfectNow;
+                Simulate(hand, hook, jump.HookLatched, false, perfectNow);
                 retract = 0f;
                 retractFrom = hook;
                 // The rope flashes gold while a release would be Perfect; a gold pulse runs anchor to wrist as it opens.
                 ropeMat.SetColor(ColorId, CableColor(jump));
-                bool perfectNow = jump.InPerfectWindow;
+                ropeMat.SetFloat(PerfectId, perfectNow ? 1f : 0f);
                 if (perfectNow && !wasPerfectWindow) goldPulseAge = 0f;
                 wasPerfectWindow = perfectNow;
                 goldPulseAge += dt;
                 ropeMat.SetFloat(GoldPulseId, goldPulseAge < .22f ? 1.05f - goldPulseAge / .22f * 1.15f : -1f);
                 DrawRope();
+                DrawCableFX(anchor, jump.HookLatched, perfectNow);
                 if (comicOn) comic.Rope(pos, Points, jump.HookLatched, jump.HookTravel, waveAge, perfectNow);
             }
             else if (simLive)
             {
                 // Reel the hook back into the launcher.
                 if (retract <= 0f && comicOn) comic.Release(pos, Points);
-                wasLatched = wasPerfectWindow = false;
+                wasLatched = wasPerfectWindow = ropePerfect = false;
+                ropeMat.SetFloat(PerfectId, 0f);
                 ropeMat.SetFloat(GoldPulseId, -1f);
                 retract += dt / RetractSeconds;
                 if (retract >= 1f) { simLive = false; return; }
-                Simulate(hand, Vector3.Lerp(retractFrom, hand, Mathf.SmoothStep(0f, 1f, retract)), false, true);
+                Simulate(hand, Vector3.Lerp(retractFrom, hand, Mathf.SmoothStep(0f, 1f, retract)), false, true, false);
                 DrawRope();
             }
         }
@@ -594,14 +569,15 @@ namespace HijackHighway.Gameplay.Player
                 float size = bag ? .68f : ringScale, turn = 0f;
                 if (index == cueRing && comic != null && view != null)
                 {
-                    // Gold sweeps over the green ring; once it is all gold: let go now.
+                    // 4-Beat Crown Ignition: 0..0.70 while swinging up (12h strike + twin 3D-bulge gold waves),
+                    // 0.70..1.00 over 0.28s once Perfect opens (6h clash star + elastic bounce + gold halo).
                     cueSince = cueNow ? cueSince + Time.unscaledDeltaTime : 0f;
                     if (cueNow)
                     {
                         gold = true;
-                        size *= 1.06f + .16f * Mathf.Exp(-cueSince * 11f);
+                        turn = .70f + Mathf.Clamp01(cueSince / .28f) * .30f;
                     }
-                    else turn = Mathf.Clamp01(cueProgress);
+                    else turn = Mathf.Clamp01(cueProgress) * .70f;
                 }
                 Vector3 off = player.transform.position + Vector3.up * .9f - p;
                 // It only closes around a rider who is lined up with it.
@@ -756,23 +732,51 @@ namespace HijackHighway.Gameplay.Player
             RopeOrigin = at + rotation * new Vector3(0f, .09f, .143f);
         }
 
-        private void Simulate(Vector3 from, Vector3 to, bool taut, bool returning)
+        private void PrepareCableFX()
         {
-            float length = Vector3.Distance(from,to);
-            Vector3 side = Vector3.Cross(to-from,Vector3.up).normalized;
-            float strength = Mathf.Clamp01(length / 5f);
-            float sag = taut ? .055f : returning ? .54f : .32f;
-            float shock = Mathf.Clamp01(1f - waveAge / .23f);
-            for (int i=0;i<Points;i++)
+            cableProps = new MaterialPropertyBlock();
+            var flowTex = Resources.Load<Texture2D>("Grapple/AeroRing/AeroVFX_FlowErode");
+            var inkShader = Resources.Load<Shader>("Grapple/AeroRing/AeroRingCel");
+            if (inkShader != null && inkShader.isSupported)
             {
-                float t = i / (Points-1f);
-                float envelope = 4f * t * (1f-t) * strength;
-                float bend = returning ? .43f * Mathf.Sin(6f*t + retract*4f) :
-                    taut ? .19f * shock * shock * Mathf.Sin(8f*t + 24f*waveAge) :
-                    .24f * Mathf.Sin(6f*t - strength*2f);
-                pos[i] = Vector3.Lerp(from,to,t) + (side*bend - Vector3.up*sag) * envelope;
+                cableInkMat = Own(new Material(inkShader) { name = "Grapple cable ink" });
+                if (flowTex != null) cableInkMat.SetTexture("_FlowTex", flowTex);
+                cableInkMat.SetFloat(InkId, 1f);
+                cableInkMat.SetFloat(CullId, (float)CullMode.Front);
+                cableInkMat.SetFloat(InkWidthId, .042f);
+                cableInkMat.SetFloat(InkPushId, .03f);
+                cableInkMat.SetFloat(AlphaId, 1f);
             }
-            ropeMat.SetFloat(PulseId, taut ? 1.2f - waveAge * 5f : -1f);
+            var ribShader = Resources.Load<Shader>("Grapple/AeroRing/AeroRingRibbon");
+            if (ribShader != null && ribShader.isSupported && flowTex != null)
+            {
+                cableFxMat = Own(new Material(ribShader) { name = "Grapple cable ribbon" });
+                cableFxMat.SetTexture("_FlowTex", flowTex);
+                helixMesh = Own(BuildHelixMesh());
+                anchorShockMesh = Own(BuildAnchorShockMesh());
+            }
+        }
+
+        private void Simulate(Vector3 from, Vector3 to, bool taut, bool returning, bool perfect)
+        {
+            float length = Vector3.Distance(from, to);
+            Vector3 side = Vector3.Cross(to - from, Vector3.up);
+            side = side.sqrMagnitude > 1e-6f ? side.normalized : Vector3.right;
+            float strength = Mathf.Clamp01(length / 5f);
+            // Razor-straight taut tension on Perfect Window; damped guitar-string pluck vibration right on latch!
+            float sag = perfect ? 0f : taut ? .08f : returning ? .54f : .26f;
+            float pluck = taut ? Mathf.Exp(-waveAge * 13f) * Mathf.Cos(waveAge * 54f) * .28f : 0f;
+            float clock = Time.unscaledTime;
+            for (int i = 0; i < Points; i++)
+            {
+                float t = i / (Points - 1f);
+                float envelope = 4f * t * (1f - t) * strength;
+                float bend = returning ? .48f * Mathf.Sin(8f * t + retract * 9f) :
+                    taut ? pluck :
+                    .32f * Mathf.Sin(10f * t - clock * 28f);
+                pos[i] = Vector3.Lerp(from, to, t) + (side * bend - Vector3.up * sag) * envelope;
+            }
+            ropeMat.SetFloat(PulseId, taut ? 1.15f - waveAge * 4.5f : -1f);
             ropeMat.SetFloat(LengthId, length);
         }
 
@@ -789,9 +793,9 @@ namespace HijackHighway.Gameplay.Player
             Vector3 min = pos[0], max = pos[0];
             var district = HighwayZoneDirector.Instance;
             float night = district != null ? Mathf.Clamp01(district.HeadlightWeight) : 0f;
-            float radius = RopeRadius * (1.08f + .34f * night);
+            float radius = RopeRadius * (ropePerfect ? 1.12f : 1f) * (1.06f + .26f * night) * (retract > 0f ? 1f - retract * .55f : 1f);
             ropeMat.SetFloat(NightId, night);
-            InkRope(pos, Points, radius);
+            if (cableInkMat == null) InkRope(pos, Points, radius);
             Vector3 normal = transform.right;
             for (int i = 0; i < Points; i++)
             {
@@ -814,8 +818,10 @@ namespace HijackHighway.Gameplay.Player
             }
             rope.vertices = verts;
             rope.normals = norms;
-            var bounds = new Bounds((min + max) * .5f, max - min + Vector3.one * (radius * 2.1f));
+            var bounds = new Bounds((min + max) * .5f, max - min + Vector3.one * (radius * 2.5f));
             rope.bounds = bounds;
+            if (cableInkMat != null)
+                Graphics.RenderMesh(Params(cableInkMat, bounds), rope, 0, Matrix4x4.identity);
             ropeMat.SetFloat(FlowId, flow);
             Graphics.RenderMesh(Params(ropeMat, bounds), rope, 0, Matrix4x4.identity);
 
@@ -827,6 +833,152 @@ namespace HijackHighway.Gameplay.Player
                 : retract > 0f ? Mathf.Clamp(6 + Mathf.FloorToInt(retract * 5f), 6, 10)
                 : Mathf.Clamp(Mathf.FloorToInt(player.JumpingState.HookTravel * 3f), 0, 2);
             Draw(jaws[pose], hookMat, Matrix4x4.TRS(pos[Last], rot, Vector3.one));
+        }
+
+        private void DrawCableFX(Vector3 anchor, bool latched, bool perfect)
+        {
+            if (cableFxMat == null || view == null) return;
+            float clock = Time.unscaledTime;
+
+            // 1. Two sleek 3D golden helical wind-strands coiling along the cable during Perfect Window
+            if (perfect && helixMesh != null)
+            {
+                const int Last = Points - 1;
+                Vector3 min = pos[0], max = pos[0];
+                for (int strand = 0; strand < 2; strand++)
+                {
+                    float phase0 = strand * Mathf.PI + clock * 10f;
+                    int baseV = strand * Points * 2;
+                    for (int i = 0; i < Points; i++)
+                    {
+                        float u = i / (float)Last;
+                        Vector3 c = pos[i];
+                        Vector3 t = (i == 0 ? pos[1] - pos[0] : i == Last ? pos[Last] - pos[Last - 1] : pos[i + 1] - pos[i - 1]).normalized;
+                        Vector3 rx = Vector3.Cross(t, Vector3.up);
+                        rx = rx.sqrMagnitude > 1e-5f ? rx.normalized : Vector3.right;
+                        Vector3 bx = Vector3.Cross(t, rx);
+                        float env = Mathf.Sin(u * Mathf.PI);
+                        float ang = phase0 + u * 18f;
+                        float coilR = RopeRadius * 2.45f * env;
+                        Vector3 pt = c + (rx * Mathf.Cos(ang) + bx * Mathf.Sin(ang)) * coilR;
+                        float hw = .095f * env;
+                        helixVerts[baseV + i * 2] = pt - rx * hw;
+                        helixVerts[baseV + i * 2 + 1] = pt + rx * hw;
+                        min = Vector3.Min(min, pt); max = Vector3.Max(max, pt);
+                    }
+                }
+                helixMesh.vertices = helixVerts;
+                var hBounds = new Bounds((min + max) * .5f, max - min + Vector3.one);
+                helixMesh.bounds = hBounds;
+                cableProps.Clear();
+                cableProps.SetFloat(ClockId, clock);
+                cableProps.SetFloat(ScrollId, 3.2f);
+                cableProps.SetFloat(TileId, 2.5f);
+                cableProps.SetFloat(ErodeId, .14f);
+                cableProps.SetFloat(GoldMixId, 1f);
+                cableProps.SetFloat(WrapUId, 0f);
+                cableProps.SetFloat(AlphaId, 1f);
+                var rp = Params(cableFxMat, hBounds);
+                rp.matProps = cableProps;
+                Graphics.RenderMesh(rp, helixMesh, 0, Matrix4x4.identity);
+            }
+
+            // 2. Anchor Latch Shock Ring (0..0.26s) & Pulsing Perfect Lock Ring at socket
+            if (anchorShockMesh == null) return;
+            Quaternion face = view.transform.rotation;
+            if (latched && waveAge >= 0f && waveAge < .26f)
+            {
+                float k = waveAge / .26f;
+                float s = Mathf.Lerp(.18f, .95f, 1f - Mathf.Pow(1f - k, 3f));
+                cableProps.Clear();
+                cableProps.SetFloat(ClockId, clock);
+                cableProps.SetFloat(ScrollId, 2f);
+                cableProps.SetFloat(TileId, 2f);
+                cableProps.SetFloat(ErodeId, Mathf.Lerp(.10f, .92f, k));
+                cableProps.SetFloat(GoldMixId, perfect ? 1f : 0f);
+                cableProps.SetFloat(WrapUId, 1f);
+                cableProps.SetFloat(AlphaId, 1f);
+                var rp = Params(cableFxMat, new Bounds(anchor, Vector3.one * 6f));
+                rp.matProps = cableProps;
+                Graphics.RenderMesh(rp, anchorShockMesh, 0, Matrix4x4.TRS(anchor, face * Quaternion.Euler(0f, 0f, k * 115f), Vector3.one * s));
+            }
+            if (perfect)
+            {
+                float ps = .50f + .11f * Mathf.Sin(clock * 18f);
+                cableProps.Clear();
+                cableProps.SetFloat(ClockId, clock);
+                cableProps.SetFloat(ScrollId, 2.2f);
+                cableProps.SetFloat(TileId, 2f);
+                cableProps.SetFloat(ErodeId, .20f);
+                cableProps.SetFloat(GoldMixId, 1f);
+                cableProps.SetFloat(WrapUId, 1f);
+                cableProps.SetFloat(AlphaId, 1f);
+                var rp = Params(cableFxMat, new Bounds(anchor, Vector3.one * 5f));
+                rp.matProps = cableProps;
+                Graphics.RenderMesh(rp, anchorShockMesh, 0, Matrix4x4.TRS(anchor, face * Quaternion.Euler(0f, 0f, clock * 170f), Vector3.one * ps));
+            }
+        }
+
+        private static Mesh BuildHelixMesh()
+        {
+            var mesh = new Mesh { name = "Grapple perfect helix" };
+            mesh.MarkDynamic();
+            var uvs = new Vector2[2 * Points * 2];
+            var tris = new int[2 * (Points - 1) * 6];
+            int k = 0;
+            for (int strand = 0; strand < 2; strand++)
+            {
+                int baseV = strand * Points * 2;
+                for (int i = 0; i < Points; i++)
+                {
+                    float u = i / (Points - 1f);
+                    uvs[baseV + i * 2] = new Vector2(u, 0f);
+                    uvs[baseV + i * 2 + 1] = new Vector2(u, 1f);
+                }
+                for (int i = 0; i < Points - 1; i++)
+                {
+                    int v = baseV + i * 2;
+                    tris[k++] = v; tris[k++] = v + 2; tris[k++] = v + 3;
+                    tris[k++] = v; tris[k++] = v + 3; tris[k++] = v + 1;
+                }
+            }
+            mesh.vertices = new Vector3[2 * Points * 2];
+            mesh.uv = uvs;
+            mesh.triangles = tris;
+            return mesh;
+        }
+
+        private static Mesh BuildAnchorShockMesh()
+        {
+            const int segs = 32;
+            const float rIn = 1.85f, rOut = 2.35f;
+            var v = new Vector3[(segs + 1) * 2];
+            var uv = new Vector2[(segs + 1) * 2];
+            var t = new int[segs * 6];
+            for (int i = 0; i <= segs; i++)
+            {
+                float u = i / (float)segs;
+                float a = u * Mathf.PI * 2f;
+                float ca = Mathf.Cos(a), sa = Mathf.Sin(a);
+                v[i * 2] = new Vector3(ca * rIn, sa * rIn, 0f);
+                v[i * 2 + 1] = new Vector3(ca * rOut, sa * rOut, 0f);
+                uv[i * 2] = new Vector2(u, 0f);
+                uv[i * 2 + 1] = new Vector2(u, 1f);
+            }
+            int k = 0;
+            for (int i = 0; i < segs; i++)
+            {
+                int a = i * 2;
+                t[k++] = a; t[k++] = a + 2; t[k++] = a + 3;
+                t[k++] = a; t[k++] = a + 3; t[k++] = a + 1;
+            }
+            var mesh = new Mesh { name = "Grapple anchor shock" };
+            mesh.vertices = v;
+            mesh.uv = uv;
+            mesh.triangles = t;
+            mesh.RecalculateBounds();
+            mesh.UploadMeshData(true);
+            return mesh;
         }
 
         private static Mesh BuildRope()
@@ -844,8 +996,9 @@ namespace HijackHighway.Gameplay.Player
                 for (int s = 0; s < Sides; s++)
                 {
                     int a = i * Ring + s, b = a + Ring;
-                    tris[k++] = a; tris[k++] = b; tris[k++] = a + 1;
-                    tris[k++] = a + 1; tris[k++] = b; tris[k++] = b + 1;
+                    // Outward CW winding in Unity left-handed space so CullMode.Front draws a clean inverted-hull ink outline.
+                    tris[k++] = a; tris[k++] = a + 1; tris[k++] = b;
+                    tris[k++] = a + 1; tris[k++] = b + 1; tris[k++] = b;
                 }
             }
             mesh.vertices = new Vector3[Points * Ring];

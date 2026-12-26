@@ -3,6 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=contain">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Hijack Highway">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" type="image/png" href="icon.png">
 <title>{{{ PRODUCT_NAME }}}</title>
 <style>
 *{box-sizing:border-box}
@@ -79,7 +85,19 @@ loader.onload=()=>createUnityInstance(canvas,{
   productName:{{{ JSON.stringify(PRODUCT_NAME) }}},
   productVersion:{{{ JSON.stringify(PRODUCT_VERSION) }}}
 },p=>{meter.value=p;label.textContent=Math.round(p*100)+'%';})
-.then(()=>{resize();overlay.hidden=true;canvas.focus();}).catch(failed);
+.then(()=>{
+  resize();
+  // The first frames of the menu prepare its shaders and freeze for a moment. The Unity logo before them runs smoothly,
+  // so wait for the game to report the menu (MenuLoaded.jslib), then for half a second without a long frame.
+  let last=0,smooth=0;const from=performance.now();
+  const open=now=>{
+    if(!window.highwayMenuLoaded || now-last>=60)smooth=now;
+    last=now;
+    if(now-smooth<500 && now-from<20000)return requestAnimationFrame(open);
+    overlay.hidden=true;canvas.focus();
+  };
+  requestAnimationFrame(open);
+}).catch(failed);
 document.body.appendChild(loader);
 </script>
 </body>

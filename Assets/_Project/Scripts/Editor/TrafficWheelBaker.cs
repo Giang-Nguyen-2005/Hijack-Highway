@@ -12,10 +12,10 @@ public static class TrafficWheelBaker
         if (!AssetDatabase.IsValidFolder(Folder))
             AssetDatabase.CreateFolder("Assets/Resources", "TrafficWheels");
 
-        foreach (var guid in AssetDatabase.FindAssets("t:Prefab", new[] { "Assets/Resources/Vehicles/Traffic" }))
+        foreach (var guid in AssetDatabase.FindAssets("t:Prefab", new[] { "Assets/Resources/Vehicles/Traffic", "Assets/Resources/Vehicles/Maps" }))
         {
             var car = AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(guid));
-            if (!car.name.StartsWith("Traffic_")) continue;
+            if (!car.name.StartsWith("Traffic_") && !car.name.StartsWith("Map_")) continue;
             var model = car.transform.Find("VisualModel");
             var wheels = new List<MeshFilter>();
             foreach (Transform child in model)

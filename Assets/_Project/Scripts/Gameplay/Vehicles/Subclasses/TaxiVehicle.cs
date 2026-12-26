@@ -6,7 +6,7 @@ namespace HijackHighway.Gameplay.Vehicles.Subclasses
     public sealed class TaxiVehicle : BaseVehicle
     {
         public override bool HasUniqueSkill => true;
-        public override string SkillDisplayName => "RUSH FARE";
+        public override string SkillDisplayName => SkillNamed("RUSH FARE");
         public override int CoinMultiplier => IsSkillActive ? 2 : 1;
 
         protected override void Awake()
@@ -24,7 +24,7 @@ namespace HijackHighway.Gameplay.Vehicles.Subclasses
         private IEnumerator RushFare()
         {
             IsSkillActive = true;
-            RaiseSkillActivated("RUSH FARE! 2x COINS + NEAR MISSES");
+            RaiseSkillActivated(SkillDisplayName + " / DOUBLE COINS AND NEAR MISSES");
             float left = 3f;
             while (left > 0f && IsPlayerHijacked && IsOperational)
             {

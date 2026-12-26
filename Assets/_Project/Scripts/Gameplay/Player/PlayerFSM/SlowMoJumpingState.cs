@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace HijackHighway.Gameplay.Player.PlayerFSM
 {
-    // Standard jump catches on press. Wingsuit reserves the drag for steering and catches on release.
+    // Every jump catches on press. With the wingsuit a press beside a car steers instead, and letting go lands as well.
     public partial class SlowMoJumpingState : PlayerBaseState
     {
         private const float AIR_GLIDE_DURATION = 1.60f;
@@ -16,7 +16,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
         private const float RING_EDGE_FORGIVENESS = 0.50f;
         private const float RING_FORWARD_LEAD = 3.0f;
         private float diveDuration = .205f, diveArch;
-        private const float TOUCH_ARM_DELAY = 0.08f;
+        private const float TOUCH_ARM_DELAY = 0.08f, WingTakeoff = .30f;
 
         private BaseVehicle abandonedVehicle;
         private BaseVehicle explicitTarget;
@@ -59,14 +59,6 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
         private float hopAge;
         internal static event System.Action<Vector3,bool> RushImpact;
 
-        internal void StartRush(BaseVehicle first)
-        {
-            IsRush = true;
-            rushHits = 0;
-            explicitTarget = first;
-            Controller.TransitionToState(this);
-        }
-
         private void AimRush(BaseVehicle car)
         {
             SetTimeScale(1f);
@@ -81,7 +73,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             var car = CurrentCatchCandidate;
             if (car == null || !car.isActiveAndEnabled || car.SpawnVersion != targetVersion || !car.CanBeHijacked)
             {
-                var replacement = Controller.Traffic?.NextStuntCar(Controller.transform.position,false);
+                var replacement = Controller.Traffic?.NextStuntCar(Controller.transform.position);
                 if (replacement != null) { AimRush(replacement); return; }
                 // If traffic was cleared, give control back in a normal jump.
                 IsRush = false;
@@ -108,7 +100,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             LandingRingCenter = new Vector3(roof.x,.09f,roof.z);
             if (t < 1f) return;
 
-            var next = rushHits < 4 ? Controller.Traffic.NextStuntCar(roof,false) : null;
+            var next = rushHits < 4 ? Controller.Traffic.NextStuntCar(roof) : null;
             // Reward each automatic hop without feeding the manual combo counter.
             if (ScoreManager.Instance) ScoreManager.Instance.AddCoins(rushHits + 1);
             RushImpact?.Invoke(roof,next == null);
@@ -135,7 +127,9 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
         public float GlideSeconds => FinalDrop ? glideAge : (IsSkyfangFinalDrop ? phaseAge : airTimer);
         // Lock the grade at the tap, before the dive starts.
         public bool PerfectWindow => isDiving ? pendingCatch.Perfect :
-            FinalDrop ? earnedPerfect : IsSkyfangFinalDrop ? true : Mathf.Abs(airTimer - glideDuration * .5f) <= .145f;
+            FinalDrop ? earnedPerfect : IsSkyfangFinalDrop ? true :
+            // The wingsuit flies longer. The beat a player knows from the normal jump stays Perfect there.
+            airTimer >= (HasWings ? AIR_GLIDE_DURATION : glideDuration) * .5f - .145f && airTimer <= glideDuration * .5f + .145f;
         public float FlightLift => IsSkyfangFlight ? (IsSkyfangBreach ? 0.35f : 0.85f) * (1f - DiveProgress)
             : Mathf.Sin(Mathf.PI*Mathf.Clamp01(airTimer/Mathf.Max(.01f,glideDuration)))*(1-DiveProgress);
         public BaseVehicle CurrentCatchCandidate { get; private set; }
@@ -166,9 +160,33 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             explicitTarget = target;
         }
 
+        /// The icon picked up on the road decides what this jump is. Without a roof in reach a bounce waits for the next one,
+        /// and near a police exit every skill stays in hand: a long flight would miss the turn.
+        private void TakeRoadSkill()
+        {
+            var traffic = Controller.Traffic;
+            wingRank = 0;
+            if (traffic == null || HighwayActionDirector.Instance?.JunctionLive == true) return;
+            if (traffic.BounceActive)
+            {
+                var first = explicitTarget != null && explicitTarget.CanBeHijacked ? explicitTarget : traffic.NextStuntCar(Controller.transform.position);
+                if (first == null) return;
+                traffic.UseBounce();
+                IsRush = true;
+                rushHits = 0;
+                explicitTarget = first;
+            }
+            else if (traffic.WingsActive)
+            {
+                wingRank = 3;
+                explicitTarget = null;
+            }
+        }
+
         public override void Enter()
         {
             SetTimeScale(GameConstants.DEFAULT_SLOWMO_TIMESCALE);
+            TakeRoadSkill();
 
             abandonedVehicle = Controller.CurrentVehicle;
             LaunchSpeed = abandonedVehicle == null ? 0f :
@@ -180,7 +198,6 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             }
 
             startJumpPos = Controller.transform.position;
-            wingRank = !IsRush && Controller.Traffic?.WingsActive == true ? 3 : 0;
             glideDuration = AIR_GLIDE_DURATION + wingRank * .30f;
             desiredX = startJumpPos.x;
             Bank = 0;
@@ -204,6 +221,11 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             if (IsRush) { AimRush(explicitTarget); return; }
             if (TryBeginSwing()) return;
             if (TryBeginSkyfangFlight()) return;
+            if (wingRank > 0)
+            {
+                Controller.Traffic.UseWings();
+                HighwayActionDirector.RareMessage("DRAG TO GLIDE / TAP TO LAND", Color.cyan);
+            }
             if (wingRank == 0 && explicitTarget == null)
             {
                 float assist = ScoreManager.BeginnerCatchAssist;
@@ -315,8 +337,10 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             // A valid target under the glider at touchdown is a safe automatic landing.
             if (t >= 1.0f)
             {
-                if (HasWings && CurrentCatchCandidate != null)
-                    BeginDiveOntoVehicle(CurrentCatchCandidate);
+                // So are the first jump of a player and every wingsuit flight, wherever they end: a reward must not kill.
+                var sure = !HasWings ? FirstDrive.Live?.Target : CurrentCatchCandidate ? CurrentCatchCandidate :
+                    Controller.Traffic?.SkyLanding(playerPos);
+                if (sure != null) BeginDiveOntoVehicle(sure);
                 else Controller.TransitionToState(Controller.FallingState);
             }
         }
@@ -410,10 +434,15 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             diveTimer = 0.0f;
             diveStartPos = Controller.transform.position;
             Vector3 gap = target.RoofPivot.position - diveStartPos;
-            float reach = Mathf.InverseLerp(2f, 21f, new Vector2(gap.x, gap.z).magnitude);
+            float distance = new Vector2(gap.x, gap.z).magnitude;
+            float reach = Mathf.InverseLerp(2f, 21f, distance);
             bool direct = explicitTarget != null;
             diveDuration = direct ? Mathf.Lerp(.23f,.39f,reach) : Mathf.Lerp(.18f,.26f,reach);
             diveArch = direct ? Mathf.Lerp(.85f,2.35f,reach) : Mathf.Lerp(.24f,.55f,reach);
+            // The end of a long flight may have to reach farther than any catch by hand.
+            float extra = Mathf.Clamp(distance - 21f, 0f, 40f);
+            diveDuration += .012f * extra;
+            diveArch += .03f * extra;
             targetVersion = target.SpawnVersion;
             lockedDiveTarget = target;
             CurrentCatchCandidate = target;
@@ -444,7 +473,11 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
                 isSubscribed = true;
                 return;
             }
-            if (HasWings) Controller.InputService.OnSteerInput += SteerGlider;
+            if (HasWings)
+            {
+                Controller.InputService.OnSteerInput += SteerGlider;
+                Controller.InputService.OnTouchStarted += HandleWingPress;
+            }
             else Controller.InputService.OnTouchStarted += HandleCatchInput;
             // Also allow Spacebar in Editor/Desktop to catch
             Controller.InputService.OnJumpRequested += HandleReleaseOrSpace;
@@ -456,8 +489,15 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             if (!isSubscribed || Controller.InputService == null) return;
             Controller.InputService.OnSteerInput -= SteerGlider;
             Controller.InputService.OnTouchStarted -= HandleCatchInput;
+            Controller.InputService.OnTouchStarted -= HandleWingPress;
             Controller.InputService.OnJumpRequested -= HandleReleaseOrSpace;
             isSubscribed = false;
+        }
+
+        private void HandleWingPress()
+        {
+            if (IsSkyfangFlight || airTimer < WingTakeoff || !HasRecentRoof(airTimer, LateCatch)) return;
+            HandleCatchInput();
         }
 
         private void HandleReleaseOrSpace()

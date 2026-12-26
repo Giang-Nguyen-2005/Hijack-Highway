@@ -597,7 +597,7 @@ namespace HijackHighway.Gameplay.Player
                 Paint(RibbonCell, slashGold ? Gold : Lime, 2f, slashAge / SlashSeconds * 1.05f, slashAge / SlashSeconds, 1f);
                 Graphics.RenderMesh(Params(spriteMat, slash.bounds), slash.mesh, 0, Matrix4x4.identity);
             }
-            paperRings?.DrawGone(view, layer, dt);
+            paperRings?.DrawGone(view, layer, dt, player + Vector3.up * .85f);
             DrawTears(dt);
             DrawLaunch(dt, launching);
             DrawStars(dt);

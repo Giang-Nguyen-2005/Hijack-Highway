@@ -15,10 +15,22 @@ namespace HijackHighway.UI
         private GameObject wardrobe, tuning, homeHeader, firstUpgradeTag;
         private TextMeshProUGUI lookName, tier, price, status;
         private Button purchase;
-        private readonly Image[] samples = new Image[RunnerLooks.All.Length];
+        private readonly InkPlate[] samples = new InkPlate[RunnerLooks.All.Length];
+        private readonly RawImage[] lookMarks = new RawImage[RunnerLooks.All.Length];
+        private readonly RectTransform[] lookTags = new RectTransform[RunnerLooks.All.Length];
+        private InkPlate lookTierBand, lookProgress;
+        private TextMeshProUGUI lookCount,lookState;
+        private RawImage lookStateIcon;
+        private float lookAge=1f;
+        private int lookDirection;
         private int preview, confirmed=-1;
         private float celebration;
-        private bool bootShown;
+        // Returning to the lobby reloads the scene, but is not a new app launch.
+        private static bool bootShown;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetLaunchArt() => bootShown=false;
+
         internal static readonly Color Ink = new Color32(10,18,37,255), Panel = new Color32(28,44,74,255),
             Ice = new Color32(91,228,255,255), Gold = new Color32(255,207,54,255), Soft = new Color32(185,207,232,255);
 
@@ -30,7 +42,7 @@ namespace HijackHighway.UI
                 var font=Resources.Load<Font>("HighwayUI/"+name);
                 if(!font) return null;
                 var asset=TMP_FontAsset.CreateFontAsset(font,64,6,UnityEngine.TextCore.LowLevel.GlyphRenderMode.SDFAA,1024,1024);
-                if(asset) asset.TryAddCharacters("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ./+->%()!,?:");
+                if(asset) asset.TryAddCharacters("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ./+->%()!,?:&'·×‹›");
                 return asset;
             }
             headline=FontFor("BarlowCondensed-ExtraBoldItalic");
@@ -91,7 +103,9 @@ namespace HijackHighway.UI
 
         private void DisposeFront()
         {
+            DisposeLobby();
             foreach(var sprite in artwork.Values) if(sprite) Destroy(sprite);
+            if(badgeDisc) Destroy(badgeDisc);
             foreach(var font in new[]{headline,bodyFont})
             {
                 if(!font) continue;
@@ -143,6 +157,7 @@ namespace HijackHighway.UI
             t.fontSizeMin=size*.54f;
             t.enableAutoSizing=true;
             t.textWrappingMode=TextWrappingModes.NoWrap;
+            t.overflowMode=TextOverflowModes.Ellipsis;
             t.text=text;
             return t;
         }
@@ -150,17 +165,29 @@ namespace HijackHighway.UI
         // Shared top rail on the 1000–1040 unit safe layouts. Leave room for the inked ends.
         internal Button PageHeading(Transform parent, string title, UnityEngine.Events.UnityAction back, float y = 789f)
         {
-            var key = Key(parent,"BACK",-369,y,242,94,Panel,back,"Back",40);
-            Copy(parent,title,-47,y,356,91,65,Cream,true);
+            var top = Box(parent,"Top",0,0,1040,1720);
+            // Garage and Rewards have independent safe roots, not the lobby's lift.
+            if(titleLayout && parent.parent==titleLayout)
+            {
+                headings.Add(top);
+                top.anchoredPosition=Vector2.up*lift*.5f;
+            }
+            InkPlate.Add(top,"Ink",0,y+881,4000,1990,Ink,default,-60f);
+            InkPlate.Add(top,"Red",0,y+890,4000,1990,new Color32(232,51,44,255),default,-60f);
+            var key = Key(top,"BACK",-385,y,242,94,Panel,back,"Back",40);
+            Inked(Copy(top,title,-50,y,384,110,86,Color.white,true)).rectTransform.localRotation=Quaternion.Euler(0,0,2.5f);
             return key;
         }
+
+        private readonly List<RectTransform> headings=new List<RectTransform>();
 
         internal TextMeshProUGUI WalletStamp(Transform parent, float x, float y)
         {
             var strip=Box(parent,"Wallet strip",x,y,342,98);
-            Print(strip,"EquippedStroke",0,0,342,98,true).color=Ink;
-            Print(strip,"Wallet",-111,0,68,70);
-            return Copy(strip,"0",35,0,206,75,51,Gold,true);
+            InkPlate.Chip(strip,"Edge",0,0,306,96,Panel);
+            InkPlate.Chip(strip,"Chip",0,0,296,86,Plate);
+            Sign(strip,Mark.Coin,-98,0,82);
+            return Copy(strip,"0",36,0,186,72,50,Gold,true);
         }
 
         internal Button Key(Transform parent,string name,float x,float y,float w,float h,Color fill,
@@ -206,132 +233,84 @@ namespace HijackHighway.UI
             return btn;
         }
 
-        private readonly RectTransform[] navMotion=new RectTransform[6];
+        private readonly RectTransform[] navMotion=new RectTransform[4];
         private RectTransform playMotion, playArrow, ticketMotion, balanceStrip;
         private bool openingCover;
-        private float bagClearance;
 
-        private void AnimateHome(float dt)
+        private RectTransform rewardBadge;
+        private Texture2D badgeDisc;
+        // A red disc with a cream ring and an ink line, for the number of rewards that wait.
+        private RectTransform Badge(Transform parent,float x,float y,float size,out TextMeshProUGUI number)
         {
-            if(openingCover) return;
-            entrance=Mathf.Min(.88f,entrance+dt);
-            float now=Time.unscaledTime;
-            float Intro(float delay,float length)=> Mathf.Clamp01((entrance-delay)/length);
-            float Pop(float t)=>UIStyleHelper.Entrance(t)+.067f*Mathf.Sin(t*Mathf.PI);
-            titleGroup.alpha=Mathf.Clamp01(entrance*7);
-            titleGroup.interactable=entrance>.35f;
-            dock.anchoredPosition=Vector2.zero;
-            if(!homeHeader.activeSelf) return;
-            float logo=Intro(0,.39f);
-            bagClearance=Mathf.MoveTowards(bagClearance,lobby!=null && lobby.ShowingBag ? 1f : 0f,dt*3.6f);
-            float lift=Mathf.SmoothStep(0,1,bagClearance);
-            logoGroupRect.anchoredPosition=new Vector2(0,566+56*lift+112*(1-UIStyleHelper.Entrance(logo))+4*Mathf.Sin(now*1.85f));
-            logoGroupRect.localScale=Vector3.one*(1-.31f*lift)*(.72f+.28f*UIStyleHelper.Entrance(logo)+.07f*Mathf.Sin(Mathf.PI*logo));
-            logoGroupRect.localRotation=Quaternion.Euler(0,0,-3f+6*(1-logo));
-            ticketMotion.anchoredPosition=new Vector2(-720*(1-UIStyleHelper.Entrance(Intro(.09f,.34f))),-290);
-            float cue=Mathf.Clamp01((now%3.2f)/.68f);
-            float beat=Mathf.Sin(cue*2*Mathf.PI)*Mathf.Sin(cue*Mathf.PI);
-            playMotion.localScale=Vector3.one*Pop(Intro(.14f,.37f));
-            playArrow.anchoredPosition=new Vector2(360+24*beat,14);
-            playLabel.transform.localScale=Vector3.one*(1+.032f*beat);
-            for(int i=0;i<navMotion.Length;i++)
+            const int n=96;
+            if(!badgeDisc)
             {
-                float t=Intro(.22f+i*.064f,.3f);
-                navMotion[i].localScale=Vector3.one*Pop(t);
-                navMotion[i].localRotation=Quaternion.Euler(0,0,(1-t)*(i%2==0?-8f:8f));
+                var pixels=new Color32[n*n];
+                var red=(Color)new Color32(232,52,44,255);
+                for(int i=0;i<pixels.Length;i++)
+                {
+                    float r=new Vector2(i%n-47.5f,i/n-47.5f).magnitude;
+                    var c=Color.Lerp(Color.Lerp(red,Cream,Mathf.Clamp01(r-33)),Ink,Mathf.Clamp01(r-39.5f));
+                    c.a=Mathf.Clamp01(47-r);
+                    pixels[i]=c;
+                }
+                badgeDisc=new Texture2D(n,n,TextureFormat.RGBA32,false) {name="Badge",wrapMode=TextureWrapMode.Clamp};
+                badgeDisc.SetPixels32(pixels);
+                badgeDisc.Apply(false,true);
+                artwork["Badge"]=Sprite.Create(badgeDisc,new Rect(0,0,n,n),Vector2.one*.5f);
             }
-        }
-
-        private TextMeshProUGUI DockItem(string id,string label,int column,bool large,UnityEngine.Events.UnityAction click)
-        {
-            var pivot=Box(dock,id+" Motion",large?-358+column*279:439,large?-686:-574-column*106,large?276:143,large?293:105);
-            navMotion[large?column:3+column]=pivot;
-            var r=Box(pivot,id,0,0,pivot.sizeDelta.x,pivot.sizeDelta.y);
-            var hit=r.gameObject.AddComponent<Image>();
-            hit.color=Color.clear;
-            var btn=r.gameObject.AddComponent<Button>();
-            btn.transition=Selectable.Transition.None;
-            btn.navigation=new Navigation {mode=Navigation.Mode.None};
-            btn.onClick.AddListener(click);
-            r.gameObject.AddComponent<JuicyButtonAnimator>();
-            float n=large?203:88;
-            var pic=Print(r,id,0,large?39:0,large?247:n,n);
-            pic.rectTransform.localRotation=Quaternion.Euler(0,0,column==1?0:column==0?4:-4);
-            if(!large) return Copy(r,"",51,24,44,41,29,Gold,true);
-            Copy(r,label,2,-99,274,77,61,Ink,true);
-            return Copy(r,label,0,-93,274,77,61,Cream,true);
+            var disc=Art(parent,"Badge",x,y,size,size,Color.white,null);
+            disc.sprite=artwork["Badge"];
+            number=Copy(disc.transform,"",-1,1,size*.7f,size*.62f,size*.56f,Color.white,true);
+            return disc.rectTransform;
         }
 
         private void BuildFront()
         {
-            homeHeader=Box(titleLayout,"Home",0,0,1040,1720).gameObject;
-            var home=homeHeader.transform;
-            titleWalletText=WalletStamp(titleLayout,147,789);
+            titleWalletText=WalletStamp(titleLayout,340,789);
             balanceStrip=(RectTransform)titleWalletText.transform.parent;
-            Print(home,"EquippedStroke",-280,789,424,105,true).color=Ink;
-            Print(home,"Best",-402,789,73,76);
-            titleBestText=Copy(home,"",-235,789,227,79,54,Cream,true);
-            var settings=Box(home,"Settings",431,789,123,111);
-            Art(settings,"Gear shadow",0,0,101,98,Ink);
-            var gear=Print(settings,"Settings",0,0,77,77);
-            var touch=settings.gameObject.AddComponent<Image>();
-            touch.color=Color.clear;
-            var settingsBtn=settings.gameObject.AddComponent<Button>();
-            settingsBtn.targetGraphic=gear;
-            settings.gameObject.AddComponent<JuicyButtonAnimator>();
-            settingsBtn.onClick.AddListener(()=>{PlayClick();RefreshSettingsLabels();OpenSettingsPanel();});
-            logoGroupRect=Box(home,"Wordmark",0,546,888,359);
-            Print(logoGroupRect,"HijackHighway",0,0,866,355,true);
-            ticketMotion=Box(dock,"Mission",-720,-290,786,96);
-            ticketMotion.localRotation=Quaternion.Euler(0,0,1.7f);
-            Print(ticketMotion,"MissionTicket",0,0,774,95,true);
-            titleMissionText=Copy(ticketMotion,"",0,0,677,69,44,Ink,true);
-            playMotion=Box(dock,"Play Motion",0,-436,1018,218);
-            var play=Key(playMotion,"START HEIST",0,0,1018,218,Gold,()=>{
-                if(!leaving && GameSessionManager.Instance && GameSessionManager.Instance.CurrentState==SessionState.WaitingToStart)
-                    StartCoroutine(StartHeist());
-            },null,127);
-            playLabel=play.GetComponentInChildren<TextMeshProUGUI>();
-            playLabel.rectTransform.anchoredPosition=new Vector2(-65,14);
-            playLabel.rectTransform.sizeDelta=new Vector2(696,163);
-            playArrow=Art(play.transform,"Go",360,14,103,103,Ink,"Go").rectTransform;
-            play.transform.localRotation=Quaternion.Euler(0,0,3.2f);
-            DockItem("Shop","SHOP",0,true,OpenLooks);
-            DockItem("Garage","GARAGE",1,true,()=>{PlayClick();OpenShop();});
-            var upgradeLabel=DockItem("Upgrades","UPGRADES",2,true,()=>{PlayClick(); Page(tuning); RefreshTitleStats();});
-            firstUpgradeTag=Print(upgradeLabel.transform.parent,"MissionTicket",0,124,234,62,true).gameObject;
-            Copy(firstUpgradeTag.transform,"READY",0,0,168,44,35,Ink,true);
-            firstUpgradeTag.SetActive(false);
-            Art(dock,"Divider",352,-689,4,268,Cream,null);
-            rewardLabel=DockItem("Daily","DAILY",0,false,OpenRewards);
-            medalLabel=DockItem("Medals","MEDALS",1,false,()=>ShowRewards(true));
-            DockItem("Stunts","STUNTS",2,false,OpenStunts);
+            BuildHome();
+            BuildMaps();
             tuning=Box(titleLayout,"Upgrades",0,0,1040,1720).gameObject;
             var u=tuning.transform;
-            Art(u,"Cover",0,-60,1040,1550,Ink,null);
-            PageHeading(u,"UPGRADES",Home);
+            PaperGround(u);
+            PageHeading(u,"UPGRADES",()=>{Home();OpenShop();});
             BuildTuning(u);
             tuning.SetActive(false);
             BuildWardrobe();
+            Page(null);
         }
 
+        private WalletMotion titleSpend;
         private float pageEntered;
         private RectTransform pagePanel;
         private void Page(GameObject page)
         {
-            balanceStrip.anchoredPosition=new Vector2(page?325:147,789);
+            titleSpend.Finish();
+            ResetTuningPulse();
+            balanceStrip.gameObject.SetActive(page==wardrobe || page==tuning);
             dock.gameObject.SetActive(page==null);
             homeHeader.SetActive(page==null);
             wardrobe.SetActive(page==wardrobe);
             tuning.SetActive(page==tuning);
-            if(pagePanel) pagePanel.anchoredPosition=Vector2.zero;
+            mapPage.SetActive(page==mapPage);
+            if(pagePanel) PlacePage(1f);
             pagePanel=page ? (RectTransform)page.transform : null;
             if (page)
             {
                 page.transform.SetAsLastSibling();
+                balanceStrip.SetAsLastSibling();
                 pageEntered=Time.unscaledTime;
-                pagePanel.anchoredPosition=Vector2.down*64;
+                PlacePage(0f);
             }
+        }
+
+        private void PlacePage(float t)
+        {
+            var offset=UIStyleHelper.PanelOffset(t);
+            pagePanel.anchoredPosition=offset;
+            if(balanceStrip)
+                balanceStrip.anchoredPosition=new Vector2(340,789+lift*.5f)+offset;
         }
 
         private void Home()
@@ -343,33 +322,68 @@ namespace HijackHighway.UI
             entrance=.15f;
         }
 
+        // Fixed atlas cells keyed by id so changing the catalog order never swaps portraits.
+        private static int LookCell(string id) => id switch
+        {
+            "graffiti"=>0, "scout"=>1, "chicken"=>2, "rabbit"=>3,
+            "rogue"=>4, "ember"=>5, "kitsune"=>6, "skyfang"=>7, _=>-1
+        };
+
         private void BuildWardrobe()
         {
             wardrobe=Box(titleLayout,"Skin shop",0,0,1040,1720).gameObject;
             var w=wardrobe.transform;
-            PageHeading(w,"SKIN SHOP",Home);
-            var drag=Art(w,"Spin",0,254,1024,956,Color.clear,null);
+            PageHeading(w,"SKINS",Home);
+            var drag=Art(w,"Spin",0,234,1024,872,Color.clear,null);
             drag.raycastTarget=true;
             drag.gameObject.AddComponent<LookDrag>().rotate=a=>lobby?.RotateLook(a);
-            Art(w,"Hint",0,-156,398,62,Ink);
-            Copy(w,"DRAG TO ROTATE",0,-156,368,58,29,Soft);
-            Key(w,"<",-418,272,128,132,Panel,()=>SelectLook(preview-1),null,72);
-            Key(w,">",418,272,128,132,Panel,()=>SelectLook(preview+1),null,72);
-            Art(w,"Rail",0,-525,1032,620,Ink);
-            tier=Copy(w,"",0,-262,940,56,31,Gold);
-            lookName=Copy(w,"",0,-349,930,119,94,Color.white,true);
+
+            InkPlate.Chip(w,"Collection edge",-344,588,300,79,Ink);
+            InkPlate.Chip(w,"Collection",-344,588,287,66,Gold);
+            lookCount=Copy(w,"",-344,588,246,58,38,Ink,true);
+            InkPlate.Chip(w,"Spin hint",0,-152,380,61,Ink);
+            Copy(w,"DRAG TO ROTATE",0,-152,338,54,32,Cream,true);
+            Key(w,"<",-418,270,128,132,Panel,()=>SelectLook(preview-1),null,72);
+            Key(w,">",418,270,128,132,Panel,()=>SelectLook(preview+1),null,72);
+
+            // Extend the navy backdrop below tall safe areas. The character and rotation area stay clear.
+            InkPlate.Add(w,"Wardrobe edge",0,-1202,2500,2000,Panel,default,-29);
+            InkPlate.Add(w,"Wardrobe navy",0,-1213,2500,2000,Ink,default,-29);
+            InkPlate.Chip(w,"Tier rim",-152,-256,306,76,Panel,14);
+            lookTierBand=InkPlate.Chip(w,"Tier",-152,-256,294,64,Soft,14);
+            tier=Copy(w,"",-152,-256,254,58,40,Ink,true);
+            InkPlate.Chip(w,"Ownership",149,-256,312,76,Panel,14);
+            lookStateIcon=Sign(w,Mark.Lock,49,-256,49);
+            lookState=Copy(w,"",175,-256,202,56,38,Cream,true);
+            lookName=Copy(w,"",0,-349,834,104,87,Cream,true);
+
+            var sheet=Resources.Load<Texture2D>("UI/LookTags");
+            float step=Mathf.Min(176f,992f/samples.Length);
+            float width=step-10;
             for(int i=0;i<samples.Length;i++)
             {
                 int j=i;
-                float step=Mathf.Min(190f,1010f/samples.Length);
                 float x=(i-(samples.Length-1)*.5f)*step;
-                var slot=Key(w,(i+1).ToString("00"),x,-486,Mathf.Min(163f,step-10f),120,Panel,()=>SelectLook(j),"Hood",35);
-                slot.transform.Find("Hood").GetComponent<Image>().color=RunnerLooks.All[i].accent;
-                samples[i]=Art(w,"Selected",x,-559,Mathf.Min(120f,step-20f),8,Ice,null);
+                var slot=Box(w,"Skin "+RunnerLooks.All[i].id,x,-482,step,148);
+                Tap(slot,()=>SelectLook(j));
+                InkPlate.Chip(slot,"Tag outline",0,-4,width,132,Panel,9);
+                samples[i]=InkPlate.Chip(slot,"Tag",0,0,width-10,115,Panel,9);
+                int cell=LookCell(RunnerLooks.All[i].id);
+                float size=Mathf.Min(102,width-11);
+                if(sheet && cell>=0)
+                {
+                    var cut=new Rect(cell%4*.25f,cell<4 ? .5f : 0f,.25f,.5f);
+                    lookTags[i]=Picture(slot,"Emblem",sheet,cut,0,4,size,size).rectTransform;
+                }
+                else lookTags[i]=Art(slot,"Hood",0,4,size*.78f,size*.78f,RunnerLooks.All[i].accent,"Hood").rectTransform;
+                lookMarks[i]=Sign(slot,Mark.Lock,width*.29f,-43,43);
             }
-            status=Copy(w,"",0,-622,920,72,36,Soft);
+            status=Copy(w,"",0,-611,927,65,39,Soft,true);
             status.fontStyle=FontStyles.UpperCase;
-            purchase=Key(w,"EQUIP",0,-748,928,138,Gold,BuyLook,null,54);
+            var track=InkPlate.Chip(w,"Free unlock",0,-653,704,17,new Color32(59,78,108,255),6);
+            lookProgress=InkPlate.Add(track.transform,"Earned",-345,0,690,9,new Color32(57,216,159,255));
+            lookProgress.rectTransform.pivot=new Vector2(0,.5f);
+            purchase=Key(w,"EQUIP",0,-748,925,141,Gold,BuyLook,null,54);
             price=purchase.GetComponentInChildren<TextMeshProUGUI>();
             wardrobe.SetActive(false);
         }
@@ -385,34 +399,90 @@ namespace HijackHighway.UI
             PlayClick();
             confirmed=-1;
             celebration=0;
-            lookName.transform.localScale=Vector3.one;
+            lookTags[preview].localScale=Vector3.one;
+            lookDirection=index<preview ? -1 : 1;
+            lookAge=0;
             preview=(index+samples.Length)%samples.Length;
+            AnimateLook(0f);
             lobby?.PreviewLook(preview,true);
             ShowPrice();
         }
 
+        private void AnimateLook(float dt)
+        {
+            lookAge=Mathf.Min(.28f,lookAge+dt);
+            float t=lookAge/.28f;
+            float slide=(1-t)*(1-t)*(1-t);
+            float pop=Mathf.Sin(t*Mathf.PI)*(1-t);
+            lookName.rectTransform.anchoredPosition=new Vector2(lookDirection*47*slide,-349);
+            lookName.transform.localScale=Vector3.one*(1-.08f*slide+.05f*pop);
+            lookTags[preview].localScale=Vector3.one*(1+.06f*t+.15f*pop);
+        }
+
         private void ShowPrice()
         {
-            var data=RunnerLooks.Save?.Data;
+            var store=RunnerLooks.Save;
+            var data=store?.Data;
             var item=RunnerLooks.All[preview];
             lookName.text=item.title.ToUpperInvariant();
             tier.text=item.tier.ToUpperInvariant();
-            tier.color=item.accent;
-            for(int i=0;i<samples.Length;i++) samples[i].enabled=i==preview;
+            lookTierBand.color=item.tier switch
+            {
+                "MYTHIC"=>new Color32(255,121,99,255),
+                "LEGENDARY"=>Gold,
+                "EPIC"=>new Color32(207,157,255,255),
+                "CLASSIC"=>Soft,
+                _=>Ice
+            };
+            int count=0;
+            for(int i=0;i<samples.Length;i++)
+            {
+                string id=RunnerLooks.All[i].id;
+                bool collected=data!=null && data.ownedLooks.Contains(id);
+                bool wearing=collected && data.equippedLook==id;
+                if(collected) count++;
+                samples[i].color=i==preview ? Gold : Color.Lerp(Panel,RunnerLooks.All[i].accent,.18f);
+                lookMarks[i].enabled=wearing || !collected;
+                SetSign(lookMarks[i],wearing ? Mark.Tick : Mark.Lock);
+            }
+            lookCount.text=$"{count} / {samples.Length} OWNED";
             bool available=data!=null && lobby!=null && rooftop.enabled && rooftop.texture==lobby.Output &&
                 RunnerLooks.Prefab(preview);
-            bool owned=available && data.ownedLooks.Contains(item.id);
+            bool owned=data!=null && data.ownedLooks.Contains(item.id);
             bool equipped=owned && data.equippedLook==item.id;
             int missing=available ? item.price-data.totalCoins : 0;
-            status.color=equipped ? Ice : Soft;
-            purchase.interactable=available && !equipped && (owned || missing<=0);
-            ComicButton.SetKind(purchase,equipped ? ComicKind.PrimaryTick : ComicKind.Primary);
-            price.text=!available ? "UNAVAILABLE" : equipped ? "EQUIPPED" : owned ? "EQUIP" :
-                confirmed==preview ? $"CONFIRM   /   {item.price:N0} COINS" : $"BUY   /   {item.price:N0} COINS";
-            status.text=!available ? "Preview unavailable" : owned ? "In your collection" :
-                item.id=="scout" && confirmed!=preview ? "FREE AT 1,000 M BEST   /   OR BUY NOW" :
-                confirmed==preview ? "TAP AGAIN TO BUY AND EQUIP" :
-                data.NextLook(false, item.id) ?? (missing>0 ? $"NEED {missing:N0} MORE COINS" : "COSMETIC ONLY");
+            bool confirm=confirmed==preview && !owned && missing<=0;
+            bool blocked=store && store.ReadBlocked;
+            SetSign(lookStateIcon,owned ? Mark.Tick : Mark.Lock);
+            lookState.text=equipped ? "EQUIPPED" : owned ? "OWNED" : "LOCKED";
+            lookState.color=equipped ? Ice : Cream;
+            purchase.interactable=available && !blocked && !equipped && (owned || missing<=0);
+            ComicButton.SetKind(purchase,equipped ? ComicKind.PrimaryTick : owned ? ComicKind.Ice : ComicKind.Primary);
+            price.text=!available ? "UNAVAILABLE" : blocked ? "SAVE LOCKED" : equipped ? "EQUIPPED" : owned ? "EQUIP" :
+                confirm ? $"CONFIRM  ·  {item.price:N0} COINS" : missing>0 ?
+                $"{item.price:N0} COINS   /   {missing:N0} TO GO" : $"BUY FOR {item.price:N0} COINS";
+
+            float progress=0f;
+            string unlock=null;
+            if(available && !owned && !confirm && !blocked)
+            {
+                if(item.id=="scout")
+                {
+                    int goal=HijackHighway.Systems.Save.JsonSaveService.ScoutDistance;
+                    int best=Mathf.Clamp(data.highScoreDistance,0,goal);
+                    progress=(float)best/goal;
+                    unlock=$"FREE AT {goal:N0} M   /   BEST {best:N0} M";
+                }
+                else unlock=data.NextLook(false,out progress,item.id);
+            }
+            lookProgress.transform.parent.gameObject.SetActive(unlock!=null);
+            lookProgress.rectTransform.localScale=new Vector3(Mathf.Clamp01(progress),1,1);
+            status.color=confirm ? Gold : Soft;
+            status.text=!available ? "PREVIEW UNAVAILABLE" : blocked ? "REOPEN THE GAME TO RETRY" :
+                confirm ? "TAP AGAIN TO BUY AND EQUIP" : unlock ??
+                (RunnerLooks.HasNineTails(preview) ? "GREEN HOOK   /   NINE TAILS" :
+                 RunnerLooks.HasSkyfangWings(preview) ? "WINGSUIT   /   SHARK BREACH" :
+                 equipped ? "READY FOR THE NEXT HEIST" : owned ? "IN YOUR COLLECTION" : "COSMETIC   /   SAME STATS");
         }
 
         private void BuyLook()
@@ -424,10 +494,11 @@ namespace HijackHighway.UI
             bool owned=save.Data.ownedLooks.Contains(item.id);
             if(!owned && confirmed!=preview) { confirmed=preview; ShowPrice(); return; }
             confirmed=-1;
+            int before=save.Data.totalCoins;
             if(!save.CommitLook(item.id,item.price))
             {
                 ShowPrice();
-                status.text="Purchase failed. No coins spent.";
+                status.text=owned ? "COULD NOT EQUIP   /   TRY AGAIN" : "PURCHASE FAILED   /   NO COINS SPENT";
                 lobby?.Shrug();
                 return;
             }
@@ -438,67 +509,137 @@ namespace HijackHighway.UI
             ShowPrice();
             if(!owned)
             {
-                status.text="UNLOCKED   /   ADDED TO YOUR COLLECTION";
-                ShowPrize("SKIN UNLOCKED",item.title.ToUpperInvariant(),item.tier+"  /  EQUIPPED");
+                titleSpend.Spend(titleWalletText,before,save.Data.totalCoins);
+                status.text="ADDED TO YOUR COLLECTION";
+                ShowPrize("SKIN UNLOCKED",item.title.ToUpperInvariant(),item.tier+"  ·  EQUIPPED");
             }
+            AnimateLook(.28f);
             celebration=.65f;
             lobby?.Cheer();
         }
 
         private void TickFront(float dt)
         {
-            if (celebration>0)
+            if (wardrobe && wardrobe.activeSelf && lookAge<.28f && celebration<=0) AnimateLook(dt);
+            if (celebration>0 && (prize==null || !prize.Visible))
             {
                 celebration=Mathf.Max(0,celebration-dt);
                 lookName.transform.localScale=Vector3.one*(1+.14f*Mathf.Sin(Mathf.PI*celebration/.65f));
             }
         }
 
+        // One continuous title shot. The street, car and type share the lobby atlases.
         private System.Collections.IEnumerator BootFront()
         {
             bootShown=true;
             openingCover=true;
+            titleGroup.interactable=false;
             var overlay=Art(mainTitleOverlay.transform,"Launch",0,0,0,0,Ink,null);
             overlay.raycastTarget=true;
             var full=overlay.rectTransform;
-            full.anchorMin=Vector2.zero; full.anchorMax=Vector2.one;
+            full.anchorMin=Vector2.zero;
+            full.anchorMax=Vector2.one;
             var group=full.gameObject.AddComponent<CanvasGroup>();
-            var board=Box(full,"City",0,0,1040,1720);
-            board.localScale=Vector3.one*Mathf.Min(full.rect.width/1040,full.rect.height/1720);
-            Print(board,"HijackHighway",0,312,770,476);
-            for(int i=0;i<13;i++)
+            var safeBoot=Box(full,"Safe loading",0,0,0,0);
+            safeBoot.gameObject.AddComponent<SafeAreaFitter>();
+            var board=Box(safeBoot,"Cover",0,0,1040,1720);
+            var spread=Box(board,"Street panel",0,0,1040,1720);
+            var printGroup=spread.gameObject.AddComponent<CanvasGroup>();
+
+            var slash=Box(spread,"Scarlet ink",0,12,1040,770);
+            slash.localRotation=Quaternion.Euler(0,0,9);
+            InkPlate.Add(slash,"Paper edge",0,0,3400,770,Cream);
+            InkPlate.Add(slash,"Red",0,0,3400,746,new Color32(224,49,42,255));
+            if(dots) Picture(slash,"Screen tone",dots,new Rect(0,0,170,37),0,0,3400,744).color=
+                new Color32(48,13,39,93);
+
+            var street=Box(spread,"Downtown",40,-45,820,619);
+            if(PlaceSheet) Picture(street,"District print",PlaceSheet,PlaceCut(0),0,0,820,619);
+            var trails=Box(spread,"Passing lines",0,-214,1040,380);
+            trails.localRotation=Quaternion.Euler(0,0,-7);
+            InkPlate.Chip(trails,"Wake",536,0,1100,158,Ink,114);
+            InkPlate.Chip(trails,"Fast lane",632,48,1130,26,Gold,44);
+            InkPlate.Chip(trails,"Reflection",711,-3,1260,14,Cream,29);
+            InkPlate.Chip(trails,"Tail light",586,-59,870,18,Ice,38);
+            InkPlate.Chip(trails,"Skid",-531,-98,860,17,Ink,45);
+            var taxi=Box(spread,"Getaway",-56,-230,700,482);
+            int cab=CarHunt.IndexOf("Taxi");
+            if(CarSheet && cab>=0)
+                Picture(taxi,"Taxi",CarSheet,HuntCard.CutCar(cab),0,0,700,481);
+            else
+                Art(taxi,"Taxi",0,0,512,256,Color.white,"Cab");
+
+            var logo=Box(board,"Masthead",0,0,910,602);
+            var wordmark=Print(logo,"HijackHighway",0,0,910,602);
+            if(!wordmark.sprite)
             {
-                float h=65+((17*i+13)%9)*19;
-                float x=(i-6)*68;
-                Art(board,"Block",x,-211+h*.5f,63,h,Panel,null);
-                for(int j=0;j<3;j++)
-                    Art(board,"Light",x-18+j*17,-233+h,9,12,(i+j)%4==0?Gold:Ice,null);
+                Copy(logo,"HIJACK",0,100,845,200,181,Gold,true);
+                Copy(logo,"HIGHWAY",0,-87,885,200,180,Cream,true);
             }
-            Art(board,"Road",0,-231,912,24,Panel,null);
-            var bar=Art(board,"Progress",-456,-231,0,16,Ice,null).rectTransform;
-            bar.pivot=new Vector2(0,.5f);
-            var cab=Art(board,"Getaway",-383,-171,158,79,Color.white,"Cab").rectTransform;
-            var label=Copy(board,"PREPARING THE GARAGE",0,-361,926,88,48,Cream,true);
-            Copy(board,"RELEASE TO JUMP   /   TAP TO HIJACK",0,-670,980,86,35,Ice);
-            float progress=0;
+
+            // A moving lane stripe indicates activity, not an invented load percentage.
+            var lane=Box(board,"Starting line",0,-569,760,40);
+            InkPlate.Chip(lane,"Asphalt",0,0,760,28,Panel,13);
+            var stripe=InkPlate.Chip(lane,"Headlights",0,0,176,24,Gold,15).rectTransform;
+            var caption=Copy(board,"PREPARING THE GARAGE",0,-658,840,76,45,Cream,true);
+            float age=0;
             float start=Time.realtimeSinceStartup;
-            while(progress<1 && mainTitleOverlay.activeSelf && Time.realtimeSinceStartup-start < 4f)
+            bool revealed=false;
+            var profile=RunnerLooks.Save;
+            if(profile && profile.Data!=null && !profile.Data.tutorialCompleted)
+                Copy(board,"RELEASE TO JUMP, TAP TO HIJACK",0,-757,918,70,36,Ice,true);
+            try
             {
-                float limit=rides==null ? .35f : rideDirty ? .72f : 1f;
-                progress=Mathf.MoveTowards(progress,limit,Time.unscaledDeltaTime*1.1f);
-                bar.sizeDelta=new Vector2(progress*912,16);
-                cab.anchoredPosition=new Vector2(Mathf.Lerp(-383,383,progress),-171+3*Mathf.Sin(progress*32));
-                if(progress>.72f) label.text="READY TO ROLL";
-                yield return null;
+                while(mainTitleOverlay.activeSelf)
+                {
+                    float fit=SafeAreaFitter.PageScale(safeBoot.rect.size);
+                    if(!Mathf.Approximately(board.localScale.x,fit)) board.localScale=Vector3.one*fit;
+                    float hit=Mathf.Clamp01(age/.22f);
+                    float rise=UIStyleHelper.Entrance((age-.16f)/.32f);
+                    float slide=UIStyleHelper.Entrance((age-.24f)/.32f);
+                    float drift=UIStyleHelper.Entrance((age-.32f)/.39f);
+                    float settle=Mathf.Sin(Mathf.PI*drift);
+                    logo.anchoredPosition=new Vector2(0,416*rise);
+                    logo.localScale=Vector3.one*(.68f+.32f*UIStyleHelper.Entrance(hit)+.06f*Mathf.Sin(hit*Mathf.PI));
+                    logo.localRotation=Quaternion.Euler(0,0,-7*(1-hit));
+                    printGroup.alpha=slide;
+                    slash.anchoredPosition=new Vector2(0,12-176*(1-slide));
+                    street.anchoredPosition=new Vector2(40-216*(1-slide),-45);
+                    street.localRotation=Quaternion.Euler(0,0,3*slide);
+                    taxi.anchoredPosition=new Vector2(-56+1330*(1-drift)-32*settle,-230+14*settle);
+                    taxi.localRotation=Quaternion.Euler(0,0,-5+12*settle);
+                    trails.anchoredPosition=new Vector2(570*(1-drift),-214);
+                    bool ready=rides!=null && !rideDirty;
+                    if(ready && age>=.61f && !revealed)
+                    {
+                        caption.text="READY TO ROLL";
+                        revealed=true;
+                    }
+                    float sweep=revealed ? 1f : Mathf.PingPong(age*1.65f,1f);
+                    stripe.anchoredPosition=new Vector2(Mathf.Lerp(-282,282,sweep),0);
+                    if((ready && age>=.84f) || Time.realtimeSinceStartup-start>=4f) break;
+                    yield return null;
+                    age+=Mathf.Min(.08f,Time.unscaledDeltaTime);
+                }
+
+                openingCover=false;
+                entrance=0;
+                float exit=0f;
+                while(exit<1f && mainTitleOverlay.activeSelf)
+                {
+                    exit=Mathf.Min(1,exit+Time.unscaledDeltaTime/.23f);
+                    float rush=exit*exit;
+                    taxi.anchoredPosition=new Vector2(-56-1170*rush,-230-128*rush);
+                    logo.anchoredPosition=new Vector2(0,416+168*rush);
+                    group.alpha=1-Mathf.SmoothStep(0,1,exit);
+                    yield return null;
+                }
             }
-            openingCover=false;
-            entrance=0;
-            while(group.alpha>0 && mainTitleOverlay.activeSelf)
+            finally
             {
-                group.alpha=Mathf.Max(0,group.alpha-Time.unscaledDeltaTime*5);
-                yield return null;
+                openingCover=false;
+                if(full) Destroy(full.gameObject);
             }
-            Destroy(full.gameObject);
         }
     }
 }

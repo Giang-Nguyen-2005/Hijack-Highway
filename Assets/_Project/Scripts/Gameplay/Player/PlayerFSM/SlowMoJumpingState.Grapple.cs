@@ -10,6 +10,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
     {
         internal static event System.Action SwingGraded;
         private int swingBeats, perfectBeats;
+        internal int SwingBeats => swingBeats;
         internal enum GrapplePhase { Fire, Latch, Land, SuperLaunch, ComboLand }
         internal static event System.Action<Vector3, GrapplePhase> GrappleMoment;
         internal const float LandingLead = 5f / 60f;
@@ -151,7 +152,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             BuildSkyRoute();
             int openingPole = FindPole(fireStart);
             if (openingPole >= 0) Attach(openingPole);
-            HighwayActionDirector.RareMessage("HOLD TO HOOK  /  RELEASE ON GOLD", RareRideController.GrappleTint);
+            HighwayActionDirector.RareMessage("HOLD TO HOOK  /  RELEASE ON GOLD", RoadSkills.HookTint);
             return true;
         }
 
@@ -302,7 +303,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             bool outOfRoad = attached < 0 && (lastPole >= PoleCount - 1 || p.z > poles[PoleCount - 1].z + 6f);
             // Missing a full beat leads to a controlled landing, not a free ride down the route.
             if (!chainOver && !finalePlayed && !outOfRoad && attached < 0 && freeAge >= 1.25f
-                && !pressed && pressBuffer <= 0f)
+                && !hold && pressBuffer <= 0f)
                 finalePlayed = true;
             if (!chainOver && !finalePlayed && (chainAge >= ChainSeconds || outOfRoad))
                 BeginFinale();
@@ -314,13 +315,13 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
                 desiredX = p.x;
                 velocity.y = Mathf.Clamp(velocity.y, -2f, 4f);
                 Controller.Traffic?.PrepareSkyExit(p.z + Mathf.Lerp(velocity.z, 24f, .7f) - 6f, 1f);
-                HighwayActionDirector.RareMessage("DRAG TO AIM  /  RELEASE TO LAND", RareRideController.GrappleTint);
-                released = false;
+                HighwayActionDirector.RareMessage("DRAG TO AIM  /  TAP TO LAND", RoadSkills.HookTint);
+                released = pressed = false;
             }
 
             if (chainOver)
             {
-                UpdateLandingGlide(player, p, released);
+                UpdateLandingGlide(player, p, released || pressed);
                 return;
             }
             if (attached >= 0)
@@ -338,10 +339,11 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             }
             else if (!finalePlayed)
             {
-                // One press per throw. A held finger cannot chain through the late-release limit.
+                // A finger that stays down throws the next hook too, a little later: holding on costs the gold streak,
+                // never the ride.
                 if (pressed) pressBuffer = .45f;
                 if (!hold) pressBuffer = 0f;
-                if (pressBuffer > 0f && freeAge >= .14f && flipLeft <= 0f)
+                if ((pressBuffer > 0f || hold && freeAge >= .3f) && freeAge >= .14f && flipLeft <= 0f)
                 {
                     int pole = FindPole(p);
                     // A ring right in front comes first: throw the rope once he is through it.
@@ -357,7 +359,9 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
                 return;
             }
 
-            float targetScale = chainAge < slowUntil ? slowScale : 1f;
+            // The first beats of a player's first swing take their time.
+            bool learning = swingBeats < 3 && Controller.Traffic?.Skills?.New == true;
+            float targetScale = chainAge < slowUntil ? slowScale : learning ? .6f : 1f;
             float scale = Mathf.Lerp(Time.timeScale, targetScale,
                 1f - Mathf.Exp((targetScale < Time.timeScale ? -26f : -10f) * Time.unscaledDeltaTime));
             if (Time.timeScale != targetScale)
@@ -608,7 +612,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             p.x = Mathf.Clamp(p.x, -7.5f, 7.5f);
         }
 
-        private void UpdateLandingGlide(Transform player, Vector3 p, bool released)
+        private void UpdateLandingGlide(Transform player, Vector3 p, bool land)
         {
             float realDt = Time.unscaledDeltaTime;
             glideAge += realDt;
@@ -629,16 +633,17 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
 
             LandingRingCenter = new Vector3(x, .09f, p.z + Mathf.SmoothStep(16f, 5f, t));
             // Accept the visible roof before advancing the scan to another lane.
-            if (released && HasRecentRoof(glideAge, LateCatch))
+            if (land && HasRecentRoof(glideAge, LateCatch))
             {
                 FinishSwing(recentTarget);
                 return;
             }
-            catchBuffer = released ? EarlyCatch : Mathf.Max(0f, catchBuffer - realDt);
+            catchBuffer = land ? EarlyCatch : Mathf.Max(0f, catchBuffer - realDt);
             CurrentCatchCandidate = FindVehicleInLandingRing(LandingRingCenter, LandingRingRadius);
             RememberRoof(glideAge);
+            // A swing always finds a roof in the end.
             if (t >= 1f || (catchBuffer > 0f && CurrentCatchCandidate != null))
-                FinishSwing(CurrentCatchCandidate);
+                FinishSwing(CurrentCatchCandidate != null ? CurrentCatchCandidate : Controller.Traffic?.SkyLanding(p));
         }
 
         private void FinishSwing(BaseVehicle car)

@@ -55,7 +55,7 @@ namespace HijackHighway.Systems.Monetization
                 simulatedAdOverlay.SetActive(true);
                 if (statusLabel != null)
                 {
-                    statusLabel.text = $"DEMO REWARD ({placementId})\nGRANTING IN 1s...";
+                    statusLabel.text = "TEST AD\nYOUR REWARD IS ON ITS WAY";
                 }
             }
 

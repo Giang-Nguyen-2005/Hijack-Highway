@@ -12,7 +12,7 @@ namespace HijackHighway.Systems.Audio
 {
     /// <summary>
     /// Store-Grade Audio Service powered by Resources/Audio/AudioLibraryConfig:
-    /// - Smooth BGM crossfading: Lobby (nhac_sanh) <-> run playlist (AudioLibrarySO.runPlaylist), each track plays through then overlap-crossfades into the next
+    /// - Smooth BGM crossfading: Lobby playlist <-> run playlist (AudioLibrarySO), each track plays through then overlap-crossfades into the next
     /// - Dedicated Coin SFX channel with streak pitch-scaling so coins never distort Jump/Hijack/Crash SFX
     /// - Real WAV SFX playback (click, coin, jump, hijack, crash, siren) with procedural synth fallback for unmapped cues
     /// - Constant music tempo and GameOver volume ducking
@@ -56,7 +56,7 @@ namespace HijackHighway.Systems.Audio
         private Coroutine bgmCrossfadeCoroutine;
         private AudioSource bgmTailSource; // previous track while a playlist crossfade overlaps
         private const float PlaylistCrossfadeSeconds = 2.6f;
-        private int playlistIndex = -1;
+        private int playlistIndex = -1, lobbyIndex = -1;
         private float bgmDuckMultiplier = 1.0f;
         private float coinStreakPitch = 1.0f;
         private float lastCoinTime = -10f;
@@ -164,7 +164,7 @@ namespace HijackHighway.Systems.Audio
         {
             // Runs in pause/game over too, so a track ending mid-pause still hands over to the next.
             AdvancePlaylistIfEnding();
-            if (GameSessionManager.Instance?.CurrentState != SessionState.Playing) return;
+            if (GameSessionManager.Instance?.CurrentState != SessionState.Playing) { UpdateMenuDuck(); return; }
             float now = UnityEngine.Time.unscaledTime;
             float dt = UnityEngine.Time.unscaledDeltaTime;
             if (bgmCrossfadeCoroutine == null && IsBGMEnabled)
@@ -289,7 +289,7 @@ namespace HijackHighway.Systems.Audio
             }
             else
             {
-                CrossfadeToBGM(customLobbyBgmClip != null ? customLobbyBgmClip : customBgmClip);
+                CrossfadeToBGM(NextLobbyTrack());
             }
 
             HighwayActionDirector.ChaseStarted += PlayChase;
@@ -357,7 +357,7 @@ namespace HijackHighway.Systems.Audio
             {
                 case SessionState.WaitingToStart:
                     bgmDuckMultiplier = 1.0f;
-                    CrossfadeToBGM(customLobbyBgmClip != null ? customLobbyBgmClip : customBgmClip);
+                    CrossfadeToBGM(IsLobbyTrack(bgmSource.clip) ? bgmSource.clip : NextLobbyTrack());
                     break;
 
                 case SessionState.Playing:
@@ -380,38 +380,44 @@ namespace HijackHighway.Systems.Audio
             }
         }
 
-        private bool IsRunTrack(AudioClip clip)
+        private bool IsRunTrack(AudioClip clip) => InPlaylist(audioLibrary != null ? audioLibrary.runPlaylist : null, clip, customBgmClip);
+        private bool IsLobbyTrack(AudioClip clip) => InPlaylist(audioLibrary != null ? audioLibrary.lobbyPlaylist : null, clip, customLobbyBgmClip);
+
+        private static bool InPlaylist(AudioClip[] list, AudioClip clip, AudioClip fallback)
         {
             if (clip == null) return false;
-            AudioClip[] list = audioLibrary != null ? audioLibrary.runPlaylist : null;
-            if (list == null || list.Length == 0) return clip == customBgmClip;
+            if (list == null || list.Length == 0) return clip == fallback;
             return System.Array.IndexOf(list, clip) >= 0;
         }
 
         /// <summary>Advances the run playlist, skipping empty slots. Falls back to the gameplay BGM.</summary>
-        private AudioClip NextRunTrack()
+        private AudioClip NextRunTrack() => NextInPlaylist(audioLibrary != null ? audioLibrary.runPlaylist : null, ref playlistIndex, customBgmClip);
+        private AudioClip NextLobbyTrack() => NextInPlaylist(audioLibrary != null ? audioLibrary.lobbyPlaylist : null, ref lobbyIndex,
+            customLobbyBgmClip != null ? customLobbyBgmClip : customBgmClip);
+
+        private static AudioClip NextInPlaylist(AudioClip[] list, ref int index, AudioClip fallback)
         {
-            AudioClip[] list = audioLibrary != null ? audioLibrary.runPlaylist : null;
             if (list != null)
             {
                 for (int i = 0; i < list.Length; i++)
                 {
-                    playlistIndex = (playlistIndex + 1) % list.Length;
-                    if (list[playlistIndex] != null) return list[playlistIndex];
+                    index = (index + 1) % list.Length;
+                    if (list[index] != null) return list[index];
                 }
             }
-            return customBgmClip;
+            return fallback;
         }
 
-        /// <summary>When the current run track nears its end, crossfade into the next one in the playlist.</summary>
+        /// <summary>When the current run or lobby track nears its end, crossfade into the next one in its playlist.</summary>
         private void AdvancePlaylistIfEnding()
         {
             if (bgmCrossfadeCoroutine != null || bgmSource == null || !bgmSource.isPlaying) return;
             AudioClip clip = bgmSource.clip;
-            if (!IsRunTrack(clip) || clip.length <= PlaylistCrossfadeSeconds * 2f) return;
+            bool run = IsRunTrack(clip);
+            if (!run && !IsLobbyTrack(clip) || clip.length <= PlaylistCrossfadeSeconds * 2f) return;
             if (bgmSource.time < clip.length - PlaylistCrossfadeSeconds) return;
 
-            AudioClip next = NextRunTrack();
+            AudioClip next = run ? NextRunTrack() : NextLobbyTrack();
             // Single-track playlist: the source loops on its own.
             if (next != null && next != clip) CrossfadeToBGM(next, PlaylistCrossfadeSeconds);
         }

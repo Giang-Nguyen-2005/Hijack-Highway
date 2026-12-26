@@ -86,12 +86,9 @@ namespace HijackHighway.Gameplay.Environment
                     p.y=.038f;
                 }
             }
-            else if(!driver && road!=null && road.JunctionLive && road.ExitSide!=0 && p.z>road.Centre+30)
-            {
-                var pivot=Vector3.forward*road.Centre;
-                yaw=Quaternion.Euler(0,90*road.ExitSide,0);
-                p=pivot+yaw*(p-pivot);
-            }
+            else if(driver) yaw=Quaternion.Euler(0,vehicle.LeanYaw,0);
+            else if(road!=null && road.JunctionLive && road.ExitSide!=0)
+                PoliceJunction.Bend(road.Centre,road.ExitSide,ref p,ref yaw);
             int start=positions.Count;
             Vector3 centre=p;
             Quad(p + Vector3.left*.14f,w*1.62f,l*1.22f,.69f*fade/(1f+Mathf.Max(0,bounds.min.y)));

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using HijackHighway.Core;
 using HijackHighway.Gameplay.Managers;
 using HijackHighway.Gameplay.Mechanics;
@@ -38,6 +39,55 @@ namespace HijackHighway.Gameplay.Environment
         internal bool HasControl(BaseVehicle car) => car==approachCar && TurnInputActive;
         public bool Prompt => choosing && grade==0;
         internal bool Reserved(float z) => JunctionLive && z>=centre-33 && z<=centre+46;
+
+        // Cars ahead of the driver take the exit as well, in plain sight (PoliceJunction bends their road). They speed up
+        // together, so the last one is out of the junction when the driver comes through, and slow down on the new road.
+        private readonly List<(BaseVehicle car,int version)> leaving=new List<(BaseVehicle,int)>();
+        private const float ClearRoad=22f;
+        private float leavePace;
+        private bool exitSet;
+        /// Oncoming cars too close behind the corner to stop there leave while the exit is still in the fog.
+        internal bool ExitJustSet(float z) => exitSet && z>centre-12 && z<centre+58;
+
+        internal void GuideTraffic(IReadOnlyList<BaseVehicle> cars)
+        {
+            if(!JunctionLive || missed || playerController==null) return;
+            float driver=playerController.transform.position.z, last=float.MaxValue;
+            float remaining=Mathf.Max(0,centre-10-driver);
+            float fork=drifting ? 0 : Mathf.Max(0,remaining-BrakeDistance)/Mathf.Max(8,approachSpeed);
+            for(int i=0;i<cars.Count;i++)
+            {
+                var v=cars[i];
+                if(!v || !v.isActiveAndEnabled || v.IsPlayerHijacked || !v.IsOperational) continue;
+                float z=v.transform.position.z;
+                if(v.IsOncomingTraffic) { v.Hold(z>centre && z<centre+70); continue; }
+                if(!v.Passing && !v.Shifting && !drifting && z>driver+(choosing ? 3 : 6) &&
+                    z+v.CurrentForwardSpeed*fork>centre-10-BrakeDistance-9)
+                {
+                    leaving.Add((v,v.SpawnVersion));
+                    if(leaving.Count==1) leavePace=v.CurrentForwardSpeed;
+                    v.RacePace(1);
+                }
+            }
+            foreach(var (car,version) in leaving)
+                if(car && car.SpawnVersion==version && !car.IsPlayerHijacked) last=Mathf.Min(last,car.transform.position.z);
+            // Reckon with the quickest way round: the swipe comes at once.
+            float left=(drifting ? Mathf.Max(.1f,Bend+Runout-turnClock) : fork+Mathf.Min(remaining,BrakeDistance)/30f+Bend+Runout);
+            float pace=Mathf.Clamp((centre+36+ClearRoad-last)/left,9f*BaseVehicle.GlobalSpeedScale,38f);
+            leavePace=Mathf.MoveTowards(leavePace,pace,24f*Time.deltaTime);
+            foreach(var (car,version) in leaving)
+                if(car && car.SpawnVersion==version && !car.IsPlayerHijacked)
+                    car.RacePace(Mathf.Max(1f,leavePace/Mathf.Max(.1f,BaseVehicle.GlobalSpeedScale)));
+        }
+
+        private void ReleaseTraffic()
+        {
+            foreach(var (car,version) in leaving)
+                if(car && car.SpawnVersion==version) car.RacePace(0);
+            leaving.Clear();
+            var cars=playerController && playerController.Traffic ? playerController.Traffic.Vehicles : null;
+            if(cars!=null) for(int i=0;i<cars.Count;i++) if(cars[i]) cars[i].Hold(false);
+        }
 
         // Forget the partial swipe, never undo a turn that was already committed.
         internal void CancelTurnInput()
@@ -103,6 +153,7 @@ namespace HijackHighway.Gameplay.Environment
 
         private bool TickBlock()
         {
+            exitSet=false;
             var session=GameSessionManager.Instance;
             var score=ScoreManager.Instance;
             if(session==null || score==null || playerController==null || session.CurrentState!=SessionState.Playing)
@@ -128,7 +179,7 @@ namespace HijackHighway.Gameplay.Environment
             ChaseStep(current,ready);
             if(!pursuing) return false;
             if (missed) return true;
-            if(playerController.Traffic?.ReservedRide == true && !JunctionLive) return true;
+            if(playerController.Traffic?.SkillBusy == true && !JunctionLive) return true;
             if(!EscapeOpen || CameraController.Instance==null || !HighwayScenery.Available) return true;
             // Ramp flight remains a ride. A manual jump keeps the route until the actual fork.
             if(!riding)
@@ -145,7 +196,7 @@ namespace HijackHighway.Gameplay.Environment
                 if(current.TryGetComponent<VehicleRageController>(out var fuel) &&
                     fuel.FuelNormalized*fuel.EffectiveMaxFuel<2.5f)
                 {
-                    ObjectiveText="EXIT READY  /  HIJACK TO REFUEL";
+                    ObjectiveText="HIJACK A CAR TO REACH THE EXIT";
                     return true;
                 }
                 if(Time.timeScale<.9f) return true;
@@ -156,7 +207,8 @@ namespace HijackHighway.Gameplay.Environment
                 centre=origin+10+20*Mathf.Ceil((z+BrakeDistance+v*3.6f-origin)/20);
                 approachSpeed=(centre-10-BrakeDistance-z)/3.6f;
                 junction.Show(centre,turnSide,HighwayZoneDirector.ThemeAt(Mathf.FloorToInt((centre-origin)/HighwayZoneDirector.METERS_PER_ZONE)));
-                ObjectiveText="EXIT OPEN";
+                ObjectiveText="EXIT AHEAD";
+                exitSet=true;
             }
             approachCar=current;
             float remaining=centre-10-z;
@@ -172,17 +224,19 @@ namespace HijackHighway.Gameplay.Environment
             bool right=turnSide>0;
             if(grade!=0)
             {
-                TurnHint=grade==3 ? "PERFECT!" : "EXIT LOCKED";
+                TurnHint=grade==3 ? "PERFECT!" : "CLEAN EXIT!";
                 TurnColor=Color.cyan;
             }
             else if(!choosing)
             {
-                TurnHint=right ? "EXIT RIGHT   >>" : "<<   EXIT LEFT";
+                TurnHint=right ? "EXIT RIGHT  ››" : "‹‹  EXIT LEFT";
                 TurnColor=new Color(1,.85f,.27f);
             }
             else
             {
-                TurnHint=right ? "SWIPE RIGHT   /   D  >>" : "<<  A   /   SWIPE LEFT";
+                // The key only helps players who have one.
+                TurnHint=Application.isMobilePlatform ? right ? "SWIPE RIGHT  ››" : "‹‹  SWIPE LEFT"
+                    : right ? "SWIPE RIGHT OR PRESS D  ››" : "‹‹  SWIPE LEFT OR PRESS A";
                 if(Time.unscaledTime-lastInput>.15f || TurnColor.g>.5f)
                     TurnColor=approachClock<=PerfectWindow ? Color.cyan : new Color(.45f,1,.62f);
             }
@@ -264,7 +318,7 @@ namespace HijackHighway.Gameplay.Environment
         {
             choosing=false;
             if(drifting && approachCar!=null && playerController!=null) Rebase();
-            if(JunctionLive) junction?.Hide();
+            if(JunctionLive) { junction?.Hide(); ReleaseTraffic(); }
             drifting=missed=false;
             approachCar=null;
             turnSide=grade=0;

@@ -8,55 +8,67 @@ namespace HijackHighway.Gameplay.Environment
 {
     public partial class HighwayActionDirector
     {
-        private enum Feature { None, MoneyTruck, Carrier, Convoy, Rain, WrongWay, RampRelay, StreetRace, Chaos, AirPatrol }
+        private enum Feature { None, MoneyTruck, Carrier, Convoy, Rain, WrongWay, RampRelay, StreetRace, Chaos, AirPatrol, Heist }
         internal static event System.Action AirDodged,AirHit,AirEscaped;
         internal static event System.Action AirStarted;
         internal float RotorPan => airUnit?.Pan ?? 0;
         private PatrolAir airUnit;
         internal float Searchlight => airUnit?.Illumination ?? 0;
         internal float LockSeconds => airUnit?.LockSeconds ?? 0f;
-        private void RewardDodge()
+        internal int AirStrikesLeft => Gunning ? ShotsMax-shots : airUnit!=null ? Mathf.Max(0,PatrolAir.Strikes-airUnit.Struck) : 0;
+
+        /// Every strike shakes the road, and whoever still drives under it is thrown off.
+        private void AirStrike()
         {
-            if(!ScoreManager.Instance) return;
-            AirDodged?.Invoke();
-            int amount=ScoreManager.Instance.AddCoinsWithMultiplier(8);
-            OnActionBannerGlobal?.Invoke($"LOCK BROKEN  +{amount}",Color.cyan);
+            Vector3 at=airUnit.Spot;
+            HijackHighway.Gameplay.Mechanics.CameraController.Instance?.TriggerShake(.28f,.42f);
+            var cars=featureTraffic ? featureTraffic.Vehicles : null;
+            if(cars==null) return;
+            for(int i=0;i<cars.Count;i++)
+            {
+                var v=cars[i];
+                if(!v || !v.isActiveAndEnabled || !v.IsOperational || v.IsPlayerHijacked) continue;
+                Vector3 gap=v.transform.position-at;
+                if(Mathf.Abs(gap.x)<2.6f && gap.z>-7f && gap.z<9f) v.SpinToShoulder(v.transform.position.x<0 ? -1 : 1,true);
+            }
         }
-        private int nextAir=800;
+        private int nextAir=(int)DifficultyCurve.HelicopterFrom;
         private float airDuration,airDiversion;
         private bool airPaid;
-        internal bool AirEvent => feature==Feature.AirPatrol;
+        internal bool AirEvent => feature==Feature.AirPatrol || Gunning;
         internal float AirSeconds => AirEvent ? Mathf.Max(0,airDuration-featureAge) : 0;
         internal float AirFraction => AirEvent ? AirSeconds/airDuration : 0;
 
         private void StartAir()
         {
             feature=Feature.AirPatrol;
-            airDuration=Random.Range(12f,15f);
+            airDuration=14f;       // at most: it leaves after its last strike
             airPaid=false;
             featureAge=airDiversion=0;
             airUnit.Hide();
             AirStarted?.Invoke();
             if(ServiceLocator.TryGet<IAudioService>(out var audio) && audio.IsSFXEnabled)
                 audio.PlaySFX(signal,.55f);
-            OnActionBannerGlobal?.Invoke("AIR PATROL  /  DODGE OR HIJACK",Color.yellow);
+            OnActionBannerGlobal?.Invoke("HELICOPTER! / GET OUT OF THE RED LIGHT",Color.yellow);
         }
 
         private void TickAir(ScoreManager score,BaseVehicle car,bool riding,float dt)
         {
             airDiversion=Mathf.Max(0,airDiversion-dt);
+            if(airUnit.Struck>=PatrolAir.Strikes && !airUnit.Firing) airDuration=Mathf.Min(airDuration,featureAge);
             bool active=AirSeconds>0;
             bool safe=CasualUpgradeHelper.HoldFuel || (car && car.IsRampAirborne) ||
                 (riding && car.IsInvulnerable);
             var result=airUnit.Step(playerController.transform.position,active,
                 airDiversion>0,riding,safe,dt);
-            if(result==PatrolAir.Signal.Escape) RewardDodge();
+            if(result!=PatrolAir.Signal.None) AirStrike();
+            if(result==PatrolAir.Signal.Miss) AirDodged?.Invoke();
             else if(result==PatrolAir.Signal.Fire && riding &&
                 car.TryGetComponent<VehicleRageController>(out var tank) && tank.ApplyEmp())
             {
                 AirHit?.Invoke();
                 car.ApplyTurnPenalty();
-                OnActionBannerGlobal?.Invoke("EMP HIT  /  -25% FUEL",new Color(1,.38f,.1f));
+                OnActionBannerGlobal?.Invoke("HIT! / YOU LOST FUEL",new Color(1,.38f,.1f));
             }
             if(active) return;
             if(!airPaid)
@@ -64,7 +76,7 @@ namespace HijackHighway.Gameplay.Environment
                 airPaid=true;
                 AirEscaped?.Invoke();
                 int reward=score.AddCoinsWithMultiplier(50);
-                OnActionBannerGlobal?.Invoke($"AIR ESCAPE  +{reward} COINS",Color.cyan);
+                OnActionBannerGlobal?.Invoke($"HELICOPTER GONE  +{reward}",Color.cyan);
             }
             if(featureAge>=airDuration+1.05f) StopFeature();
         }
@@ -89,6 +101,7 @@ namespace HijackHighway.Gameplay.Environment
         private void PrepareFeatures()
         {
             airUnit=new PatrolAir(transform);
+            BuildFinale();
             featureTraffic=FindFirstObjectByType<TrafficSpawner>();
             featureProps=FindFirstObjectByType<HighwayPropSpawner>();
             sports=Resources.Load<GameObject>("Vehicles/SportsBolid_Vehicle");
@@ -109,6 +122,7 @@ namespace HijackHighway.Gameplay.Environment
 
         internal bool FeatureLane(float x,float z)
         {
+            if(RowLane(x,z)) return true;
             if(feature!=Feature.Carrier && feature!=Feature.MoneyTruck && feature!=Feature.RampRelay) return false;
             return Mathf.Abs(featureX-x)<2.8f && z>featureZ-14 && z<featureZ+18;
         }
@@ -123,18 +137,22 @@ namespace HijackHighway.Gameplay.Environment
                 return false;
             }
             if(Time.deltaTime<=0) return feature!=Feature.None;
+            TickLeavers();
             var car=playerController.CurrentVehicle;
             bool riding=car!=null && car.IsPlayerHijacked && car.IsOperational &&
                 playerController.CurrentState==playerController.RidingState;
             float z=playerController.transform.position.z;
             if(playerController.CurrentState==playerController.FallingState ||
                 playerController.CurrentState==playerController.DeadState) { StopFeature(); return false; }
+            if(feature==Feature.None) TryFinale(score,car,riding,z);
+            if(feature==Feature.Heist) { TickFinale(score,car,riding,z); return true; }
+            if(feature==Feature.None && FinaleNear) return false;
             // The helicopter owns the event slot. Ground pursuit and junctions wait
             // until the fly-out is complete. Never interrupt an existing encounter.
             if(feature==Feature.None && score.CurrentDistanceScore>=nextAir &&
-                airUnit!=null && airUnit.Available && !pursuing && !JunctionLive && !drifting &&
+                airUnit!=null && airUnit.Available && !gunLeaves && !pursuing && !JunctionLive && !drifting &&
                 !isEventRunning && activeCurveTimer<=0 && cooldown<=0 && wanted<100 &&
-                riding && !car.IsRampAirborne && playerController.Traffic?.ReservedRide!=true)
+                riding && !car.IsRampAirborne && playerController.Traffic?.SkillBusy!=true)
                 StartAir();
             if(AirEvent)
             {
@@ -144,7 +162,7 @@ namespace HijackHighway.Gameplay.Environment
             }
             if(feature==Feature.None)
             {
-                if(playerController.Traffic?.ReservedRide == true || score.CurrentDistanceScore<nextFeature || Time.time<retryAt || !riding || car.IsRampAirborne ||
+                if(playerController.Traffic?.SkillBusy == true || score.CurrentDistanceScore<nextFeature || Time.time<retryAt || !riding || car.IsRampAirborne ||
                     pursuing || drifting || (wanted>=100 && score.CurrentDistanceScore>=500) || isEventRunning || activeCurveTimer>0 ||
                     featureTraffic==null || featureProps==null || !HighwayScenery.Available) return false;
                 if(!TryStartFeature(car,z)) { retryAt=Time.time+.45f; return false; }
@@ -157,13 +175,13 @@ namespace HijackHighway.Gameplay.Environment
                 previousGap=featureZ-z;
                 if(ServiceLocator.TryGet<IAudioService>(out var audio) && audio.IsSFXEnabled)
                     audio.PlaySFX(signal,.55f);
-                string lane=featureX<0 ? "LEFT" : "RIGHT";
-                string text=feature==Feature.StreetRace ? "STREET RACE  /  CATCH THEM!" :
-                    feature==Feature.Chaos ? "CRASH AHEAD!" : feature==Feature.Rain ? "MONEY RAIN!" :
-                    feature==Feature.WrongWay ? "ONCOMING!  STAY CENTRE" :
-                    feature==Feature.RampRelay ? "DOUBLE RAMP  /  "+lane :
-                    feature==Feature.Convoy ? "SUPERCARS!  JUMP TO STEAL" :
-                    feature==Feature.Carrier ? "RAMP  /  "+lane : "CASH TRUCK  /  "+lane;
+                string lane=featureX<0 ? "ON THE LEFT" : "ON THE RIGHT";
+                string text=feature==Feature.StreetRace ? "STREET RACE / CATCH A RACER" :
+                    feature==Feature.Chaos ? "CRASH AHEAD / FIND THE GAP" : feature==Feature.Rain ? "MONEY RAIN" :
+                    feature==Feature.WrongWay ? "ONCOMING TRAFFIC / STAY IN THE MIDDLE" :
+                    feature==Feature.RampRelay ? "DOUBLE RAMP / "+lane :
+                    feature==Feature.Convoy ? "SUPERCARS AHEAD / JUMP TO STEAL ONE" :
+                    feature==Feature.Carrier ? "RAMP AHEAD / "+lane : "CASH TRUCK / "+lane;
                 OnActionBannerGlobal?.Invoke(text,feature==Feature.WrongWay ? new Color(1,.42f,.27f) :
                     feature==Feature.Carrier || feature==Feature.RampRelay ? Color.cyan : new Color(1,.84f,.25f));
             }
@@ -226,7 +244,7 @@ namespace HijackHighway.Gameplay.Environment
                     triggered=true;
                     featureAge=0;
                     featureProps.SpillCash(new Vector3(featureX,2,featureZ-2.8f),side);
-                    OnActionBannerGlobal?.Invoke("CASH SPILL!",new Color(1,.83f,.2f));
+                    OnActionBannerGlobal?.Invoke("CASH SPILL",new Color(1,.83f,.2f));
                 }
                 float roll=triggered ? Mathf.Clamp01(featureAge/.66f) : 0;
                 display.Roll(featureX,featureZ,side,roll);
@@ -253,7 +271,7 @@ namespace HijackHighway.Gameplay.Environment
                     if(feature==Feature.RampRelay && wave==1 && firstRampHit)
                     {
                         int bonus=score.AddCoinsWithMultiplier(30);
-                        OnActionBannerGlobal?.Invoke($"DOUBLE AIR!  +{bonus}",Color.cyan);
+                        OnActionBannerGlobal?.Invoke($"DOUBLE AIR  +{bonus}",Color.cyan);
                     }
                 }
                 previousGap=gap;
@@ -274,7 +292,7 @@ namespace HijackHighway.Gameplay.Environment
                         featureZ=next;
                         previousGap=next-z;
                         display.MoveRamp(x,next);
-                        OnActionBannerGlobal?.Invoke(x<0 ? "RAMP 2  /  LEFT" : "RAMP 2  /  RIGHT",Color.cyan);
+                        OnActionBannerGlobal?.Invoke(x<0 ? "SECOND RAMP / ON THE LEFT" : "SECOND RAMP / ON THE RIGHT",Color.cyan);
                         break;
                     }
                     if(wave==0) StopFeature();
@@ -292,6 +310,9 @@ namespace HijackHighway.Gameplay.Environment
             {
                 var selected=(Feature)(1+(first+k)%options);
                 if(selected==lastFeature) continue;
+                if(selected==Feature.WrongWay && ScoreManager.Instance.CurrentDistanceScore<DifficultyCurve.OncomingFrom) continue;
+                // The small cash truck would give the big one away.
+                if(selected==Feature.MoneyTruck && finaleMap<0) continue;
                 float lead=Mathf.Clamp(car.CurrentForwardSpeed*2.35f,52,102);
                 if(selected==Feature.StreetRace)
                 {
@@ -347,11 +368,11 @@ namespace HijackHighway.Gameplay.Environment
         private void StopFeature()
         {
             if(feature==Feature.None) return;
-            if(AirEvent)
+            if(feature==Feature.AirPatrol)
             {
                 airUnit?.Hide();
                 int metres=ScoreManager.Instance ? ScoreManager.Instance.CurrentDistanceScore : 0;
-                nextAir=metres+Random.Range(800,1201);
+                nextAir=metres+Random.Range(1600,2401);
                 nextFeature=Mathf.Max(nextFeature,metres+140);
                 cooldown=Mathf.Max(cooldown,4);
             }
@@ -361,6 +382,7 @@ namespace HijackHighway.Gameplay.Environment
                     var r=convoy[i];
                     if(r && r.SpawnVersion==versions[i] && r.Passing) r.RacePace(0);
                 }
+            if(feature==Feature.Heist) ClearStage();
             display?.Hide();
             feature=Feature.None;
         }
@@ -368,6 +390,7 @@ namespace HijackHighway.Gameplay.Environment
         private void DisposeFeatures()
         {
             airUnit?.Dispose();
+            DisposeFinale();
             display?.Dispose();
             if(signal!=null) Destroy(signal);
         }

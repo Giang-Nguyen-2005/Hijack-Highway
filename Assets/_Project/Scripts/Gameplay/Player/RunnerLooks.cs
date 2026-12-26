@@ -32,7 +32,10 @@ namespace HijackHighway.Gameplay.Player
             All[i].id=="rabbit" ? "Rabbit_Victory" : All[i].id=="rogue" ? "Rogue_Victory" : All[i].id=="ember" || All[i].id=="kitsune" ? "Rogue_Victory" : null;
         // Character-select pair: the intro plays once and ends on the first frame of the looping idle.
         internal static string ShopIntro(int i) => SelectPair(i) is string s ? s+"_SelectIntro" : null;
-        internal static string ShopIdle(int i) => SelectPair(i) is string s ? s+"_SelectIdle" : null;
+        internal static string ShopIdle(int i) => SelectPair(i) is string s ? s+"_SelectIdle" : Stance(i) is string own ? own+"_LobbyIdle" : null;
+        // Looks without a select pair have a stance, a look around and a nod of their own (GraffitiLobby.fbx, ThiefLobby.fbx, RabbitLobby.fbx).
+        internal static string Stance(int i) => i<0 || i>=All.Length ? null :
+            All[i].id=="graffiti" ? "Graffiti" : All[i].id=="scout" ? "Thief" : All[i].id=="rabbit" ? "Rabbit" : null;
         // Clip prefix of the looks with a select pair (RogueShop.fbx, ChickenShop.fbx, KitsuneShop.fbx, SkyfangShop.fbx).
         static string SelectPair(int i) => i<0 || i>=All.Length ? null :
             All[i].id=="rogue" ? "Rogue" : All[i].id=="kitsune" ? "Kitsune" : All[i].id=="skyfang" ? "Skyfang" : All[i].id=="ember" ? "Ember" : All[i].id=="chicken" ? "Chicken" : null;
@@ -55,6 +58,8 @@ namespace HijackHighway.Gameplay.Player
         // so it came out ~16% taller than Street Dive. Bind-pose mesh height over head-to-ankle is
         // 1.52 for the chicken and 1.31 for Street Dive, hence .86 brings the full heights level.
         internal const float ChickenMenuFit = .86f;
+        // The Street Thief has a large head on a short neck: 1.44 against 1.31 of Graffiti Kid.
+        internal static float MenuFit(GameObject model) => IsChicken(model) ? ChickenMenuFit : model && model.name.StartsWith("Thief_Visual") ? .91f : 1f;
         // In a run every non-Street Dive look is sized by its full mesh, which left the chicken
         // ~6% shorter than Street Dive. 1.08 levels it and adds a touch for readability.
         internal const float ChickenRideFit = 1.08f;

@@ -21,9 +21,7 @@ namespace HijackHighway.Gameplay.Environment
         private readonly HighwayPropSpawner props;
         private readonly PlayerController playerController;
         private readonly Transform playerTransform;
-        private readonly RareRideController rewards;
         private readonly System.Func<float,float,BaseVehicle,bool> hasGap;
-        private BaseVehicle MarkedRide => rewards.MarkedRide;
         private float nextAvoid;
 
         // Merge overlapping explosions into a short wave. Store positions, never pooled vehicle references.
@@ -88,7 +86,7 @@ namespace HijackHighway.Gameplay.Environment
 
         private bool Protected(BaseVehicle v)
         {
-            if (v == MarkedRide || v == playerController.CurrentVehicle || v.Bypassing ||
+            if (v == playerController.CurrentVehicle || v.Bypassing || playerController.Traffic?.Skills?.Truck == v ||
                 (v.TryGetComponent<RodeoCaptureTag>(out var tag) && tag.IsActiveCaptureTarget)) return true;
             return playerController.CurrentState == playerController.JumpingState &&
                 v == playerController.JumpingState.CurrentCatchCandidate;
@@ -140,14 +138,13 @@ namespace HijackHighway.Gameplay.Environment
         }
 
         internal TrafficAvoidance(List<BaseVehicle> vehicles, HighwayPropSpawner scenery,
-            PlayerController player, Transform origin, RareRideController rareRides,
+            PlayerController player, Transform origin,
             System.Func<float,float,BaseVehicle,bool> laneClear)
         {
             activeVehicles = vehicles;
             props = scenery;
             playerController = player;
             playerTransform = origin;
-            rewards = rareRides;
             hasGap = laneClear;
         }
 
@@ -223,7 +220,7 @@ namespace HijackHighway.Gameplay.Environment
             }
             incidentPaid=true;
             if (!car || !car.IsOperational || !car.IsPlayerHijacked) return;
-            if (jumpedWreck) ScoreManager.Instance?.ShowExitBonus("CRASH ESCAPE",15);
+            if (jumpedWreck) ScoreManager.Instance?.ShowExitBonus("JUMPED THE WRECK",15);
             else if (skimmedWreck && !car.IsRampAirborne)
                 ScoreManager.Instance?.ShowExitBonus("CLOSE CALL",8);
         }
@@ -293,7 +290,7 @@ namespace HijackHighway.Gameplay.Environment
                 var b=target.GetApproximateWorldBounds();
                 float gap=a.min.z-b.max.z;
                 float side=Mathf.Sign(p.x);
-                bool protectedRide=target.TrafficWreck || target.Passing || target==MarkedRide ||
+                bool protectedRide=target.TrafficWreck || target.Passing || playerController.Traffic?.Skills?.Truck==target ||
                     (target.TryGetComponent<RodeoCaptureTag>(out var tag) && tag.IsActiveCaptureTarget) ||
                     (playerController.CurrentState==playerController.JumpingState &&
                         playerController.JumpingState.CurrentCatchCandidate==target);

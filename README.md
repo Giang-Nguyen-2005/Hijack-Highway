@@ -40,7 +40,7 @@ A [historical traffic benchmark](Tests/Performance/Perf42.md) recorded **149 →
 
 - Hold and drag to steer. Release to jump, then tap when a vehicle enters the landing ring.
 - Tap a nearby eligible vehicle for a direct transfer. With Wingsuit, drag to aim and release to catch.
-- Build Fever through hijacks and near misses. Catch marked vehicles to activate Wingsuit, Bounce Rush or Green Hook.
+- Build Fever through hijacks and near misses. Steal the pickup truck that carries a skill, and the next jump is Bounce Rush, Wingsuit or Green Hook.
 - Navigate police pursuits and helicopter encounters, then review crash photos after a run.
 
 <table>
@@ -72,13 +72,14 @@ The run animations of these three are posed in Blender on each character's own s
 ## Source guide
 
 - [Player states](Assets/_Project/Scripts/Gameplay/Player/PlayerFSM) handle transitions between riding and jumping.
-- [Traffic and events](Assets/_Project/Scripts/Gameplay/Environment) manage vehicle spawning, special rides and pursuits.
+- [Traffic and events](Assets/_Project/Scripts/Gameplay/Environment) manage vehicle spawning, skill icons and pursuits.
 - [Scoring](Assets/_Project/Scripts/Gameplay/Managers/ScoreManager.cs) tracks distance, combos and Fever.
 - [UI](Assets/_Project/Scripts/UI) contains the HUD, tutorial, garage and shop.
 
 ## Architecture walkthrough
 
-- [TrafficSpawner](Assets/_Project/Scripts/Gameplay/Environment/TrafficSpawner.cs) owns the active vehicle list and the object pool lifecycle. [TrafficAvoidance](Assets/_Project/Scripts/Gameplay/Environment/TrafficAvoidance.cs) checks conflicts and escape lanes. [RareRideController](Assets/_Project/Scripts/Gameplay/Environment/RareRideController.cs) checks the spawn generation before awarding a marked ride because Unity can reuse a vehicle instance.
+- [TrafficSpawner](Assets/_Project/Scripts/Gameplay/Environment/TrafficSpawner.cs) owns the active vehicle list and the object pool lifecycle. [TrafficAvoidance](Assets/_Project/Scripts/Gameplay/Environment/TrafficAvoidance.cs) checks conflicts and escape lanes. [RoadSkills](Assets/_Project/Scripts/Gameplay/Environment/RoadSkills.cs) places the skill icons in a lane that is free of traffic when the player gets there.
+- [FirstDrive](Assets/_Project/Scripts/Gameplay/Environment/FirstDrive.cs) keeps the road safe while a new player learns to steer, jump and hijack. [HUDView.Tutorial](Assets/_Project/Scripts/UI/HUDView.Tutorial.cs) decides what the coach says, there and later when something new turns up. [CoachView](Assets/_Project/Scripts/UI/CoachView.cs) draws it.
 - [ShopView](Assets/_Project/Scripts/UI/ShopView.cs) submits a purchase or equip request. [JsonSaveService](Assets/_Project/Scripts/Systems/Save/JsonSaveService.cs) checks ownership and funds, saves the selection, then notifies traffic. A failed save rolls back the in-memory purchase.
 - [RunMission](Assets/_Project/Scripts/Gameplay/Managers/RunMission.cs) consumes cumulative counters and signals completion once. ScoreManager owns the payout and checkpoints. [CutInPresenter](Assets/_Project/Scripts/UI/CutInPresenter.cs) handles HUD timing independently of gameplay rewards.
 

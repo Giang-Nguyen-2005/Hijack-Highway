@@ -13,7 +13,7 @@ sequenceDiagram
     participant Ring as LandingTargetSelector
     participant Score as ScoreManager
     participant Player as PlayerController
-    participant Views as HUD, effects, audio and rare rides
+    participant Views as HUD, effects, audio and skill icons
     Input->>FSM: Release while riding
     FSM->>FSM: Exit Riding, enter Jumping
     loop While gliding

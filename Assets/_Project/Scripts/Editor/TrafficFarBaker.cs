@@ -19,10 +19,10 @@ public static class TrafficFarBaker
         var cars = new List<(GameObject car, Transform model, List<MeshRenderer> parts)>();
         var palette = new List<Material>();
         Material template = null;
-        foreach (var guid in AssetDatabase.FindAssets("t:Prefab", new[] { "Assets/Resources/Vehicles/Traffic" }))
+        foreach (var guid in AssetDatabase.FindAssets("t:Prefab", new[] { "Assets/Resources/Vehicles/Traffic", "Assets/Resources/Vehicles/Maps" }))
         {
             var car = AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(guid));
-            if (!car.name.StartsWith("Traffic_")) continue;
+            if (!car.name.StartsWith("Traffic_") && !car.name.StartsWith("Map_")) continue;
             var model = car.transform.Find("VisualModel");
             var parts = new List<MeshRenderer>();
             bool valid = model != null;

@@ -40,7 +40,7 @@ namespace HijackHighway.Gameplay.Vehicles.Subclasses
         {
             IsSkillActive = true;
             SetSpeedMultiplier(1.30f);
-            RaiseSkillActivated("HYDRO CANNON +35% FUEL!");
+            RaiseSkillActivated("HYDRO CANNON / +35% FUEL");
 
             var rage = GetComponent<VehicleRageController>();
             if (rage != null) rage.RestoreFuel(.35f);

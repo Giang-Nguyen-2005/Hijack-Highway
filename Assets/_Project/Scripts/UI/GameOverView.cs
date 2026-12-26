@@ -2,6 +2,7 @@ using System.Collections;
 using HijackHighway.Core;
 using HijackHighway.Data;
 using HijackHighway.Systems.Save;
+using HijackHighway.Gameplay.Environment;
 using HijackHighway.Gameplay.Managers;
 using HijackHighway.Systems.Audio;
 using HijackHighway.Systems.CrashPhotos;
@@ -67,6 +68,8 @@ namespace HijackHighway.UI
         private RectTransform safe, layout;
         private TextMeshProUGUI garageGoal, heading;
         private readonly TextMeshProUGUI[] metrics=new TextMeshProUGUI[6];
+        private readonly RectTransform[] resultStickers=new RectTransform[6];
+        private InkPlate bestStrip;
         private RawImage snapshot;
         private RectTransform printFrame;
         private Image fallbackArt;
@@ -102,7 +105,13 @@ namespace HijackHighway.UI
             }
             bool galleryOpen = director != null && director.IsGalleryOpen;
             dancer?.Tick(Time.unscaledDeltaTime, !galleryOpen && (uiManager == null || !uiManager.ResultsCovered));
-            if(layout!=null) layout.localScale=Vector3.one*Mathf.Min(safe.rect.width/990f,safe.rect.height/1600f);
+            if(layout && safe)
+            {
+                var area=safe.rect.size;
+                float scale=Mathf.Min(area.x/1008f,area.y/1640f);
+                if(scale>0 && !Mathf.Approximately(layout.localScale.x,scale))
+                    layout.localScale=Vector3.one*scale;
+            }
         }
 
         internal void RefreshGarageGoal()
@@ -119,25 +128,32 @@ namespace HijackHighway.UI
             }
             float fraction=1;
             if(scoreManager && scoreManager.MissionLook != null)
-                garageGoal.text=scoreManager.ScoutUnlocked ? $"{scoreManager.MissionLook} + STREET THIEF UNLOCKED!" :
-                    $"{scoreManager.MissionLook}   /   SKIN UNLOCKED!";
-            else if(scoreManager && scoreManager.ScoutUnlocked) garageGoal.text="STREET THIEF   /   SKIN UNLOCKED!";
+                garageGoal.text=scoreManager.ScoutUnlocked ? $"{scoreManager.MissionLook} AND STREET THIEF UNLOCKED" :
+                    $"NEW SKIN: {scoreManager.MissionLook}";
+            else if(scoreManager && scoreManager.ScoutUnlocked) garageGoal.text="NEW SKIN: STREET THIEF";
             else if(scoreManager && scoreManager.IsMissionCompleted && data.NextLook(false, out fraction) is string progress)
-                garageGoal.text = $"MISSION +{scoreManager.MissionRewardCoins}   /   {progress}";
+                garageGoal.text = progress;
             else if(scoreManager && scoreManager.Coaching && data.PurchasedUpgrades == 0)
             {
                 int price = CasualUpgradeHelper.GetUpgradeCost(1);
                 fraction = Mathf.Clamp01((float)data.totalCoins / price);
                 garageGoal.text = fraction >= 1f
-                    ? "FIRST UPGRADE READY  /  HOME > UPGRADES"
-                    : $"FIRST UPGRADE  /  {data.totalCoins:N0} OF {price:N0} COINS";
+                    ? "YOUR FIRST UPGRADE IS READY IN THE LOBBY"
+                    : $"FIRST UPGRADE  ·  {data.totalCoins:N0} OF {price:N0} COINS";
             }
-            else if(next==null) garageGoal.text="GARAGE COMPLETE!";
+            else if(CarHunt.Next(data, HighwayZoneDirector.Instance ? HighwayZoneDirector.Instance.ActiveTheme : 0) is int hunted && hunted>=0)
+            {
+                int done=CarHunt.Times(data,hunted), need=CarHunt.Needed[hunted];
+                fraction=(float)done/need;
+                garageGoal.text=$"{CarHunt.Cars[hunted].ToUpperInvariant()}  ·  STEAL IT {need-done} MORE TIME{(need-done==1?"":"S")} IN {HighwayZoneDirector.NameOf(CarHunt.MapOf(hunted))}";
+            }
+            else if(next==null) garageGoal.text="EVERY CAR UNLOCKED";
             else
             {
                 fraction=Mathf.Clamp01((float)data.totalCoins/next.UnlockPriceCoins);
-                garageGoal.text=next.VehicleName.ToUpperInvariant()+"   /   "+(fraction>=1 ? "READY TO UNLOCK" :
-                    $"{data.totalCoins:N0} / {next.UnlockPriceCoins:N0} COINS");
+                string car=next.VehicleName.ToUpperInvariant();
+                garageGoal.text=fraction>=1 ? $"{car} IS READY TO UNLOCK" :
+                    $"NEXT CAR: {car}  ·  {data.totalCoins:N0} OF {next.UnlockPriceCoins:N0} COINS";
             }
             goalFill.rectTransform.localScale=new Vector3(fraction,1,1);
         }
@@ -210,11 +226,16 @@ namespace HijackHighway.UI
             layout=new GameObject("Run summary",typeof(RectTransform)).GetComponent<RectTransform>();
             layout.SetParent(safe,false);
             layout.sizeDelta=new Vector2(990,1600);
-            uiManager.Print(layout,"SpecSheet",0,303,960,759,true);
-            uiManager.Print(layout,"MissionTicket",0,738,888,118,true);
-            heading=uiManager.Copy(layout,"",0,739,711,84,63,UIManager.Ink,true);
-            retryTip=uiManager.Copy(layout,"",0,-710,890,65,34,UIManager.Ice,true);
-            heading.transform.localRotation=Quaternion.Euler(0,0,1.5f);
+            // One printed report, with a floating headline and the live photo on top.
+            InkPlate.Add(layout,"Report shadow",0,294,954,753,UIManager.Ink,new Vector4(0,9,-9,0),6);
+            InkPlate.Add(layout,"Report",0,302,936,742,UIManager.Cream,new Vector4(0,9,-9,0),6);
+            InkPlate.Chip(layout,"Headline shadow",0,724,872,116,UIManager.Ink,40);
+            var banner=InkPlate.Chip(layout,"Headline",0,733,850,104,UIManager.Gold,40);
+            for(int side=-1;side<=1;side+=2)
+                for(int stripe=0;stripe<2;stripe++)
+                    InkPlate.Chip(banner.transform,"Slash",side*(350+stripe*29),0,55,104,UIManager.Ink,40);
+            heading=uiManager.Copy(banner.transform,"",0,0,638,88,70,UIManager.Ink,true);
+            retryTip=uiManager.Copy(layout,"",0,-710,890,65,36,UIManager.Ice,true);
             printFrame=uiManager.Art(layout,"Crash print",-277,480,251,304,UIManager.Ink,null).rectTransform;
             printFrame.localRotation=Quaternion.Euler(0,0,5);
             var open=printFrame.gameObject.AddComponent<Button>();
@@ -233,24 +254,30 @@ namespace HijackHighway.UI
             portrait.rectTransform.sizeDelta=new Vector2(219,251);
             portrait.raycastTarget=false;
             portrait.enabled=false;
+            var tape=InkPlate.Chip(printFrame,"Photo tape",0,149,112,32,new Color32(255,202,53,235),7);
+            tape.transform.localRotation=Quaternion.Euler(0,0,-12);
             if(finalScoreText) finalScoreText.gameObject.SetActive(false);
             if(highScoreText) highScoreText.gameObject.SetActive(false);
             if(coinsEarnedText) coinsEarnedText.gameObject.SetActive(false);
-            finalScoreText=uiManager.Copy(layout,"",134,562,514,150,132,UIManager.Ink,true);
-            highScoreText=uiManager.Copy(layout,"",134,467,516,58,37,UIManager.Panel,true);
-            uiManager.Print(layout,"Wallet",5,383,82,82);
-            coinsEarnedText=uiManager.Copy(layout,"",198,383,304,81,54,UIManager.Ink,true);
-            coinsEarnedText.alignment=TextAlignmentOptions.Left;
-            uiManager.Art(layout,"Rule",0,302,809,5,UIManager.Ink,null);
-            string[] labels={"HIJACKS","SMASHES","NEAR MISSES","PERFECT","BEST CHAIN","AIR TIME"};
-            for(int i=0;i<6;i++)
+            finalScoreText=uiManager.Copy(layout,"",144,568,551,144,134,UIManager.Ink,true);
+            bestStrip=InkPlate.Chip(layout,"Personal best",144,464,554,63,UIManager.Gold,19);
+            highScoreText=uiManager.Copy(layout,"",144,464,512,57,39,UIManager.Panel,true);
+            InkPlate.Chip(layout,"Payout edge",144,372,479,94,UIManager.Ink,24);
+            InkPlate.Chip(layout,"Payout",144,375,464,80,new Color32(76,222,176,255),22);
+            Sticker("Coin",-31,375,73);
+            coinsEarnedText=uiManager.Copy(layout,"",180,375,332,73,55,UIManager.Ink,true);
+            uiManager.Art(layout,"Rule",0,306,875,6,UIManager.Ink,null);
+            string[] labels={"HIJACKS","SMASHES","NEAR MISSES","PERFECTS","BEST CHAIN","AIR TIME"};
+            string[] symbols={"Hijack","Smash","Dodge","Perfect","Chain","Wings"};
+            for(int i=0;i<metrics.Length;i++)
             {
-                float x=(i%3-1)*270, y=261-(i/3)*111;
-                uiManager.Copy(layout,labels[i],x,y,246,45,34,UIManager.Panel,true);
-                metrics[i]=uiManager.Copy(layout,"",x,y-48,238,60,53,UIManager.Ink,true);
+                float x=(i%3-1)*292, y=245-(i/3)*119;
+                resultStickers[i]=Sticker(symbols[i],x-83,y,101);
+                uiManager.Copy(layout,labels[i],x+50,y+26,165,43,33,UIManager.Panel,true);
+                metrics[i]=uiManager.Copy(layout,"",x+50,y-22,165,60,56,UIManager.Ink,true);
             }
-            for(int i=-1;i<=1;i+=2) uiManager.Art(layout,"Column",i*135,177,3,188,new Color32(181,157,121,255),null);
-            uiManager.Art(layout,"Rule",0,57,809,4,UIManager.Ink,null);
+            for(int i=-1;i<=1;i+=2) uiManager.Art(layout,"Column",i*146,186,3,205,new Color32(181,157,121,255),null);
+            uiManager.Art(layout,"Rule",0,62,875,5,UIManager.Ink,null);
             garageGoal=uiManager.Copy(layout,"",0,22,800,51,33,UIManager.Panel,true);
             uiManager.Art(layout,"Progress rail",0,-13,758,18,UIManager.Ink,null);
             goalFill=uiManager.Art(layout,"Progress",0,-13,750,10,new Color32(63,206,163,255),null);
@@ -271,8 +298,8 @@ namespace HijackHighway.UI
             rewardLabel=rewardButton.GetComponentInChildren<TextMeshProUGUI>();
             rewardButton.onClick.AddListener(()=>uiManager.OpenRewards());
             Update();
-            reviveAdButton=uiManager.Key(layout,"REVIVE + SHIELD (AD)",0,-329,433,110,UIManager.Ice,OnReviveClicked,null,35);
-            doubleCoinsAdButton=uiManager.Key(layout,"2X COINS (AD)",0,-329,433,110,UIManager.Ice,OnDoubleCoinsClicked,null,36);
+            reviveAdButton=uiManager.Key(layout,"WATCH AD TO REVIVE",0,-329,433,110,UIManager.Ice,OnReviveClicked,null,35);
+            doubleCoinsAdButton=uiManager.Key(layout,"WATCH AD FOR ×2 COINS",0,-329,433,110,UIManager.Ice,OnDoubleCoinsClicked,null,36);
             if (restartButton!=null) restartButton.gameObject.SetActive(false);
             restartButton=uiManager.Key(layout,"PLAY AGAIN",0,-177,937,166,UIManager.Gold,OnRestartButtonClicked,null,83);
             garageButton=uiManager.Key(layout,"GARAGE",-229,-677,438,112,UIManager.Panel,null,"Garage",45);
@@ -291,6 +318,30 @@ namespace HijackHighway.UI
             });
         }
 
+        private RectTransform Sticker(string id,float x,float y,float size)
+        {
+            var image=new GameObject(id,typeof(RectTransform),typeof(RawImage)).GetComponent<RawImage>();
+            image.rectTransform.SetParent(layout,false);
+            image.rectTransform.anchoredPosition=new Vector2(x,y);
+            image.rectTransform.sizeDelta=Vector2.one*size;
+            image.raycastTarget=false;
+            image.texture=Resources.Load<Texture2D>("Rewards/"+id);
+            image.enabled=image.texture!=null;
+            return image.rectTransform;
+        }
+
+        private void StampStats(float seconds)
+        {
+            for(int i=0;i<resultStickers.Length;i++)
+            {
+                float t=Mathf.Clamp01((seconds-.035f-.016f*i)/.16f);
+                float rest=1-t;
+                float scale=1-rest*rest*rest+1.7f*t*rest*rest;
+                resultStickers[i].localScale=Vector3.one*scale;
+                resultStickers[i].localRotation=Quaternion.Euler(0,0,(i%2==0 ? -14 : 14)*rest*rest);
+            }
+        }
+
         public void Setup(ScoreManager score)
         {
             // Activate first so the very first death builds the scene UI in Awake.
@@ -303,6 +354,7 @@ namespace HijackHighway.UI
             if (scoreManager != null)
             {
                 bool isNewBest = scoreManager.NewRecord;
+                bestStrip.gameObject.SetActive(isNewBest);
                 if (isNewBest && dancer == null && SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.ARGB32))
                 {
                     var prefab = HijackHighway.Gameplay.Player.PlayerVisualAnimator.LoadSkin();
@@ -312,9 +364,9 @@ namespace HijackHighway.UI
                 heading.text=scoreManager.RunEndReason;
                 retryTip.text=scoreManager.FailureReason switch
                 {
-                    CrashFailureReason.MissedCatch => "TAP WHEN A CAR IS IN THE RING",
+                    CrashFailureReason.MissedCatch => "TAP WHEN A CAR IS INSIDE THE RING",
                     CrashFailureReason.FailedJump => "LINE UP WITH A CAR BEFORE YOU JUMP",
-                    CrashFailureReason.OutOfFuel when scoreManager.Coaching => "LOW FUEL? RELEASE TO JUMP, THEN TAP TO CATCH",
+                    CrashFailureReason.OutOfFuel when scoreManager.Coaching => "LOW ON FUEL? RELEASE TO JUMP, THEN TAP A CAR",
                     CrashFailureReason.OutOfFuel => "SWITCH CARS BEFORE THE TANK RUNS DRY",
                     _ => "JUMP EARLY TO CLEAR BLOCKED LANES"
                 };
@@ -330,8 +382,8 @@ namespace HijackHighway.UI
                 if (highScoreText != null)
                 {
                     highScoreText.text = isNewBest
-                        ? (scoreManager.RecordBonus > 0 ? $"NEW BEST   +{scoreManager.RecordBonus:N0} COINS" : $"NEW BEST   {scoreManager.HighScore:N0} m")
-                        : $"BEST {scoreManager.PreviousBest:N0} m   /   {Mathf.Max(1,scoreManager.PreviousBest-scoreManager.CurrentDistanceScore+1):N0} m TO BEAT";
+                        ? (scoreManager.RecordBonus > 0 ? $"NEW BEST  ·  +{scoreManager.RecordBonus:N0} COINS" : "NEW BEST")
+                        : $"BEST {scoreManager.PreviousBest:N0} m  ·  {Mathf.Max(1,scoreManager.PreviousBest-scoreManager.CurrentDistanceScore+1):N0} m TO GO";
                     highScoreText.color = UIManager.Panel;
                 }
 
@@ -345,7 +397,7 @@ namespace HijackHighway.UI
                     doubleCoinsAdButton.gameObject.SetActive(RewardedAdService.Available && scoreManager.CurrentRunCoins > 0 && !hasClaimedDoubleCoins);
                     doubleCoinsAdButton.interactable = true;
                     var lbl = doubleCoinsAdButton.GetComponentInChildren<TextMeshProUGUI>();
-                    if (lbl != null) lbl.text = "2X COINS (AD)";
+                    if (lbl != null) lbl.text = "WATCH AD FOR ×2 COINS";
                 }
             }
 
@@ -354,7 +406,7 @@ namespace HijackHighway.UI
                 bool canRevive = (reviveEarned || RewardedAdService.Available) &&
                     GameSessionManager.Instance && !GameSessionManager.Instance.HasUsedReviveThisRun;
                 reviveAdButton.gameObject.SetActive(canRevive);
-                reviveAdButton.GetComponentInChildren<TextMeshProUGUI>(true).text=reviveEarned ? "RETRY REVIVE (FREE)" : "REVIVE + SHIELD (AD)";
+                reviveAdButton.GetComponentInChildren<TextMeshProUGUI>(true).text=reviveEarned ? "REVIVE FOR FREE" : "WATCH AD TO REVIVE";
                 reviveAdButton.interactable = canRevive;
             }
 
@@ -399,7 +451,7 @@ namespace HijackHighway.UI
             // Keep the earned reward available if no safe car could be obtained.
             reviveAdButton.interactable=true;
             var label=reviveAdButton.GetComponentInChildren<TextMeshProUGUI>();
-            if(label!=null) label.text="RETRY REVIVE (FREE)";
+            if(label!=null) label.text="REVIVE FOR FREE";
         }
 
         private void OnDoubleCoinsClicked()
@@ -426,12 +478,12 @@ namespace HijackHighway.UI
             RefreshGarageGoal();
             if (coinsEarnedText != null)
             {
-                coinsEarnedText.text = $"+{doubledTotal:N0} COINS (2X!)";
+                coinsEarnedText.text = $"+{doubledTotal:N0} COINS  ×2";
             }
             if (doubleCoinsAdButton != null)
             {
                 var txt = doubleCoinsAdButton.GetComponentInChildren<TextMeshProUGUI>();
-                if (txt != null) txt.text = "2X COINS CLAIMED!";
+                if (txt != null) txt.text = "COINS DOUBLED";
             }
         }
 
@@ -446,7 +498,8 @@ namespace HijackHighway.UI
             while (elapsed < duration)
             {
                 elapsed += Time.unscaledDeltaTime;
-                float t = elapsed / duration;
+                StampStats(elapsed);
+                float t = Mathf.Clamp01(elapsed / duration);
                 float ease = UIStyleHelper.Entrance(t);
                 printFrame.localRotation=Quaternion.Euler(0,0,5+13*(1-ease));
                 printFrame.localScale=Vector3.one*(.72f+.28f*ease+.07f*Mathf.Sin(Mathf.Clamp01(t)*Mathf.PI));

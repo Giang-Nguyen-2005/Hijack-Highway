@@ -7,7 +7,7 @@ namespace HijackHighway.Gameplay.Environment
     /// <summary>
     /// Dynamic Casual Biome / Zone Progression Director.
     /// Smoothly evolves sky color, directional sunlight, and distance fog at district boundaries
-    /// (Downtown -> Beach -> Port -> Neon -> Overdrive),
+    /// (Downtown first, then the other seven in a new order every run),
     /// giving players constant visual novelty and short-term milestone coin rewards!
     /// </summary>
     public class HighwayZoneDirector : MonoBehaviour
@@ -16,16 +16,55 @@ namespace HijackHighway.Gameplay.Environment
         public static event Action<int, string, int> OnZoneEnteredGlobal; // (zoneNumber, zoneName, rewardCoins)
 
         private const int RewardInterval = 220;
-        public const int METERS_PER_ZONE = RewardInterval * 4;
+        public const int METERS_PER_ZONE = 1500;      // a bit more than a minute, whole blocks of 20 m
         private int paidInterval;
 
         // Preserve the original mesh palette IDs independently of driving order.
-        internal const int Port = 4;
-        private static readonly int[] Route = {0,1,Port,2,3};
+        internal const int Port = 4, Blossom = 5, Snow = 6, Canyon = 7;
+        // The map picked in the lobby comes first, Downtown for a new player. The rest is shuffled for every run.
+        internal static readonly int[] Route = {0,Blossom,1,Snow,2,Canyon,Port,3};
+        private static int opener = -1;
+
+        private static void Shuffle(int first)
+        {
+            int at = Array.IndexOf(Route, first);
+            (Route[0],Route[at]) = (Route[at],Route[0]);
+            for (int attempt = 0; attempt < 24; attempt++)
+            {
+                for (int i = Route.Length-1; i > 1; i--)
+                {
+                    int k = UnityEngine.Random.Range(1,i+1);
+                    (Route[i],Route[k]) = (Route[k],Route[i]);
+                }
+                // The two night maps never follow each other, and two runs do not open alike.
+                bool nights = false;
+                for (int i = 1; i < Route.Length; i++)
+                    nights |= Darkness[Route[i]] > .7f && Darkness[Route[i-1]] > .7f;
+                if (!nights && Route[1] != opener) break;
+            }
+            opener = Route[1];
+        }
+
+        /// The player picked another map to start in. The street, the sky and the light change at once.
+        internal void StartIn(int theme)
+        {
+            if (CurrentZoneNumber != 1 || Route[0] == theme) return;
+            Shuffle(theme);
+            ApplyZoneTargets(1);
+            HeadlightWeight = Darkness[theme];
+            SnapAtmosphereImmediate();
+            scenery?.Rebuild();
+        }
+
+        internal static string NameOf(int theme) => Themes[theme].Name;
+
         internal static int ThemeAt(int segment) => Route[Mathf.Max(0,segment)%Route.Length];
         internal int ActiveTheme => ThemeAt(CurrentZoneNumber-1);
         internal float HeadlightWeight { get; private set; }
-        private static readonly float[] Darkness = {0f, .08f, 1f, .74f, .46f};
+        private static readonly float[] Darkness = {0f, .08f, 1f, .74f, .46f, .1f, .12f, 0f};
+        private static readonly float[] Glare = {0f, 0f, 0f, 0f, 0f, .55f, .8f, .45f};
+        private int glareId;
+        private float glare;
 
         private struct ZoneTheme
         {
@@ -77,6 +116,30 @@ namespace HijackHighway.Gameplay.Environment
                 LightColor = new Color(1f,.79f,.58f),
                 LightIntensity = 1.31f,
                 FogColor = new Color(.78f,.52f,.43f)
+            },
+            new ZoneTheme
+            {
+                Name = "BLOSSOM STREET",
+                SkyColor = new Color(.46f,.70f,.98f),
+                LightColor = new Color(1f,.92f,.88f),
+                LightIntensity = 1.48f,
+                FogColor = new Color(1f,.83f,.89f)
+            },
+            new ZoneTheme
+            {
+                Name = "SNOW PASS",
+                SkyColor = new Color(.36f,.62f,.94f),
+                LightColor = new Color(.92f,.96f,1f),
+                LightIntensity = 1.5f,
+                FogColor = new Color(.86f,.94f,1f)
+            },
+            new ZoneTheme
+            {
+                Name = "RED CANYON",
+                SkyColor = new Color(.20f,.66f,.84f),
+                LightColor = new Color(1f,.88f,.70f),
+                LightIntensity = 1.54f,
+                FogColor = new Color(1f,.80f,.60f)
             }
         };
 
@@ -89,7 +152,8 @@ namespace HijackHighway.Gameplay.Environment
         private Color targetAmbient;
         private static readonly Color[] Ambient = {
             new Color(.76f,.84f,.97f), new Color(.99f,.76f,.72f),
-            new Color(.55f,.60f,.96f), new Color(.93f,.62f,.80f), new Color(.62f,.72f,.87f)
+            new Color(.55f,.60f,.96f), new Color(.93f,.62f,.80f), new Color(.62f,.72f,.87f),
+            new Color(.92f,.80f,.90f), new Color(.80f,.88f,1f), new Color(.98f,.82f,.70f)
         };
 
         private Material districtSky, previousSky;
@@ -118,7 +182,8 @@ namespace HijackHighway.Gameplay.Environment
         private void LateUpdate()
         {
             if (scenery == null || scoreManager == null) return;
-            scenery.Update(scoreManager.DistanceOriginZ, scoreManager.CurrentDistanceScore,scoreManager.PreviousBest);
+            scenery.Update(scoreManager.DistanceOriginZ, scoreManager.RoadMetres,
+                scoreManager.PreviousBest>0 ? scoreManager.PreviousBest+scoreManager.RoadMetres-scoreManager.CurrentDistanceScore : 0);
         }
 
         private Camera mainCamera;
@@ -133,6 +198,7 @@ namespace HijackHighway.Gameplay.Environment
         private void Awake()
         {
             Instance = this;
+            glareId = Shader.PropertyToID("_DistrictGlare");
         }
 
         private void Start()
@@ -178,6 +244,7 @@ namespace HijackHighway.Gameplay.Environment
                 RenderSettings.skybox = districtSky;
             }
             paidInterval = 0;
+            Shuffle(CarHunt.StartMap(CarHunt.Save?.Data));
             ApplyZoneTargets(1);
             SnapAtmosphereImmediate();
         }
@@ -187,13 +254,13 @@ namespace HijackHighway.Gameplay.Environment
             if (scoreManager == null) scoreManager = ScoreManager.Instance;
             if (scoreManager != null)
             {
-                int dist = scoreManager.CurrentDistanceScore;
+                int dist = scoreManager.RoadMetres;
                 int calculatedZone = (dist / METERS_PER_ZONE) + 1;
                 ZoneProgressNormalized = (dist % METERS_PER_ZONE) / (float)METERS_PER_ZONE;
 
                 // Keep the original income milestones independent of scenery.
                 int earned = 0;
-                while (paidInterval < dist / RewardInterval)
+                while (paidInterval < scoreManager.CurrentDistanceScore / RewardInterval)
                 {
                     paidInterval++;
                     earned += scoreManager.AddCoinsWithMultiplier(20 + Mathf.Min(paidInterval, 4) * 15);
@@ -201,6 +268,9 @@ namespace HijackHighway.Gameplay.Environment
                 if (calculatedZone > CurrentZoneNumber)
                 {
                     ApplyZoneTargets(calculatedZone);
+                    var profile = CarHunt.Save?.Data;
+                    if (profile != null) profile.seenMaps |= 1 << ActiveTheme;       // written with the next checkpoint
+                    MapStars.Win(ThemeAt(calculatedZone - 2), MapStars.Finish);
                     OnZoneEnteredGlobal?.Invoke(calculatedZone, CurrentZoneName, earned);
                 }
             }
@@ -216,6 +286,8 @@ namespace HijackHighway.Gameplay.Environment
             var b = Themes[next];
             float lerpSpeed = 1f - Mathf.Exp(-Time.deltaTime*3.6f);
             HeadlightWeight = Mathf.Lerp(HeadlightWeight,Mathf.Lerp(Darkness[active],Darkness[next],blend),lerpSpeed);
+            glare = Mathf.Lerp(glare,Mathf.Lerp(Glare[active],Glare[next],blend),lerpSpeed);
+            Shader.SetGlobalFloat(glareId,glare);
             targetAmbient = Color.Lerp(Ambient[active],Ambient[next],blend);
             targetSkyColor = Color.Lerp(a.SkyColor,b.SkyColor,blend);
             targetFogColor = Color.Lerp(a.FogColor,b.FogColor,blend);
@@ -271,6 +343,8 @@ namespace HijackHighway.Gameplay.Environment
                 directionalLight.intensity = targetLightIntensity;
             }
             RenderSettings.fogColor = targetFogColor;
+            glare = Glare[ActiveTheme];
+            Shader.SetGlobalFloat(glareId,glare);
             SyncSky();
         }
     }

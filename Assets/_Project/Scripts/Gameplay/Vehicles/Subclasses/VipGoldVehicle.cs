@@ -51,7 +51,7 @@ namespace HijackHighway.Gameplay.Vehicles.Subclasses
         {
             IsSkillActive = true;
             CasualUpgradeHelper.ActiveMagnetPowerupTimer = Mathf.Max(CasualUpgradeHelper.ActiveMagnetPowerupTimer, 5.0f);
-            RaiseSkillActivated("VIP GOLDEN MAGNET!");
+            RaiseSkillActivated("GOLD MAGNET / PULLS IN EVERY COIN NEARBY");
 
             yield return new WaitForSeconds(4.5f);
 

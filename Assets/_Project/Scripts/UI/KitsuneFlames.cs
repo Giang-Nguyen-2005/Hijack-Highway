@@ -8,11 +8,11 @@ namespace HijackHighway.UI
     /// <summary>
     /// Foxfire around Kitsune Striker in the menus, timed to his own clips (Tools/Blender/kitsune_select.py):
     /// the entrance (a flame fox runs round the stage, leaps and bursts into him, nine tails open as he rises) and
-    /// the flame he tosses while idle. Shape for shape and colour for colour the drawing of the approved draft videos:
+    /// the flame he tosses while idle, and his acts in the lobby: with the officer (KitsuneFlames.Decoy.cs), a fire to warm his hands (KitsuneFlames.Warm.cs) and lanterns (KitsuneFlames.Lanterns.cs). Shape for shape and colour for colour the drawing of the approved draft videos:
     /// faceted solids plus see-through flames, rebuilt from plain functions of clip time, so there is nothing to warm up.
     /// Shapes are laid out in the Blender space of the clips: metres, z up, he faces -y. Colours are linear.
     /// </summary>
-    internal sealed class KitsuneFlames
+    internal sealed partial class KitsuneFlames
     {
         internal const string Intro="Kitsune_SelectIntro", Foxfire="Kitsune_IdleFoxfire";
         // Clip times in seconds; the entrance has 8 frames of fox before the frame numbers used in Blender.
@@ -106,10 +106,40 @@ namespace HijackHighway.UI
         static readonly Vector3[] Knots = {
             new(-.35f,.95f,0), new(.30f,.92f,0), new(.86f,.45f,0), new(.92f,-.20f,0), new(.45f,-.78f,0), new(-.25f,-.86f,0),
             new(-.85f,-.42f,0), new(-.95f,.22f,0), new(-.62f,.74f,0), new(-.18f,.72f,.10f), new(.02f,.38f,.55f), new(.02f,0,.74f), new(0,-.35f,.60f) };
-        const int Steps=60;
-        readonly Vector3[] path=new Vector3[(Knots.Length-1)*Steps];
-        readonly float[] arc=new float[(Knots.Length-1)*Steps];
-        readonly float leap, total;
+        /// <summary>A smooth way through knots, by distance.</summary>
+        sealed class Track
+        {
+            const int Steps=60;
+            readonly Vector3[] path;
+            readonly float[] arc;
+            /// <summary>Distances: he lands (0 when he starts on the floor), leaps, and bursts.</summary>
+            internal readonly float down, leap, total;
+            internal Track(Vector3[] knots,float down,float leap,float end)
+            {
+                path=new Vector3[(knots.Length-1)*Steps];
+                arc=new float[path.Length];
+                for (int i=0;i<path.Length;i++)
+                {
+                    int k=i/Steps;
+                    float t=(i%Steps)/(float)Steps;
+                    Vector3 b=knots[k], c=knots[k+1], a=k>0 ? knots[k-1] : 2*b-c, d=k+2<knots.Length ? knots[k+2] : 2*c-b;
+                    path[i]=.5f*(2*b+(c-a)*t+(2*a-5*b+4*c-d)*t*t+(3*b-a-3*c+d)*t*t*t);
+                    if (i>0) arc[i]=arc[i-1]+(path[i]-path[i-1]).magnitude;
+                }
+                this.down=arc[Mathf.RoundToInt(down*Steps)];
+                this.leap=arc[Mathf.RoundToInt(leap*Steps)];
+                total=arc[Mathf.RoundToInt(end*Steps)];
+            }
+            internal Vector3 At(float s)
+            {
+                if (s<=0) return path[0]+(path[1]-path[0]).normalized*s;
+                int a=0, b=arc.Length-1;
+                while (b-a>1) { int m=(a+b)/2; if (arc[m]<=s) a=m; else b=m; }
+                return Vector3.Lerp(path[a],path[b],(s-arc[a])/Mathf.Max(1e-5f,arc[b]-arc[a]));
+            }
+        }
+        static readonly Track Stage=new(Knots,0,8+1/3f,11);
+        Track track=Stage;                                         // the way of the fox that is drawn
 
         // Body stations: distance behind the nose, half width, half height, height of the centre.
         static readonly Vector4[] Body = {
@@ -155,7 +185,7 @@ namespace HijackHighway.UI
             new(.300f,-2.000f,.808f,.260f,.306f,2.400f,.220f), new(-1.400f,-2.000f,.192f,.240f,.328f,-11.200f,.220f), new(1.700f,-2.000f,.038f,.240f,.334f,13.600f,.220f),
             new(-.600f,-2.000f,-.346f,.280f,.312f,-4.800f,.220f), new(.600f,-2.000f,-.731f,.280f,.312f,4.800f,.220f), new(-.700f,-2.000f,-1.058f,.240f,.314f,-5.600f,.220f) };
 
-        readonly Transform root, hips, head, hand, knuckle;
+        readonly Transform root, hips, head, hand, knuckle, left, leftKnuckle;
         readonly SkinnedMeshRenderer[] skins;
         readonly Material flame, solid, dim;
         readonly Shape flames, body, curtain;
@@ -183,6 +213,8 @@ namespace HijackHighway.UI
             head=rig.GetBoneTransform(HumanBodyBones.Head);
             hand=rig.GetBoneTransform(HumanBodyBones.RightHand);
             knuckle=rig.GetBoneTransform(HumanBodyBones.RightMiddleProximal);
+            left=rig.GetBoneTransform(HumanBodyBones.LeftHand);
+            leftKnuckle=rig.GetBoneTransform(HumanBodyBones.LeftMiddleProximal);
             // Order: stage, dimming curtain, runner, solid flames, see-through flames. The first four are in the opaque range.
             dim=new Material(dusk) { name="Foxfire dim", renderQueue=2400 };
             solid=new Material(fire) { name="Foxfire body", renderQueue=2402 };
@@ -197,17 +229,6 @@ namespace HijackHighway.UI
             curtain=new Shape(root,"Dim",dim,layer);
             body=new Shape(root,"Fox",solid,layer);
             flames=new Shape(root,"Flames",flame,layer);
-
-            for (int i=0;i<path.Length;i++)
-            {
-                int k=i/Steps;
-                float t=(i%Steps)/(float)Steps;
-                Vector3 b=Knots[k], c=Knots[k+1], a=k>0 ? Knots[k-1] : 2*b-c, d=k+2<Knots.Length ? Knots[k+2] : 2*c-b;
-                path[i]=.5f*(2*b+(c-a)*t+(2*a-5*b+4*c-d)*t*t+(3*b-a-3*c+d)*t*t*t);
-                if (i>0) arc[i]=arc[i-1]+(path[i]-path[i-1]).magnitude;
-            }
-            leap=arc[Steps*8+Steps/3];
-            total=arc[Steps*11];
         }
 
         internal void Dispose()
@@ -230,6 +251,14 @@ namespace HijackHighway.UI
         static readonly Cue[] Cues = {
             new(Intro,0,"MenuRun",.60f), new(Intro,Burst,"MenuBurst",.85f), new(Intro,Rise,"MenuTails",.60f), new(Intro,Snap,"MenuSnap",.50f),
             new(Foxfire,Ignite,"Ignite",.40f), new(Foxfire,Toss,"Toss",.32f), new(Foxfire,Catch,"Ignite",.22f,1.2f), new(Foxfire,Snuff,"Snuff",.38f),
+            new(Decoy,Ignite,"Ignite",.40f), new(Decoy,Toss,"Toss",.32f), new(Decoy,Catch,"Ignite",.22f,1.2f), new(Decoy,Vanish-.05f,"MenuBurst",.45f),
+            new(Decoy,Slip,"MenuRun",.42f), new(Decoy,Return-.05f,"MenuBurst",.40f,1.15f), new(Decoy,Click,"MenuSnap",.50f), new(Decoy,Lit,"Ignite",.48f,.9f),
+            new(Decoy,8.32f,"Yip",.22f,1.10f), new(Decoy,8.50f,"Yip",.22f,1.22f), new(Decoy,8.74f,"Yip",.20f,1.05f),
+            new(Warmth,Chill.Gust,"Miss",.16f,.62f), new(Warmth,Chill.Blow,"Miss",.18f,.80f), new(Warmth,Chill.Lit,"Ignite",.40f), new(Warmth,Chill.Itch,"Toss",.26f,1.3f), new(Warmth,Chill.Itch+.26f,"Yip",.22f,1.32f),
+            new(Warmth,Chill.Leap,"Toss",.28f,1.1f), new(Warmth,Chill.Down,"Ignite",.20f,1.35f), new(Warmth,Chill.Down+.62f,"Yip",.22f,1.24f), new(Warmth,Chill.Asleep-.05f,"Yip",.12f,.92f), new(Warmth,Chill.Out+.05f,"Snuff",.26f,1.1f),
+            new(Lanterns,Lamp.Light,"Ignite",.38f), new(Lanterns,Lamp.Rise,"Toss",.26f,1.05f), new(Lanterns,Lamp.Rise+Lamp.Next*2,"Toss",.20f,1.22f),
+            new(Lanterns,Lamp.Touch1,"Ignite",.30f,1.18f), new(Lanterns,Lamp.Touch2,"Ignite",.30f,1.30f), new(Lanterns,Lamp.Touch3,"Ignite",.30f,1.42f), new(Lanterns,Lamp.Touch4,"Ignite",.30f,1.55f), new(Lanterns,Lamp.Touch4+.16f,"Yip",.18f,1.30f),
+            new(Lanterns,Lamp.Call,"Toss",.18f,.85f), new(Lanterns,Lamp.Blow-.02f,"MenuRun",.34f,1.12f), new(Lanterns,Lamp.Blow,"Miss",.24f,.74f), new(Lanterns,Lamp.Blow+.10f,"Snuff",.36f,.90f), new(Lanterns,Lamp.Blow+.24f,"Snuff",.20f,1.20f),
             new("Kitsune_IdleMask",32/30f,"Tug",.22f), new("Kitsune_IdleMask",41/30f,"Tug",.26f,1.12f),
             new("Kitsune_IdlePuppets",30/30f,"Yip",.26f,.92f), new("Kitsune_IdlePuppets",38/30f,"Yip",.24f,.98f),
             new("Kitsune_IdlePuppets",63/30f,"Yip",.24f,1.24f), new("Kitsune_IdlePuppets",71/30f,"Yip",.24f,1.30f),
@@ -250,17 +279,21 @@ namespace HijackHighway.UI
         {
             Listen(clip,t);
             bool entrance=clip==Intro, juggling=clip==Foxfire;
-            Hidden=entrance && t<Burst;
+            bool fooling=clip==Decoy, warming=clip==Warmth, lit=clip==Lanterns;
+            Hidden=entrance && t<Burst || fooling && Vanished(t);
             foreach (var skin in skins) if (skin && skin.enabled==Hidden) skin.enabled=!Hidden;
             Wide=entrance ? 1-Ease(Snap+.05f,Snap+.85f,t) : 0;
-            if (!entrance && !juggling && playing==null) return;
-            playing=entrance || juggling ? clip : null;           // one more pass after a clip to clear the meshes
+            if (!entrance && !juggling && !fooling && !warming && !lit && playing==null) return;
+            playing=entrance || juggling || fooling || warming || lit ? clip : null;           // one more pass after a clip to clear the meshes
             curtain.Clear(); body.Clear(); flames.Clear();
             if (playing!=null)
             {
                 view=LocalWay(camera.forward);
                 if (entrance) Entrance(t);
-                else Juggle(t);
+                else if (fooling) Fool(t);
+                else if (warming) Warm(t);
+                else if (lit) Feast(t);
+                else Juggle(t,Snuff);
             }
             curtain.Upload(); body.Upload(); flames.Upload();
         }
@@ -274,34 +307,30 @@ namespace HijackHighway.UI
                 foreach (var corner in Corners) curtain.Paint(corner,Night,dark);
                 curtain.Quad(0,1,2,3);
             }
-            Trail(t); Shatter(t); Impact(t); Swirl(t); Sign(t);    // see-through, back to front as in the draft
-            if (t<Burst+.02f) Fox(t);
-            Smoke(t);
+            track=Stage;
+            float s=Travelled(t);
+            Trail(s,t,1-Ease(Burst,Burst+.35f,t),Mathf.Max(0,t-Burst)*2); Shatter(t-Burst,Middle,1); Impact(t,t-Land,new Vector3(0,-.05f,.012f)); Swirl(t); Sign(t-Snap);    // see-through, back to front as in the draft
+            if (t<Burst+.02f) Fox(s,t,Ease(0,.16f,t));
+            Smoke(t,t-(Burst-.07f),Middle,0,1);
             Tails(t);
         }
         static readonly Vector3[] Corners={ new(1,0,-1), new(-1,0,-1), new(-1,0,1), new(1,0,1) };
         static readonly Vector3 Night=new(.017f,.019f,.064f);
 
         // ------------------------------------------------------------------ the fox
-        Vector3 OnPath(float s)
-        {
-            if (s<=0) return path[0]+(path[1]-path[0]).normalized*s;
-            int a=0, b=arc.Length-1;
-            while (b-a>1) { int m=(a+b)/2; if (arc[m]<=s) a=m; else b=m; }
-            return Vector3.Lerp(path[a],path[b],(s-arc[a])/Mathf.Max(1e-5f,arc[b]-arc[a]));
-        }
         void Frame(float s,out Vector3 p,out Vector3 fwd,out Vector3 side,out Vector3 top)
         {
-            p=OnPath(s);
-            fwd=(OnPath(s+.03f)-OnPath(s-.03f)).normalized;
+            p=track.At(s);
+            fwd=(track.At(s+.03f)-track.At(s-.03f)).normalized;
             side=Vector3.Cross(fwd,Up).normalized;
             top=Vector3.Cross(side,fwd);
         }
-        float Travelled(float t) { float x=Mathf.Clamp01(t/Burst); return total*(.82f*x+.18f*x*x); }
+        float Travelled(float t) { float x=Mathf.Clamp01(t/Burst); return Stage.total*(.82f*x+.18f*x*x); }
 
-        void Fox(float t)
+        void Fox(float s,float t,float grow)
         {
-            float s=Travelled(t), air=Ease(leap-.10f,leap+.35f,s), stride=s/.92f*Tau, grow=Ease(0,.16f,t);
+            float air=Ease(track.leap-.10f,track.leap+.35f,s), stride=s/.92f*Tau;
+            if (track.down>0) air=Mathf.Max(air,1-Ease(track.down-.15f,track.down+.20f,s));
             int first=body.Count;
             for (int i=0;i<Body.Length;i++)
             {
@@ -331,7 +360,7 @@ namespace HijackHighway.UI
                     var hip=at[k]+across[k]*(sg*.040f)-over[k]*.035f;
                     float swing=(.15f*Mathf.Cos(q)+.02f)*(1-air)+air*(hind==1 ? -.18f : .18f);
                     float lift=Mathf.Max(0,-Mathf.Sin(q))*.10f*(1-air);
-                    var foot=OnPath(s-Body[k].x)+across[k]*(sg*.040f)+along[k]*swing+Up*(.018f+lift);
+                    var foot=track.At(s-Body[k].x)+across[k]*(sg*.040f)+along[k]*swing+Up*(.018f+lift);
                     foot=Vector3.Lerp(foot,at[k]+across[k]*(sg*.04f)+along[k]*swing-over[k]*.13f,air);
                     const float bone=.148f;
                     var d=foot-hip;
@@ -352,9 +381,8 @@ namespace HijackHighway.UI
         }
 
         /// <summary>Three ribbons left on the fox's path; they burn out after the burst.</summary>
-        void Trail(float t)
+        void Trail(float s,float t,float fade,float gone)
         {
-            float s=Travelled(t), fade=1-Ease(Burst,Burst+.35f,t), gone=Mathf.Max(0,t-Burst)*2;
             if (fade<=0) return;
             const int n=46;
             for (int r=0;r<3;r++)
@@ -379,20 +407,19 @@ namespace HijackHighway.UI
         static readonly float[] TongueAt={0,.10f,.28f,.50f,.72f,.88f,1}, TongueWide={.30f,.78f,1,.74f,.40f,.17f,.01f};
         static readonly float[] HeatAt={0,.30f,.62f,1}, TongueHeat={0,.10f,.48f,1};
         /// <summary>Tongues of fire shoot up where the fox was, wind round him, thin out and tear off upward.</summary>
-        void Smoke(float t)
+        void Smoke(float t,float a,Vector3 middle,int first,float size)
         {
-            float a=t-(Burst-.07f);
             if (a<0) return;
             float open=Mathf.Min(1,a/.07f), go=1-Mathf.Exp(-a*7);
-            for (int i=0;i<Puffs.Length;i++)
+            for (int i=first;i<Puffs.Length;i++)
             {
                 var q=Puffs[i];
                 float life=q.b*1.25f, x=a/life;
                 if (x>=1) continue;
                 bool cover=i>=Puffs.Length-7;                      // these stand in front of him while he appears
-                var p=Middle+Vector3.Scale(q.way,new Vector3(.20f,.16f,.52f))*open+Vector3.Scale(q.way,new Vector3(.34f,.24f,.20f))*(go*q.d);
-                float r=q.a*(cover ? .62f : .56f)*Mathf.Min(1,.35f+a/.07f)*(1-Mathf.Pow(x,1.6f));
-                float height=q.a*(2.75f+.9f*Mathf.Sin(q.c*3))*Mathf.Min(1,.25f+a/.10f)*(1-.35f*x);
+                var p=middle+Vector3.Scale(q.way,new Vector3(.20f,.16f,.52f))*open+Vector3.Scale(q.way,new Vector3(.34f,.24f,.20f))*(go*q.d);
+                float r=size*q.a*(cover ? .62f : .56f)*Mathf.Min(1,.35f+a/.07f)*(1-Mathf.Pow(x,1.6f));
+                float height=size*q.a*(2.75f+.9f*Mathf.Sin(q.c*3))*Mathf.Min(1,.25f+a/.10f)*(1-.35f*x);
                 p.z+=.55f*a*a+.16f*a-height*.42f;
                 Tongue(p,r,height,q.c,t,x);
             }
@@ -418,30 +445,29 @@ namespace HijackHighway.UI
             body.Tube(first,n,sides);
         }
         /// <summary>Splinters: fast out, then they hang and rise.</summary>
-        void Shatter(float t)
+        void Shatter(float a,Vector3 middle,int step,float size=1)
         {
-            float a=t-Burst;
             if (a<-.02f || a>=.8f) return;
             a=Mathf.Max(0,a);
-            foreach (var q in Shards)
+            for (int i=0;i<Shards.Length;i+=step)
             {
+                var q=Shards[i];
                 float x=a/q.c;
                 if (x>=1) continue;
-                var p=Middle+q.way*(q.a*(1-Mathf.Exp(-a*7))/7*1.15f)+Up*(.45f*a*a);
-                float r=q.b*Mathf.Pow(1-x,.7f);
+                var p=middle+q.way*(size*q.a*(1-Mathf.Exp(-a*7))/7*1.15f)+Up*(.45f*a*a);
+                float r=size*q.b*Mathf.Pow(1-x,.7f);
                 var side=Vector3.Cross(q.way,new Vector3(Mathf.Cos(q.d+a*6),Mathf.Sin(q.d+a*6),.3f)).normalized;
                 flames.Spike(p,p+q.way*(r*(2.6f+3*Mathf.Exp(-a*12))),r*.5f,side,Vector3.Cross(q.way,side),.05f+.6f*x,.5f+.5f*x,1-x*x,3);
             }
         }
 
         /// <summary>A jagged ring on the floor when he lands.</summary>
-        void Impact(float t)
+        void Impact(float t,float since,Vector3 middle,float size=1)
         {
-            float x=(t-Land)/.55f;
+            float x=since/.55f;
             if (x<0 || x>=1) return;
             const int n=40;
-            float r1=.22f+.72f*(1-Mathf.Pow(1-x,3)), r0=r1-.16f*(1-x), alpha=.9f*(1-x);
-            var middle=new Vector3(0,-.05f,.012f);
+            float r1=size*(.22f+.72f*(1-Mathf.Pow(1-x,3))), r0=r1-size*.16f*(1-x), alpha=.9f*(1-x);
             int first=flames.Count;
             for (int i=0;i<n;i++)
             {
@@ -457,7 +483,7 @@ namespace HijackHighway.UI
                 float an=i*Tau/12+.3f;
                 var d=new Vector3(Mathf.Cos(an),Mathf.Sin(an),0);
                 var p=middle+d*(r1*.92f);
-                Tongue(p,.042f*(1-x),.30f*(1-x)*(.75f+.25f*Mathf.Sin(i*2.7f)),i*1.7f,t,x*.8f);
+                Tongue(p,size*.042f*(1-x),size*.30f*(1-x)*(.75f+.25f*Mathf.Sin(i*2.7f)),i*1.7f,t,x*.8f);
             }
         }
 
@@ -529,9 +555,8 @@ namespace HijackHighway.UI
         // Mask eyes in the head bone's space, relative to the head joint (metres, picked on the model in Blender).
         static readonly Vector3[] Eyes={ new(.095f,.211f,.176f), new(.151f,.214f,.124f) };
         /// <summary>Nine splinters from the snapping fingers and a four-point star on each eye of the mask.</summary>
-        void Sign(float t)
+        void Sign(float a)
         {
-            float a=t-Snap;
             if (a<0 || a>=.45f) return;
             if (a<.4f)
             {
@@ -566,7 +591,7 @@ namespace HijackHighway.UI
         // ------------------------------------------------------------------ idle: the flame on his palm
         Vector3 Palm() => Local(knuckle ? (hand.position+knuckle.position)*.5f : hand.position)+Up*.035f;
         static readonly float[] CoreAt={0,.35f,1}, CoreTint={.75f,.12f,.85f}, LickAt={0,.18f,.4f,.7f,1}, LickWide={.45f,1,.92f,.45f,.02f};
-        void Juggle(float t)
+        void Juggle(float t,float snuff)
         {
             var p=Palm();
             if (t<Toss) thrown=p;
@@ -576,14 +601,14 @@ namespace HijackHighway.UI
                 p=Vector3.Lerp(thrown,p,x)+Up*(1.6f*x*(1-x));
             }
             if (t<Ignite) { flown.Clear(); return; }
-            if (t<Snuff)
+            if (t<snuff)
             {
                 crushed=p;
                 if (flown.Count>0 && flown[^1].w>=t) flown.Clear();
                 flown.Add(new Vector4(p.x,p.y,p.z,t));
                 while (flown.Count>1 && flown[1].w<=t-.05f) flown.RemoveAt(0);
                 var lean=(p-(Vector3)flown[0])/Mathf.Max(.05f,t-flown[0].w)*-.035f;   // it trails behind its flight
-                float g=Ease(Ignite,Ignite+.18f,t)*(1-.75f*Ease(Snuff-.12f,Snuff,t));
+                float g=Ease(Ignite,Ignite+.18f,t)*(1-.75f*Ease(snuff-.12f,snuff,t));
                 g*=1+.35f*Mathf.Sin(Mathf.Min(1,(t-Ignite)/.3f)*Mathf.PI);
                 Lick(p,lean,g,t,0,.050f,.21f,0,0,13);
                 Lick(p,lean,g,t,1,.034f,.14f,.034f,.01f,17);
@@ -591,7 +616,7 @@ namespace HijackHighway.UI
                 Lick(p,lean,g,t,3,.026f,.10f,.006f,-.034f,19);
                 return;
             }
-            float a=(t-Snuff)/.4f;
+            float a=(t-snuff)/.4f;
             if (a>=1) return;
             for (int i=0;i<10;i++)                                // crushed: sparks fly out
             {
@@ -615,4 +640,4 @@ namespace HijackHighway.UI
             body.Tube(first,n,6);
         }
     }
-}
+}

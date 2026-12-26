@@ -15,7 +15,7 @@ using UnityEngine.UI;
 namespace HijackHighway.UI
 {
     /// <summary>
-    /// In-run HUD and event bindings. First-run prompts live in HUDView.Tutorial.cs.
+    /// In-run HUD and event bindings. The coach's lines live in HUDView.Tutorial.cs.
     /// </summary>
     public partial class HUDView : MonoBehaviour
     {
@@ -51,9 +51,8 @@ namespace HijackHighway.UI
             safeHudContainer.localScale=Vector3.one*scale;
             safeHudContainer.sizeDelta=size/scale;
         }
-        private TextMeshProUGUI missionTrackerText;
-        private CanvasGroup tutorialGroup;
-        private Image guideShade, searchShade;
+        private TextMeshProUGUI missionTrackerText, missionCount;
+        private Image searchShade;
         private float shadeAmount;
 
         private void UpdateSearchShade(HighwayActionDirector director)
@@ -71,6 +70,8 @@ namespace HijackHighway.UI
         private Button pauseButton;
         private RaceMeters meters;
         private CutInPresenter cutIns;
+        private SkillReady ready;
+        private HuntCard hunt;
 #if UNITY_EDITOR
         [ContextMenu("Preview Police Cut-In")] private void PreviewAirCut()=>cutIns?.PlayStrip(CutIn.Police, true);
         [ContextMenu("Preview Fever")] private void PreviewFever()=>cutIns?.PlayStrip(CutIn.Fever, true);
@@ -79,10 +80,32 @@ namespace HijackHighway.UI
         [ContextMenu("Preview Cash Spill")] private void PreviewCash()=>cutIns?.PlayStrip(CutIn.Cash, true);
         [ContextMenu("Preview Getaway")] private void PreviewEscape()=>cutIns?.PlayStrip(CutIn.Escape, true);
         [ContextMenu("Preview New Best")] private void PreviewRecord()=>cutIns?.PlayStrip(CutIn.Record, true);
+        private int previewShow;
+        /// Start and win of the eight closing events, one strip per click.
+        [ContextMenu("Preview Next Closing Event")]
+        private void PreviewShow()
+        {
+            int k = previewShow++ % 16;
+            if (k % 2 == 0) cutIns?.StartShow(k / 2);
+            else cutIns?.WinShow(k / 2, "+100");
+        }
 #endif
 
         private ChaseHud chaseHud;
         private GameObject turnPlate;
+        private InkPlate turnClock;
+        private RectTransform walletMark;
+        private RawImage jobIcon;
+        private static string JobArt(MissionMetric? metric) => metric switch
+        {
+            MissionMetric.Hijacks => "Hijack",
+            MissionMetric.NearMisses => "Dodge",
+            MissionMetric.Distance => "Road",
+            MissionMetric.PerfectCatches => "Perfect",
+            MissionMetric.BestChain => "Chain",
+            MissionMetric.AirSeconds => "Wings",
+            _ => null
+        };
         private TextMeshProUGUI turnCue;
 
 
@@ -96,7 +119,6 @@ namespace HijackHighway.UI
             ? Time.unscaledDeltaTime : 0f;
         private Vector2 fittedSize;
         private int lastProgress = -1;
-        private bool lastCompleted;
         private string missionFormat, previousMission;
         private VehicleRageController hudTank;
         private BaseVehicle hudVehicle;
@@ -175,7 +197,7 @@ namespace HijackHighway.UI
 
             if(ui)
             {
-                var track=ui.Art(safeHudContainer,"Distance",196,-60,168,78,UIManager.Ink);
+                var track=InkPlate.Chip(safeHudContainer,"Distance",196,-60,172,78,UIManager.Ink);
                 track.rectTransform.anchorMin=track.rectTransform.anchorMax=Vector2.up;
                 if(!scoreText) scoreText=ui.Copy(safeHudContainer,"0m",0,0,150,76,47,Color.white,true);
             }
@@ -198,22 +220,25 @@ namespace HijackHighway.UI
 
             meters = new RaceMeters(safeHudContainer, sharedFont,ui);
             chaseHud = new ChaseHud(safeHudContainer, sharedFont,ui);
-            cutIns = new CutInPresenter(safeHudContainer);
+            cutIns = new CutInPresenter(safeHudContainer,ui);
             BuildSwingHud();
             turnCue = UIStyleHelper.CreateArcadeLabel(safeHudContainer,"PoliceTurnCue","",45,
                 Color.white,Vector2.zero,new Vector2(0,82),sharedFont);
             if(ui)
             {
-                var strip=ui.Art(safeHudContainer,"Exit direction",0,-176,756,80,UIManager.Ink);
-                strip.rectTransform.anchorMin=strip.rectTransform.anchorMax=Vector2.up;
+                var strip=InkPlate.Chip(safeHudContainer,"Exit direction",0,-177,696,96,UIManager.Ink,24);
+                strip.rectTransform.anchorMin=strip.rectTransform.anchorMax=new Vector2(.5f,1f);
+                InkPlate.Add(strip.transform,"Window",0,-33,604,9,UIManager.Panel);
+                turnClock=InkPlate.Add(strip.transform,"Time left",-302,-33,604,9,UIManager.Gold);
+                turnClock.rectTransform.pivot=new Vector2(0,.5f);
                 turnPlate=strip.gameObject;
                 turnPlate.SetActive(false);
                 turnCue.transform.SetAsLastSibling();
                 ui.SetHudFont(turnCue);
             }
-            turnCue.rectTransform.anchorMin = new Vector2(.18f,1);
-            turnCue.rectTransform.anchorMax = new Vector2(.82f,1);
-            turnCue.rectTransform.anchoredPosition = new Vector2(0,-176);
+            turnCue.rectTransform.anchoredPosition = new Vector2(0,-169);
+            turnCue.rectTransform.sizeDelta = new Vector2(606,66);
+            turnCue.rectTransform.anchorMin=turnCue.rectTransform.anchorMax=new Vector2(.5f,1);
             turnCue.enableAutoSizing = true;
             turnCue.fontSizeMin = 18;
             turnCue.fontSizeMax = 45;
@@ -252,7 +277,9 @@ namespace HijackHighway.UI
             coinBadgeRect=(RectTransform)coinsText.transform.parent;
             if(ui)
             {
-                ui.Print(coinBadgeRect,"Wallet",-72,0,55,55);
+                coinBadgeRect.GetComponent<Image>().enabled=false;
+                InkPlate.Chip(coinBadgeRect,"Wallet ink",0,0,218,78,UIManager.Ink).transform.SetAsFirstSibling();
+                walletMark=ui.Sign(coinBadgeRect,UIManager.Mark.Coin,-70,0,57).rectTransform;
                 coinsText.rectTransform.offsetMin=new Vector2(65,4);
                 ui.SetHudFont(coinsText);
             }
@@ -276,51 +303,42 @@ namespace HijackHighway.UI
             rewardLabel=UIStyleHelper.CreateArcadeLabel(panel,"Latest reward","",32,Color.white,
                 Vector2.zero,new Vector2(652,76),sharedFont);
             rewardLabel.enableAutoSizing=true;
+            rewardLabel.richText=true;
+            rewardLabel.overrideColorTags=false;
             rewardLabel.fontSizeMin=20;
             rewardLabel.fontStyle |= FontStyles.UpperCase;
             rewardLabel.fontSizeMax=36;
             rewardLabel.textWrappingMode=TextWrappingModes.NoWrap;
+            rewardLabel.overflowMode=TextOverflowModes.Ellipsis;
             rewardLabel.gameObject.SetActive(false);
-            guideShade = new GameObject("Tutorial shade",typeof(RectTransform),typeof(Image)).GetComponent<Image>();
-            guideShade.transform.SetParent(safeHudContainer,false);
-            guideShade.transform.SetAsFirstSibling();
-            guideShade.rectTransform.anchorMin=Vector2.zero;
-            guideShade.rectTransform.anchorMax=Vector2.one;
-            guideShade.rectTransform.offsetMin=Vector2.one*-260f;
-            guideShade.rectTransform.offsetMax=Vector2.one*260f;
-            guideShade.raycastTarget=false;
-            guideShade.enabled=false;
-            ftueHintText=UIStyleHelper.CreateIconPillBadge(safeHudContainer,"FTUEHintBanner","",null,
-                new Color(.04f,.07f,.14f,.91f),Color.white,Color.white,Vector2.zero,Vector2.zero,Vector2.zero,
-                new Vector2(0,142),new Vector2(990,156),50,sharedFont);
-            var coach = (RectTransform)ftueHintText.transform.parent;
-            coach.anchorMin=coach.anchorMax=coach.pivot=new Vector2(.5f,0);
-            coach.anchoredPosition=new Vector2(0,142);
-            ftueHintText.enableAutoSizing=true;
-            ftueHintText.fontSizeMin=29;
-            ftueHintText.fontSizeMax=52;
-            ftueHintText.textWrappingMode=TextWrappingModes.NoWrap;
-            ftueHintText.alignment = TextAlignmentOptions.Center;
-            ftueHintText.raycastTarget=false;
-            tutorialGroup = ftueHintText.transform.parent.gameObject.AddComponent<CanvasGroup>();
-            tutorialGroup.blocksRaycasts = false;
-            for (int i=0; i<guideSteps.Length; i++)
-            {
-                var mark=new GameObject("Step "+(i+1),typeof(RectTransform),typeof(Image)).GetComponent<Image>();
-                mark.transform.SetParent(coach,false);
-                mark.rectTransform.sizeDelta=new Vector2(112,9);
-                mark.rectTransform.anchoredPosition=new Vector2((i-1)*124,87);
-                mark.raycastTarget=false;
-                guideSteps[i]=mark;
-            }
-            ftueHintText.transform.parent.gameObject.SetActive(false);
+            coach = new CoachView(safeHudContainer, ui);
+            ready = new SkillReady(safeHudContainer, ui, coach.Plate);
+            hunt = new HuntCard(safeHudContainer, ui);
 
             if(ui)
             {
                 ui.SetHudFont(missionTrackerText);
                 ui.SetHudFont(rewardLabel);
-                ui.SetHudFont(ftueHintText);
-                missionTrackerText.transform.parent.GetComponent<Image>().color=new Color32(10,18,37,237);
+                panel.GetComponent<Image>().enabled=false;
+                InkPlate.Chip(panel,"Job ticket",0,0,708,88,new Color32(10,18,37,226),20).transform.SetAsFirstSibling();
+                jobIcon=new GameObject("Job sticker",typeof(RectTransform),typeof(RawImage)).GetComponent<RawImage>();
+                jobIcon.raycastTarget=false;
+                jobIcon.rectTransform.SetParent(panel,false);
+                jobIcon.rectTransform.sizeDelta=new Vector2(80,80);
+                jobIcon.rectTransform.anchoredPosition=new Vector2(-298,0);
+                jobIcon.enabled=false;
+                missionTrackerText.rectTransform.offsetMin=new Vector2(104,4);
+                // Leave a fixed column for progress even on long objectives.
+                missionTrackerText.rectTransform.offsetMax=new Vector2(-212,-4);
+                missionTrackerText.textWrappingMode=TextWrappingModes.Normal;
+                missionTrackerText.overflowMode=TextOverflowModes.Ellipsis;
+                missionTrackerText.alignment=TextAlignmentOptions.Left;
+                missionTrackerText.lineSpacing=-8f;
+                missionCount=ui.Copy(panel,"",242,0,174,69,39,UIManager.Gold,true);
+                missionCount.alignment=TextAlignmentOptions.Right;
+                missionCount.fontSizeMin=17;
+                missionTrackerText.fontSizeMax=36;
+                missionTrackerText.fontSize=36;
             }
         }
 
@@ -339,9 +357,12 @@ namespace HijackHighway.UI
             BaseVehicle.OnSkillActivatedGlobal += HandleSkillBanner;
             HighwayPowerup.OnPowerupCollectedGlobal += HandlePowerupCollected;
             HighwayActionDirector.OnActionBannerGlobal += HandleActionBanner;
+            HighwayZoneDirector.OnZoneEnteredGlobal += EnterMap;
             HighwayActionDirector.ExitRefueled += ShowExitRefill;
             VehicleRageController.OnFuelChangedGlobal += UpdateFuelUI;
             RodeoCaptureTag.OnVehicleCaptured += HandleRodeoVehicleCaptured;
+            CarHunt.Hijacked += HandleWantedCar;
+            MapStars.Won += HandleMapStar;
 
             messageUntil = actionUntil = 0f;
             pendingNotice = default;
@@ -349,15 +370,15 @@ namespace HijackHighway.UI
             displayedScore = displayedCoins = -1;
             lastProgress = -1;
             if (scoreText != null) scoreText.transform.localScale = initialScoreScale;
-            PlayerController.OnCatchLanded += GuideCatch;
-            InitFTUEIfFirstRun();
+            PlayerController.OnCatchLanded += Caught;
+            HighwayActionDirector.TurnResolved += ExitResolved;
+            StartCoach();
             UpdateCoinsUI(scoreManager != null ? scoreManager.CurrentRunCoins : 0);
         }
 
         private void OnDisable()
         {
             if (GameSessionManager.Instance != null) GameSessionManager.Instance.SetGuideSpeed(1f);
-            if (guideShade != null) guideShade.enabled = false;
             if (onScoreChangedChannel != null) onScoreChangedChannel.OnEventRaised -= UpdateScoreUI;
             if (onCoinsChangedChannel != null) onCoinsChangedChannel.OnEventRaised -= UpdateCoinsUI;
             if (onFuelPercentChangedChannel != null) onFuelPercentChangedChannel.OnEventRaised -= UpdateFuelUI;
@@ -370,7 +391,8 @@ namespace HijackHighway.UI
             foreach (var icon in coinFlights) if (icon != null) icon.gameObject.SetActive(false);
             ScoreManager.OnBonusPopupGlobal -= HandleBonusPopup;
             ScoreManager.OnMissionCompletedGlobal -= HandleMissionCompleted;
-            PlayerController.OnCatchLanded -= GuideCatch;
+            PlayerController.OnCatchLanded -= Caught;
+            HighwayActionDirector.TurnResolved -= ExitResolved;
             shadeAmount=0;
             if(searchShade) searchShade.enabled=false;
             chaseHud?.ResetCatch();
@@ -378,9 +400,12 @@ namespace HijackHighway.UI
             BaseVehicle.OnSkillActivatedGlobal -= HandleSkillBanner;
             HighwayPowerup.OnPowerupCollectedGlobal -= HandlePowerupCollected;
             HighwayActionDirector.OnActionBannerGlobal -= HandleActionBanner;
+            HighwayZoneDirector.OnZoneEnteredGlobal -= EnterMap;
             HighwayActionDirector.ExitRefueled -= ShowExitRefill;
             VehicleRageController.OnFuelChangedGlobal -= UpdateFuelUI;
             RodeoCaptureTag.OnVehicleCaptured -= HandleRodeoVehicleCaptured;
+            CarHunt.Hijacked -= HandleWantedCar;
+            MapStars.Won -= HandleMapStar;
         }
 
         private readonly RectTransform[] coinFlights = new RectTransform[8];
@@ -430,45 +455,50 @@ namespace HijackHighway.UI
             var director = HighwayActionDirector.Instance;
             if (playerController == null) playerController = FindFirstObjectByType<PlayerController>();
             if (scoreManager == null) scoreManager = ScoreManager.Instance;
-            focusRate = 1f;
-            UpdateFTUEProgress();
-            bool tutorial = ftueHintText.transform.parent.gameObject.activeSelf && hudClock >= actionUntil;
+            guiding = Teach(director);
+            // The coach already says it. Nothing about the same thing may follow in the footer.
+            if (guiding && currentPriority <= NoticePriority.Item) messageUntil = Mathf.Min(messageUntil, hudClock);
+            coach.Quiet = cutIns?.Showing == true;
+            coach.Tick(HudDelta);
+            GameSessionManager.Instance.SetGuideSpeed(guiding ? focusRate : 1f);
             UpdateSearchShade(director);
-            cutIns?.Tick(director, playerController, scoreManager, tutorial, HudDelta);
+            // The line at the top needs a moment to fade before anything takes its place.
+            bool talking = guiding || coach.Visible;
+            ShowMap(director);
+            cutIns?.Tick(director, playerController, scoreManager, talking, HudDelta);
+            ready.Tick(playerController && playerController.Traffic ? playerController.Traffic.Skills : null,
+                director && (director.Prompt || director.FinaleOn), HudDelta);
+            hunt.Tick(director && director.Prompt, cutIns != null && cutIns.Showing, HudDelta);
             var comboCar = playerController != null && playerController.CurrentVehicle != null
                 ? playerController.CurrentVehicle.transform : null;
-            chaseHud.TickCombo(scoreManager,HudDelta,tutorial || (director!=null && (director.ShowingTurn || director.Prompt)),comboCar);
-            chaseHud.TickSpeedLines(!tutorial && CasualUpgradeHelper.ActiveFeverPowerupTimer>0f,HudDelta);
-            bool guiding = tutorial && playerController != null &&
-                (playerController.CurrentState == playerController.RidingState || playerController.CurrentState == playerController.JumpingState)
-                && director?.JunctionLive != true;
-            chaseHud.Tick(director,guiding);
-            float guideAlpha = guiding ? 1f : 0f;
-            if (tutorialGroup.alpha != guideAlpha) tutorialGroup.alpha = guideAlpha;
-            if (gesture != null)
-            {
-                // Apply the final visibility once. Toggling a Graphic twice rebuilds its canvas.
-                SetGuideVisible(guideLock, guiding && showLock);
-                SetGuideVisible(gesture, guiding && showGesture);
-                SetGuideVisible(guideArrow, guiding && showArrow);
-            }
-            GameSessionManager.Instance.SetGuideSpeed(guiding ? focusRate : 1f);
-            guideShade.enabled = guiding;
-            if (guiding) guideShade.color = new Color(.014f,.022f,.065f,focusRate < 1f ? .39f : .17f);
+            bool turning=director && (director.ShowingTurn || director.Prompt || director.TurnHint!=null);
+            chaseHud.TickCombo(scoreManager,HudDelta,talking || hunt.Visible || turning,comboCar);
+            chaseHud.TickSpeedLines(hudClock<speedUntil || !guiding && CasualUpgradeHelper.ActiveFeverPowerupTimer>0f,HudDelta);
+            chaseHud.Tick(director,talking);
             var status=missionTrackerText.transform.parent.gameObject;
-            if (!guiding) CoachAfterCatch(director);
             // Keep the active objective visible after the first catch, even below 300 m.
-            bool hideStatus = guiding || (tutorial && hudClock >= messageUntil);
+            // A finished mission has had its message, so the strip leaves until there is something new to say.
+            bool hideStatus = guiding || (director && director.Prompt && hudClock>=messageUntil) || (scoreManager && scoreManager.IsMissionCompleted && hudClock >= messageUntil);
             if (status.activeSelf == hideStatus) status.SetActive(!hideStatus);
             bool reward=hudClock<messageUntil;
             missionTrackerText.enabled=!reward;
+            if(missionCount) missionCount.enabled=!reward;
+            if(jobIcon) jobIcon.enabled=!reward && jobIcon.texture!=null;
             if(rewardLabel.gameObject.activeSelf!=reward) rewardLabel.gameObject.SetActive(reward);
-            turnCue.enabled = director != null && director.TurnHint != null;
+            turnCue.enabled = director != null && director.TurnHint != null && !guiding;
             if(turnPlate && turnPlate.activeSelf!=turnCue.enabled) turnPlate.SetActive(turnCue.enabled);
             if (turnCue.enabled)
             {
                 turnCue.text = director.TurnHint;
                 turnCue.color = director.TurnColor;
+                if(turnClock)
+                {
+                    // The countdown begins only when a swipe can register.
+                    float window=HighwayActionDirector.InputDuration;
+                    float remaining=director.Prompt ? director.RouteTime/window : 1f;
+                    turnClock.rectTransform.localScale=new Vector3(Mathf.Clamp01(remaining),1,1);
+                    turnClock.color=director.TurnColor;
+                }
             }
             for (int i=0;i<coinFlights.Length;i++)
             {
@@ -476,7 +506,7 @@ namespace HijackHighway.UI
                 if (icon == null || !icon.gameObject.activeSelf) continue;
                 flightAges[i] += Time.deltaTime;
                 float t = Mathf.Clamp01(flightAges[i]/.36f);
-                Vector2 dest = transform.InverseTransformPoint(coinsText.transform.position);
+                Vector2 dest = transform.InverseTransformPoint(walletMark ? walletMark.position : coinsText.transform.position);
                 icon.localPosition = Vector2.Lerp(flightStarts[i],dest,t*t) +
                     new Vector2(-75f,120f)*Mathf.Sin(t*Mathf.PI);
                 icon.localScale = Vector3.one*(1f-.55f*t);
@@ -499,23 +529,26 @@ namespace HijackHighway.UI
             var ridden = playerController != null ? playerController.CurrentVehicle : null;
             meters.Tick(currentFuelPercent, scoreManager, ridden != null && ridden.IsPlayerHijacked &&
                 ridden.IsOperational && playerController.CurrentState == playerController.RidingState &&
-                BaseVehicle.GlobalSpeedScale > .05f);
+                BaseVehicle.GlobalSpeedScale > .05f, talking || turning);
 
             if (!hideStatus && !reward && missionTrackerText != null && scoreManager != null)
             {
-                bool rebuild = missionFormat == null ||
-                    lastCompleted != scoreManager.IsMissionCompleted || previousMission != scoreManager.ActiveMissionDescription;
+                bool rebuild = missionFormat == null || previousMission != scoreManager.ActiveMissionDescription;
                 if (!rebuild && lastProgress == scoreManager.MissionProgress) return;
                 lastProgress = scoreManager.MissionProgress;
                 if (rebuild)
                 {
-                    lastCompleted = scoreManager.IsMissionCompleted;
                     previousMission = scoreManager.ActiveMissionDescription;
-                    missionFormat = lastCompleted
-                        ? $"MISSION DONE! (+{scoreManager.MissionRewardCoins} COINS)"
-                        : previousMission + " ({0}/{1})";
+                    if(jobIcon)
+                    {
+                        string icon=JobArt(scoreManager.CurrentMissionMetric);
+                        jobIcon.texture=icon==null ? null : Resources.Load<Texture2D>("Rewards/"+icon);
+                        jobIcon.enabled=jobIcon.texture!=null;
+                    }
+                    if(missionCount) missionTrackerText.text=previousMission;
+                    missionFormat = missionCount ? "{0}/{1}" : previousMission + "   <color=#FFCF36>{0}/{1}</color>";
                 }
-                missionTrackerText.SetText(missionFormat,
+                (missionCount ? missionCount : missionTrackerText).SetText(missionFormat,
                     Mathf.Min(lastProgress, scoreManager.MissionTarget), scoreManager.MissionTarget);
             }
         }
@@ -527,11 +560,11 @@ namespace HijackHighway.UI
                 bool beat = scoreManager != null && scoreManager.PreviousBest > 0 && score > scoreManager.PreviousBest;
                 if (displayedScore == score) return;
                 displayedScore = score;
-                scoreText.SetText("{0}m", score);
+                scoreText.SetText("{0} m", score);
                 if (beat && !announcedRecord)
                 {
                     announcedRecord = true;
-                    Notify("NEW PERSONAL BEST!", UIManager.Gold, NoticePriority.Goal, 1.35f);
+                    Notify("NEW PERSONAL BEST", UIManager.Gold, NoticePriority.Goal, 1.35f);
                     HijackHighway.Gameplay.Mechanics.CameraController.Instance?.CelebrateRecord();
                     if (ServiceLocator.TryGet<HapticService>(out var haptic)) haptic.TriggerImpactHaptic(false);
                     TriggerScorePopAnimation();
@@ -605,7 +638,7 @@ namespace HijackHighway.UI
         }
 
         // A single footer slot keeps the road clear. Never replay stale steering instructions.
-        private enum NoticePriority { Bonus, Skill, Coach, Item, Goal, Route }
+        private enum NoticePriority { Bonus, Skill, Item, Goal, Route }
         private NoticePriority currentPriority;
         private (string Text, Color Tint, NoticePriority Priority, float Duration, float Expires) pendingNotice;
         private float actionUntil;
@@ -613,8 +646,7 @@ namespace HijackHighway.UI
         private void Notify(string text, Color tint, NoticePriority priority, float duration)
         {
             if (!isActiveAndEnabled || !rewardLabel || string.IsNullOrEmpty(text)) return;
-            if (priority <= NoticePriority.Coach && ftueHintText != null &&
-                ftueHintText.transform.parent.gameObject.activeSelf) return;
+            if (guiding && priority <= NoticePriority.Item) return;
             if (hudClock < messageUntil && priority < currentPriority)
             {
                 if (priority >= NoticePriority.Item && (pendingNotice.Text == null ||
@@ -623,10 +655,17 @@ namespace HijackHighway.UI
                 return;
             }
             currentPriority=priority;
-            rewardLabel.text=text;
+            rewardLabel.text=Headline(text);
             rewardLabel.color=tint;
             messageUntil=hudClock+duration;
             if (priority==NoticePriority.Route) actionUntil=messageUntil;
+        }
+
+        // "TITLE / hint" becomes a headline with a quieter second line, never one long slashed string.
+        private static string Headline(string text)
+        {
+            int cut=text.IndexOf(" / ",System.StringComparison.Ordinal);
+            return cut<0 ? text : text.Substring(0,cut).TrimEnd()+"\n<size=66%><color=#D7E3F4>"+text.Substring(cut+3).Trim()+"</color></size>";
         }
 
         private void HandleBonusPopup(int coins, string label)
@@ -641,29 +680,36 @@ namespace HijackHighway.UI
 
         private void HandleSkillBanner(string skillMsg)
         {
-            if (skillMsg == "RUSH FARE! 2x COINS + NEAR MISSES")
-                skillMsg = "RUSH FARE!\n2x COINS + NEAR MISSES";
             Notify(skillMsg,UIManager.Ice,NoticePriority.Skill,1.12f);
         }
 
 
         private void HandlePowerupCollected(CasualPowerupType type, string bannerMsg)
         {
-            Color32 color = type == CasualPowerupType.Shield ? new Color32(87,255,158,255) :
-                type == CasualPowerupType.Shockwave ? new Color32(255,134,219,255) : new Color32(79,232,255,255);
-            Notify(bannerMsg,color,NoticePriority.Item,1.25f);
+            Notify(bannerMsg,HighwayPowerup.Tint(type),NoticePriority.Item,type >= CasualPowerupType.Bounce ? 2f : 1.25f);
         }
 
         private void HandleActionBanner(string msg, Color col)
         {
-            bool wings=msg=="CATCH THE BLUE WINGS!" || (msg!=null && msg.StartsWith("WINGSUIT "));
-            Notify(msg,col,NoticePriority.Route,wings ? 2f : 1.35f);
+            // Two lines need a moment longer than one.
+            Notify(msg,col,NoticePriority.Route,msg!=null && msg.Contains(" / ") ? 2f : 1.35f);
         }
 
         private void HandleRodeoVehicleCaptured(string vehicleName)
         {
             ShopView.RememberCapture(vehicleName);
-            Notify($"CAPTURED & UNLOCKED!\n{vehicleName.ToUpperInvariant()}",new Color32(87,255,158,255),NoticePriority.Goal,1.7f);
+            int car = CarHunt.IndexOf(vehicleName);
+            if (car < 0 || cutIns == null) return;
+            cutIns.Announce(CutInPresenter.NewCarPlate, CutInPresenter.CarPictures + CarHunt.Picture(car), CutIn.Record, 2.2f);
+            speedUntil = hudClock + 1.2f;
+        }
+
+        private void HandleMapStar(int theme, int star) => hunt?.ShowStar(MapStars.Of(CarHunt.Save?.Data, theme), star);
+
+        private void HandleWantedCar(int car, int times)
+        {
+            if (times < CarHunt.Needed[car]) hunt?.Show(car, times);
+            if (ServiceLocator.TryGet<IAudioService>(out var audio)) audio.PlayUIClick();
         }
 
         private void PlayClick()

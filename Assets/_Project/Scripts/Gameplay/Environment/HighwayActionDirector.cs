@@ -50,7 +50,9 @@ namespace HijackHighway.Gameplay.Environment
 
         private void Update()
         {
-            if ((!ScoreManager.IntroRoute && TickFeature()) || TickBlock()) return;
+            // Someone new meets the closing event of the first map too, but none of the small ones.
+            bool events = !ScoreManager.IntroRoute || feature != Feature.None || FinaleNear;
+            if ((events && TickFeature()) || TickBlock()) return;
             if (ScoreManager.IntroRoute)
             {
                 if (playerController == null) playerController = FindFirstObjectByType<PlayerController>();
@@ -90,7 +92,7 @@ namespace HijackHighway.Gameplay.Environment
                 }
             }
 
-            if (isEventRunning) return;
+            if (isEventRunning || FinaleNear) return;
 
             float metres = ScoreManager.Instance != null ? ScoreManager.Instance.CurrentDistanceScore : 0f;
             AnnounceEasyStretch(metres);
@@ -126,14 +128,14 @@ namespace HijackHighway.Gameplay.Environment
             if (index < 0) { lastEasyStretch = -1; return; }
             if (index == lastEasyStretch || DifficultyCurve.Breather(metres) <= 0f) return;
             lastEasyStretch = index;
-            OnActionBannerGlobal?.Invoke("CLEAR ROAD  /  CATCH YOUR BREATH", new Color(.45f, 1f, .7f));
+            OnActionBannerGlobal?.Invoke("OPEN ROAD / CATCH YOUR BREATH", new Color(.45f, 1f, .7f));
         }
 
         private void TriggerSweepingCurveEvent()
         {
             activeCurveDir = UnityEngine.Random.value > 0.5f ? 1f : -1f;
             activeCurveTimer = 6.5f;
-            string label = activeCurveDir > 0f ? ">>> SHARP CURVE RIGHT! >>>" : "<<< SHARP CURVE LEFT! <<<";
+            string label = activeCurveDir > 0f ? "SHARP RIGHT AHEAD" : "SHARP LEFT AHEAD";
             OnActionBannerGlobal?.Invoke(label, new Color(1f, 0.72f, 0.16f));
         }
 
@@ -156,7 +158,7 @@ namespace HijackHighway.Gameplay.Environment
                 }
             }
 
-            OnActionBannerGlobal?.Invoke("! DANGER LANE - MOVE !", new Color(1f, 0.22f, 0.22f));
+            OnActionBannerGlobal?.Invoke("DANGER AHEAD / CHANGE LANES", new Color(1f, 0.22f, 0.22f));
 
             // Flash glowing red lane warning strip ahead of player for 1.55 seconds
             redLaneStripObj.SetActive(true);

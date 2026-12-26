@@ -47,12 +47,17 @@ namespace HijackHighway.Core.Input
         public Vector2 TouchPosition { get; private set; }
 
         private const float TapDuration = 0.2f;
+        // A finger still down this long after a landing is driving the new car, not finishing the catch tap.
+        private const float DriveHold = 0.45f;
         private PlayerController player;
         private Vector2 previousTouchPosition, pressPosition;
         private float pressTime;
         private bool dragged, beganRiding;
         private BaseVehicle pressedRide, target;
         private int rideVersion, targetVersion;
+        private BaseVehicle landedRide;
+        private float landedAt;
+        private Vector2 landedTouch;
         private readonly List<RaycastResult> uiRaycastResults = new List<RaycastResult>(8);
         private readonly RaycastHit[] vehicleHitBuffer = new RaycastHit[8];
 
@@ -74,7 +79,34 @@ namespace HijackHighway.Core.Input
         {
             IsHoldingTouch = false;
             turnGesture = false;
-            pressedRide = target = null;
+            releasedInImpact = false;
+            pressedRide = target = landedRide = null;
+        }
+
+        // The finger that caught a car, or swiped through a police turn, often stays down and steers on.
+        // Once it does, lifting it jumps, like any other hold on that car.
+        private void AdoptNewRide(Vector2 screenPos)
+        {
+            if (player == null || IsTurning || player.CurrentState != player.RidingState ||
+                (!turnGesture && beganRiding && StillRiding(pressedRide, rideVersion))) { landedRide = null; return; }
+            var car = player.CurrentVehicle;
+            if (car == null) return;
+            if (car != landedRide)
+            {
+                landedRide = car;
+                landedAt = Time.unscaledTime;
+                landedTouch = screenPos;
+                return;
+            }
+            float radius = TapRadius;
+            // Right after a turn the finger still moves from the swipe, so only the time counts there.
+            if (Time.unscaledTime - landedAt < DriveHold &&
+                (turnGesture || (screenPos - landedTouch).sqrMagnitude <= radius * radius)) return;
+            turnGesture = false;
+            beganRiding = dragged = true;
+            pressedRide = car;
+            rideVersion = car.SpawnVersion;
+            target = landedRide = null;
         }
 
         private bool StillRiding(BaseVehicle car, int version) =>
@@ -84,14 +116,27 @@ namespace HijackHighway.Core.Input
         private void Update()
         {
             // A Resume/Skip click must not also start a jump in this frame.
-            if (!IsInputEnabled || Time.frameCount == reenabledFrame || Time.timeScale <= 0f)
+            // The instant freeze of a hard hit is not a pause: the finger keeps driving through it.
+            if (!IsInputEnabled || Time.frameCount == reenabledFrame || (Time.timeScale <= 0f && !ImpactFrozen))
             {
                 CancelGesture();
                 return;
             }
+            if (releasedInImpact && !ImpactFrozen)
+            {
+                releasedInImpact = false;
+                pressTime += Time.unscaledTime - releaseTime;
+                OnTouchEnded(TouchPosition);
+            }
 
             ProcessInput();
         }
+
+        // A finger lifted during that freeze is answered as soon as time moves again.
+        private bool releasedInImpact;
+        private float releaseTime;
+        private static bool ImpactFrozen => Time.timeScale <= 0f &&
+            GameSessionManager.Instance != null && GameSessionManager.Instance.IsImpactFrozen;
 
         private void ProcessInput()
         {
@@ -268,12 +313,12 @@ namespace HijackHighway.Core.Input
             IsHoldingTouch = true;
             TouchPosition = previousTouchPosition = pressPosition = screenPos;
             pressTime = Time.unscaledTime;
-            dragged = false;
+            dragged = releasedInImpact = false;
             turnGesture = IsTurning;
             beganRiding = player != null && player.CurrentState == player.RidingState;
             pressedRide = beganRiding ? player.CurrentVehicle : null;
             rideVersion = pressedRide != null ? pressedRide.SpawnVersion : 0;
-            target = null;
+            target = landedRide = null;
             if (turnGesture) return;
 
             // Snapshot the car under the finger before it moves. Only a tap can select it.
@@ -285,19 +330,23 @@ namespace HijackHighway.Core.Input
             OnTouchStarted?.Invoke();
         }
 
+        private static float TapRadius => Mathf.Max(10f, Screen.width * 0.02f);
+
         private bool OutsideTapRadius(Vector2 position)
         {
-            float radius = Mathf.Max(10f, Screen.width * 0.02f);
+            float radius = TapRadius;
             return (position - pressPosition).sqrMagnitude > radius * radius;
         }
 
         private void OnTouchMoved(Vector2 screenPos)
         {
-            if (!IsHoldingTouch) return;
+            if (!IsHoldingTouch || releasedInImpact) return;
 
             TouchPosition = screenPos;
             dragged |= OutsideTapRadius(screenPos);
             turnGesture |= IsTurning;
+            if (ImpactFrozen) return;                       // the drag made meanwhile counts when time moves again
+            AdoptNewRide(screenPos);
             float safeScreenWidth = Mathf.Max(Screen.width, 360f);
             float normalizedDeltaX = ((screenPos.x - previousTouchPosition.x) / safeScreenWidth) * screenWidthDragMultiplier;
             previousTouchPosition = screenPos;
@@ -311,6 +360,13 @@ namespace HijackHighway.Core.Input
         private void OnTouchEnded(Vector2 endPosition)
         {
             if (!IsHoldingTouch) return;
+            if (ImpactFrozen)
+            {
+                if (!releasedInImpact) releaseTime = Time.unscaledTime;
+                releasedInImpact = true;
+                TouchPosition = endPosition;
+                return;
+            }
             // Fast flicks may deliver their last movement only on the release frame.
             if(IsTurning) OnTouchMoved(endPosition);
             IsHoldingTouch = false;
@@ -320,7 +376,8 @@ namespace HijackHighway.Core.Input
                 return;
             }
 
-            // A catch on press may already have landed. Never jump off the new ride on release.
+            // A catch on press may already have landed. The release of that tap never jumps off the new ride
+            // (AdoptNewRide takes over once the same finger drives it).
             if (!beganRiding)
             {
                 if (player != null && player.CurrentState == player.JumpingState)

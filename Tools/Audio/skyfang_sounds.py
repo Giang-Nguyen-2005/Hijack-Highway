@@ -1,4 +1,5 @@
-"""python skyfang_sounds.py <Assets/Resources/Audio/Skyfang>   Sounds of Skyfang Striker's shark skill, made from noise and sine waves."""
+"""python skyfang_sounds.py <Assets/Resources/Audio/Skyfang>   Sounds of Skyfang Striker's shark skill, made from noise and sine waves.
+The others are cut from ElevenLabs takes by skyfang_takes.py."""
 import sys, os, numpy as np
 from scipy.signal import butter, sosfilt
 from scipy.io import wavfile
@@ -30,11 +31,6 @@ def mix(name, parts, peak=.86, tail=.03):
     wavfile.write(f'{OUT}/{name}.wav', SR, (y / np.abs(y).max() * peak * 32767).astype(np.int16)); print(name, f'{len(y) / SR:.2f} s')
 
 
-mix('Launch', [(0, .8, sweep(.42, 320, 1700, lambda u: u ** .8 * (1 - u) ** 1.1 * 3)), (.12, .35, boom(120, 60, .05))], .7)
 mix('Whoosh', [(0, .9, sweep(.30, 700, 5200, lambda u: u ** 1.6 * np.minimum(1, (1 - u) * 14)))], .75)
 mix('Hit', [(0, .95, boom(170, 38, .20)), (0, .75, noise(.7, 200, 4200) * env(int(SR * .7), .001, .10)), (.01, .09, ring((412, 655, 1020, 1567, 2333), .7, .11))])
-mix('Rumble', [(0, .8, boom(70, 42, .07)), (.075, .8, boom(70, 42, .07)), (0, .55, growl(.42, 40, 58, 27) * np.linspace(.2, 1, int(SR * .42)))], .8)
-mix('Breach', [(0, .85, boom(110, 34, .28)), (0, .60, splash(.22)), (.02, .42, growl(.60, 62, 132, 31))])
-mix('Bite', [(0, .9, noise(.05, 1800, 9000) * env(int(SR * .05), .0005, .008)), (0, .7, boom(150, 46, .12)), (.013, .55, noise(.4, 250, 3200) * env(int(SR * .4), .001, .08)), (.016, .07, ring((730, 1187, 1913, 2741), .5, .07))])
 mix('Splash', [(0, .75, splash(.24)), (0, .6, boom(120, 36, .16))], .8)
-n = int(SR * 3.0); t = np.arange(n) / SR; mix('Ride', [(0, 1., (noise(3., 400, 4200) * .7 + noise(3., 90, 420)) * (1 + .3 * np.sin(t * 24)) * np.interp(t, [0, .12, 2.3, 3.0], [0, 1, .8, 0]))], .55)

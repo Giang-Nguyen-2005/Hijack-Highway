@@ -230,7 +230,7 @@ namespace HijackHighway.Gameplay.Mechanics
                 }
 
                 // Subtle bank roll into turns
-                float steerRoll = -Mathf.Clamp(currentCar.Velocity.x / 16f, -1f, 1f) * 2.2f;
+                float steerRoll = -Mathf.Clamp(currentCar.Velocity.x / 16f, -1f, 1f) * 1.3f;
                 // Ease small steering corrections and add a little lean at highway speed.
                 targetBank += steerRoll * Mathf.Lerp(.68f, 1.23f, speedRatio);
             }

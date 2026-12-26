@@ -14,6 +14,7 @@ Shader "HijackHighway/GrappleRope"
         _GoldPulse ("Perfect pulse",Float)=-1
         _CableLength ("Metres",Float)=1
         _CableNight ("Night visibility",Range(0,1))=0
+        _Perfect ("Perfect window",Range(0,1))=0
         _VertexTint ("Use vertex color",Range(0,1))=0
     }
     SubShader
@@ -26,6 +27,7 @@ Shader "HijackHighway/GrappleRope"
             #pragma vertex Vert
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
             TEXTURE2D(_Helix);
             SAMPLER(sampler_Helix);
             CBUFFER_START(UnityPerMaterial)
@@ -37,6 +39,7 @@ Shader "HijackHighway/GrappleRope"
                 half _CableNight;
                 float _Pulse;
                 float _GoldPulse;
+                half _Perfect;
                 half _VertexTint;
             CBUFFER_END
 
@@ -66,30 +69,28 @@ Shader "HijackHighway/GrappleRope"
                 half3 c=albedo*toon+_Glow.rgb*rim*.45;
                 if (_Stripe > .5)
                 {
-                    float metres=i.uv.y*_CableLength;
-                    half3 weave=SAMPLE_TEXTURE2D(_Helix,sampler_Helix,float2(metres*.12-_Flow*.125,i.uv.x)).rgb;
-                    half braid=saturate(weave.g*1.18h-weave.b*.35h);
-                    half ferrule=1-smoothstep(.035,.065,abs(frac(metres*.4)-.5));
-                    // View-facing core stays readable across twists and either winding of the tube.
+                    // Approved Sleek 3D Tension Cable: gunmetal spine + luminous Fresnel core + world-locked energy wave + razor navy ink rim.
                     half facing=abs(viewDot);
-                    half core=smoothstep(.58h-.18h*_CableNight,.96h,facing);
-                    half edge=1-smoothstep(.10h,.42h,facing);
-                    half3 steel=half3(.045,.07,.13)*toon+weave.b*.10h;
-                    half3 charge=_Color.rgb*(1.0h+.28h*_CableNight);
-                    // Two asymmetric travelling sparks. Normalized UV avoids strobing as the rope reels in.
-                    float phase=frac(2.0*i.uv.y-_Flow+.5)-.5;
-                    half trail=smoothstep(-.38,.0,phase)*(1-smoothstep(.0,.075,phase));
-                    half spark=1-smoothstep(.0,.055,abs(phase));
-                    half energy=saturate(.24h+.18h*_CableNight+.16h*braid+.49h*core+.45h*trail);
-                    c=lerp(steel,charge,energy);
-                    c=lerp(c,half3(.53,.69,.78)*toon,ferrule*(1-core)*.52h);
-                    half3 ice=lerp(charge,half3(1,1,.94),.83h);
-                    c=lerp(c,ice,saturate(core*(.14h+.46h*trail)+spark*.82h));
-                    half pulse=1-smoothstep(.0,.13,abs(i.uv.y-_Pulse));
-                    c=lerp(c,half3(.94,1,.76),pulse*.93h);
-                    half gold=1-smoothstep(.0,.12,abs(i.uv.y-_GoldPulse));
-                    c=lerp(c,half3(1,.81,.2),gold);
-                    c=lerp(c,half3(.009,.018,.03),edge*(.9h-.44h*_CableNight)*(1-gold*.6h));
+                    half core=smoothstep(.40h-.12h*_CableNight,.82h,facing);
+                    half edge=1-smoothstep(.14h,.36h,facing);
+                    half3 gunmetal=half3(.08h,.12h,.21h);
+                    half3 ink=half3(.035h,.055h,.125h);
+                    half3 cNorm=half3(.18h,.90h,.68h);
+                    half3 cPerf=half3(1.00h,.80h,.16h);
+                    half3 cream=half3(1.00h,.98h,.90h);
+                    half3 charge=lerp(cNorm,cPerf,_Perfect)*(1.0h+.16h*_CableNight);
+                    float metres=i.uv.y*_CableLength;
+                    float wavePhase=frac(metres*.28+_Flow*(1.4+1.2*_Perfect));
+                    half pulse=smoothstep(.70h,.94h,(half)wavePhase)*(1-smoothstep(.94h,1.0h,(half)wavePhase));
+                    half latch=1-smoothstep(.0h,.16h,(half)abs(i.uv.y-_Pulse));
+                    half goldWave=1-smoothstep(.0h,.14h,(half)abs(i.uv.y-_GoldPulse));
+                    half3 col=lerp(gunmetal,charge,saturate(.28h+core*.62h+pulse*.55h+_Perfect*.35h+.16h*_CableNight));
+                    col=lerp(col,cream,saturate(core*(.28h+_Perfect*.45h)+pulse*.65h+latch*.95h+goldWave*.75h));
+                    col=lerp(col,ink,edge*(.92h-_Perfect*.30h-.22h*_CableNight));
+                    #ifndef UNITY_COLORSPACE_GAMMA
+                        col=SRGBToLinear(saturate(col));
+                    #endif
+                    c=col;
                 }
                 return half4(c,1);
             }

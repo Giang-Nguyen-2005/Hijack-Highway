@@ -15,7 +15,6 @@ namespace HijackHighway.Gameplay.Environment
         /// side: -1 left, +1 right, 0 hazards (both sides).
         internal static event System.Action<BaseVehicle, float> Signal;
 
-        private const float StartMetres = 600f;
         private const float ShiftSeconds = .95f;
         private const float FlashEvery = .28f;
         private const float BusStopSeconds = 3.2f;
@@ -25,7 +24,6 @@ namespace HijackHighway.Gameplay.Environment
         private readonly HighwayPropSpawner props;
         private readonly PlayerController player;
         private readonly Transform origin;
-        private readonly RareRideController rewards;
         private readonly System.Func<float, float, BaseVehicle, bool> hasGap;
 
         private BaseVehicle mover, bus;
@@ -33,13 +31,12 @@ namespace HijackHighway.Gameplay.Environment
         private float moverX, warnLeft, nextFlash, busLeft, nextBusFlash, nextPick = -1f;
 
         internal TrafficSignals(List<BaseVehicle> vehicles, HighwayPropSpawner scenery, PlayerController controller,
-            Transform playerTransform, RareRideController rareRides, System.Func<float, float, BaseVehicle, bool> laneClear)
+            Transform playerTransform, System.Func<float, float, BaseVehicle, bool> laneClear)
         {
             cars = vehicles;
             props = scenery;
             player = controller;
             origin = playerTransform;
-            rewards = rareRides;
             hasGap = laneClear;
         }
 
@@ -51,7 +48,7 @@ namespace HijackHighway.Gameplay.Environment
 
         internal void Tick(float playerZ, float metres)
         {
-            if (!props || !player || BaseVehicle.GlobalSpeedScale <= .05f || metres < StartMetres ||
+            if (!props || !player || BaseVehicle.GlobalSpeedScale <= .05f || metres < DifficultyCurve.LaneChangesFrom ||
                 ScoreManager.LearningSkills || ScoreManager.IntroRoute ||
                 GameSessionManager.Instance?.CurrentState != SessionState.Playing)
             {
@@ -77,7 +74,7 @@ namespace HijackHighway.Gameplay.Environment
 
         private bool Usable(BaseVehicle v) =>
             v && v.isActiveAndEnabled && v.CanBeHijacked && !v.IsPlayerHijacked && !v.IsRampAirborne &&
-            !v.Shifting && !v.Passing && !v.Bypassing && !v.TrafficWreck && v != rewards?.MarkedRide;
+            !v.Shifting && !v.Passing && !v.Bypassing && !v.TrafficWreck;
 
         private float ClosingSpeed(BaseVehicle v)
         {

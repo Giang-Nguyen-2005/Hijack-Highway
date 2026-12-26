@@ -11,7 +11,7 @@ namespace HijackHighway.UI
         // Chase task: one short line under the top bar. It appears when its text changes
         // and fades out again, unless the line asks the player to act right now.
         private const float TaskHold = 2.4f, TaskFade = .35f;
-        private const float TopY = -150f, BelowTurnY = -262f, TagHeight = 84f;
+        private const float TopY = -126f, TagHeight = 96f;
         // Combo: an "x10" stamp at the right edge, drawn like the cut-in titles
         // (cream/yellow halftone digits, navy ink, red "// COMBO //" tag). Clear of the car
         // and the rider, and only shown on milestones (x3, then x10, x20, ...).
@@ -41,7 +41,7 @@ namespace HijackHighway.UI
         private readonly Sprite chaseTag, urgentTag;
         private float punch, sirenPhase, taskAge = 99f, comboAge = 99f, sparkAge = 99f, linesClock, rush;
         private int tier;
-        private bool perfect, lastHighlight, lastWarn, belowTurn, lastUrgent, hasGlyphs=true;
+        private bool perfect, lastHighlight, lastWarn, lastUrgent, hasGlyphs=true;
         private int shownCount=-1, shownWanted=-1;
         private string lastTask, lastWarning;
 
@@ -68,6 +68,7 @@ namespace HijackHighway.UI
         }
 
         // Places "x" and the digits side by side, centred, using each glyph's own width.
+        private float stampFit=1f;
         private void Layout(int count)
         {
             // chars[0] is "x"; digit d is glyph 1+d. Up to four digits.
@@ -77,6 +78,8 @@ namespace HijackHighway.UI
             float total=0f;
             for(int i=0;i<n;i++) total+=glyphs[chars[i]].rect.width*GlyphScale;
             total-=GlyphOverlap*(n-1);
+            // Leave the outer lane visible even when the number gains a digit.
+            stampFit=Mathf.Min(.82f,235f/Mathf.Max(1,total));
             float x=-total*.5f;
             for(int i=0;i<digits.Length;i++)
             {
@@ -99,7 +102,15 @@ namespace HijackHighway.UI
             float remaining=score ? score.ChainFraction : 0;
             int count=score && remaining>0 ? score.HijackComboCount : 0;
             if(count<shownCount || count<3) { shownCount=count; comboAge=sparkAge=99f; }
-            if(hide || count<3 || car==null)
+            if(hide)
+            {
+                // A prompt or a wanted-car card can outlive the milestone.
+                shownCount=count;
+                comboAge=sparkAge=99f;
+                HideCombo();
+                return;
+            }
+            if(count<3 || car==null)
             {
                 HideCombo();
                 return;
@@ -140,7 +151,7 @@ namespace HijackHighway.UI
             // squashes, overshoots and settles. Higher tiers start bigger.
             float slam=Mathf.Clamp01(comboAge/SlamTime);
             float k;
-            if(slam<1f) k=Mathf.Lerp(1.6f+.35f*tier,1f,slam*slam);
+            if(slam<1f) k=Mathf.Lerp(1.19f+.065f*tier,1f,slam*slam);
             else
             {
                 float t=comboAge-SlamTime;
@@ -148,7 +159,7 @@ namespace HijackHighway.UI
             }
             // Heartbeat while it holds, so the eye keeps catching it.
             float beat=comboAge>.45f ? .045f*Mathf.Max(0f,Mathf.Sin((comboAge-.45f)*9.5f)) : 0f;
-            k*=1f+beat+.15f*exit;
+            k*=stampFit*(1f+beat+.07f*exit);
             stamp.localScale=new Vector3(k,k,1f);
             // Impact shake, stronger on higher tiers.
             float shake=comboAge<SlamTime ? 0f : (5f+5f*tier)*Mathf.Exp(-14f*(comboAge-SlamTime));
@@ -252,7 +263,7 @@ namespace HijackHighway.UI
             stampGroup.blocksRaycasts=stampGroup.interactable=false;
             fxFrames=Resources.LoadAll<Sprite>(FxSheet);
             System.Array.Sort(fxFrames,(a,b)=>string.CompareOrdinal(a.name,b.name));
-            spark=Sticker(stamp,"Combo burst fx",null,new Vector2(400,400));
+            spark=Sticker(stamp,"Combo burst fx",null,new Vector2(332,332));
             spark.rectTransform.anchoredPosition=new Vector2(0,14);
             comboTag=Sticker(stamp,"Combo tag",Find(sheet,"ComboTag"),new Vector2(196,62));
             comboTag.enabled=comboTag.sprite!=null;
@@ -290,13 +301,13 @@ namespace HijackHighway.UI
             panelGroup.blocksRaycasts=false;
             panelGroup.interactable=false;
             label.enableAutoSizing=true;
-            label.fontSizeMax=30;
+            label.fontSizeMax=36;
             label.fontSizeMin=18;
             if(ui)
             {
                 ui.SetHudFont(label);
             }
-            label.rectTransform.offsetMin=comic ? new Vector2(54,30) : new Vector2(16,11);
+            label.rectTransform.offsetMin=comic ? new Vector2(54,34) : new Vector2(16,11);
             label.rectTransform.offsetMax=comic ? new Vector2(-70,-22) : new Vector2(-16,1);
             label.textWrappingMode=TextWrappingModes.NoWrap;
             var rail=Strip(panel,new Vector2(.03f,0),new Vector2(.97f,0));
@@ -343,7 +354,9 @@ namespace HijackHighway.UI
 
         public void Tick(HighwayActionDirector director,bool guiding)
         {
-            bool visible=!guiding && director!=null && !director.ShowingTurn && (director.AirEvent || director.Wanted>0 || director.InPursuit);
+            // In the closing event of a map the coach speaks; only MOVE AWAY! comes from here.
+            bool mute=director!=null && director.FinaleOn && director.LockSeconds<=0;
+            bool visible=!guiding && !mute && director!=null && !director.ShowingTurn && (director.AirEvent || director.Wanted>0 || director.InPursuit);
             bool chase=visible && director.InPursuit;
             hand.enabled=chase && director.Prompt;
             if (hand.enabled)
@@ -356,9 +369,10 @@ namespace HijackHighway.UI
                 hand.rectTransform.localRotation=Quaternion.Euler(0,0,-side*x*.09f);
                 hand.color=new Color(1,1,1,Mathf.Clamp01(6*(1-t)));
             }
-            left.enabled=right.enabled=chase;
+            left.enabled=right.enabled=chase && director.TurnHint==null;
             if(!chase || director.TurnHint!=null) lastWarning=null;
-            if(!visible)
+            // The direction ribbon owns the timer during a junction. Keep only the hand and edge lights.
+            if(!visible || director.TurnHint!=null)
             {
                 shownWanted=-1;
                 lastTask=null;
@@ -370,19 +384,13 @@ namespace HijackHighway.UI
             float phase=(.5f+.5f*Mathf.Sin(sirenPhase))*(.45f+.55f*pressure);
             left.color=new Color(1,.12f,.16f,.15f+.55f*phase);
             right.color=new Color(.06f,.56f,1,.15f+.55f*(.45f+.55f*pressure-phase));
-            taskAge+=Time.unscaledDeltaTime;
+            if(Time.timeScale>0f) taskAge+=Time.unscaledDeltaTime;
             // Urgent lines need the player's input and stay on screen.
-            bool urgent=director.AirEvent || (chase && (director.TurnHint!=null || director.OnTail || director.Evading));
+            bool urgent=director.AirEvent || (chase && (director.OnTail || director.Evading));
             if(urgent!=lastUrgent && panelImage && chaseTag && urgentTag)
             {
                 lastUrgent=urgent;
                 panelImage.sprite=urgent ? urgentTag : chaseTag;
-            }
-            bool below=director.TurnHint!=null;
-            if(below!=belowTurn)
-            {
-                belowTurn=below;
-                panel.anchoredPosition=new Vector2(0,below ? BelowTurnY : TopY);
             }
             float alpha=urgent ? 1f : 1f-Mathf.Clamp01((taskAge-TaskHold)/TaskFade);
             bool show=alpha>0f;
@@ -395,8 +403,8 @@ namespace HijackHighway.UI
                 shownWanted=-1;
                 if(!show) return;
                 float seconds=director.LockSeconds;
-                label.color=seconds>2 ? new Color32(255,153,116,255) : UIManager.Gold;
-                label.SetText("EMP  {0:1}s  /  DODGE OR HIJACK",Mathf.Max(.1f,3-seconds));
+                label.color=Color.white;
+                label.text="MOVE AWAY!";
                 meter.color=Color.Lerp(new Color(1,.85f,.08f),new Color(1,.1f,.04f),seconds/3);
                 meter.rectTransform.localScale=new Vector3(seconds/3,1,1);
                 return;
@@ -406,39 +414,25 @@ namespace HijackHighway.UI
                 lastTask=null;
                 shownWanted=-1;
                 if(!show) return;
-                label.color=UIManager.Ice;
-                if(director.AirSeconds>0)
-                    label.SetText("AIR PATROL  /  SURVIVE  {0:1}s",director.AirSeconds);
-                else label.text="AIR ESCAPE";
+                label.color=Color.white;
+                int left=director.AirSeconds>0 ? director.AirStrikesLeft : 0;
+                if(left>1) label.SetText("HELICOPTER  {0} STRIKES LEFT",left);
+                else label.text=left==1 ? "HELICOPTER  LAST STRIKE" : "HELICOPTER GONE";
                 meter.color=UIManager.Ice;
-                meter.rectTransform.localScale=new Vector3(director.AirFraction,1,1);
+                meter.rectTransform.localScale=new Vector3(left/(float)PatrolAir.Strikes,1,1);
                 return;
             }
-            // The miss colour is red, which vanishes on the red urgent band.
-            label.color=chase && director.TurnHint!=null && !(lastUrgent && urgentTag && director.TurnColor.g<.5f) ? director.TurnColor : Color.white;
-            if (chase && director.TurnHint!=null)
-            {
-                shownWanted=-1;
-                lastTask=null;
-                if (director.TurnHint=="PERFECT!") label.text="PERFECT DRIFT  /  FEVER";
-                else if (director.TurnHint=="EXIT LOCKED") label.text="EXIT CONFIRMED";
-                else if (!director.Prompt) label.text="GET READY   /   WAIT FOR GREEN";
-                else if(director.TurnColor==Color.cyan) label.text="SWIPE NOW  /  PERFECT";
-                else label.SetText(director.RightExit ? "RIGHT    {0:1}s" : "LEFT    {0:1}s",
-                    Mathf.Max(0,director.RouteTime));
-                meter.color=director.TurnColor;
-                meter.rectTransform.localScale=new Vector3(Mathf.Clamp01(director.RouteTime/(director.Prompt ? HighwayActionDirector.InputDuration : 3.6f+HighwayActionDirector.InputDuration)),1,1);
-                return;
-            }
+            label.color=Color.white;
             if(chase)
             {
                 shownWanted=-1;
-                string warning=director.OnTail ? "HIJACK NOW  /  " : director.Evading ? "EVADING  /  " : "";
+                // One order at a time: with a patrol on the bumper the task can wait.
+                string warning=director.OnTail ? "HIJACK NOW!" : "";
                 if(lastTask!=director.ObjectiveText || lastWarning!=warning)
                 {
                     lastTask=director.ObjectiveText;
                     lastWarning=warning;
-                    label.text=warning+lastTask;
+                    label.text=warning.Length>0 ? warning : lastTask;
                     Changed();
                 }
             }
@@ -449,7 +443,7 @@ namespace HijackHighway.UI
                 {
                     // Rewriting identical text still dirties the TMP mesh and its Canvas.
                     shownWanted=director.Wanted;
-                    label.SetText("WANTED   {0} / 100",shownWanted);
+                    label.SetText("WANTED  {0}%",shownWanted);
                     Changed();
                 }
             }

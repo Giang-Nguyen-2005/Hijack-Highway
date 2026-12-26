@@ -1,17 +1,18 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
+using HijackHighway.Systems.Audio;
 
 namespace HijackHighway.UI
 {
     /// <summary>
     /// Everything of water and ink round Skyfang Striker in the Skin Shop, timed to her own clips: the fin wings of the dive,
-    /// the wave and the shark that leap over her as she lands, and the fin that circles her while she waits.
+    /// the wave and the shark that leap over her as she lands, and the fin that circles her while she waits. SkyfangTide.Lobby.cs has the scene of the lobby.
     /// A port of the approved Blender video (CharacterTexturing/Skyfang/scripts, r_preview.py and what it runs):
     /// plain functions of the clip frame, so nothing is stored and nothing runs outside those moments.
     /// Shapes are laid out in the Blender space of the clips: metres, z up, she faces -y. Frames are 30 a second. Colours are linear.
     /// </summary>
-    internal sealed class SkyfangTide
+    internal sealed partial class SkyfangTide
     {
         internal const string Intro="Skyfang_SelectIntro";
         /// <summary>Turn of the actor that shows her to the camera as in the video.</summary>
@@ -321,6 +322,7 @@ namespace HijackHighway.UI
 
         internal void Dispose()
         {
+            if (heard>=0) AudioService.SharkHush();
             Object.Destroy(water.mesh); Object.Destroy(veil.mesh);
             Object.Destroy(solid); Object.Destroy(ink); Object.Destroy(mist);
             if (root) Object.Destroy(root.gameObject);
@@ -328,22 +330,42 @@ namespace HijackHighway.UI
 
         Vector3 At(Transform t)=>ToDraft(root.InverseTransformPoint(t.position));
 
+        // ------------------------------------------------------------------ sounds of the entrance, at its marks
+        /// <summary>Seconds, sound, gain, pitch. Tools/Audio/skyfang_takes.py mixes the same list for listening.</summary>
+        static readonly (float at,string sound,float gain,float pitch)[] Cues={
+            (.10f,"MenuSwim",.5f,1), (.467f,"MenuFunk",1,1), (.62f,"MenuWings",.8f,1), (.80f,"MenuSwoop",.7f,1),
+            (1.667f,"MenuLand",.8f,1), (1.71f,"MenuSkid",.6f,1), (1.72f,"MenuSplash",.8f,1), (2.15f,"MenuDive",.7f,1),
+            (3.44f,"MenuSnap",1,1), (3.67f,"MenuSnap",1,1.15f) };
+        float heard=-1;
+        void Listen((float at,string sound,float gain,float pitch)[] cues,bool entrance,float t)
+        {
+            bool on=cues!=null;
+            if (!on || t<heard) heard=-1;
+            if (!on || !root.gameObject.activeInHierarchy) return;
+            if (heard<0 && entrance) AudioService.SharkStage(End/30-t);
+            foreach (var cue in cues) if (cue.at>heard && cue.at<=t) AudioService.Shark(cue.sound,cue.gain,cue.pitch);
+            heard=t;
+        }
+
         /// <summary>Call after the pose and the camera of this frame are set. clip is null while only the idle plays.</summary>
         internal void Tick(string clip,float seconds,float idleSeconds,Transform camera,bool shop)
         {
             water.Clear(); veil.Clear();
             bool entrance=shop && clip==Intro;
+            bool act=!shop && Plays(clip);
+            Listen(entrance ? Cues : act ? Score(clip) : null,entrance,seconds);
             if (!entrance) trail.Clear();
             float wait=idleSeconds*30;
-            if (entrance || shop && clip==null && wait>222 && wait<345)
+            if (act || entrance || shop && clip==null && wait>222 && wait<345)
             {
                 eye=ToDraft(root.InverseTransformPoint(camera.position));
                 eyeX=Unit(ToDraft(root.InverseTransformDirection(camera.right)));
                 eyeY=Unit(ToDraft(root.InverseTransformDirection(camera.up)));
                 eyeZ=-Unit(ToDraft(root.InverseTransformDirection(camera.forward)));
-                f=entrance ? seconds*30 : wait;
+                f=act || entrance ? seconds*30 : wait;
                 solid.SetFloat("_Clock",f);
-                if (entrance) Entrance(); else Visit();
+                young=false; plump=1;
+                if (act) Lobby(clip,seconds); else if (entrance) Entrance(); else Visit();
             }
             water.Upload(); veil.Upload();
         }
@@ -648,13 +670,19 @@ namespace HijackHighway.UI
         /// <summary>One rope of the current. Returns its number of rings; the frames stay in mid, outward, across and along.</summary>
         int Strand(float a0,float off,float size,float lag,float seed,bool foam)
         {
-            float len=Current.Length, h=Mathf.Min(Interp(f,HeadT,HeadV)*len,len)-lag, raw=Interp(f,RearT,RearV)*len-lag*.6f, r=Mathf.Max(0,raw), ln=h-r;
+            float len=Current.Length;
+            return Rope(Current,Mathf.Min(Interp(f,HeadT,HeadV)*len,len)-lag,Interp(f,RearT,RearV)*len-lag*.6f,a0,off,size,seed,foam);
+        }
+        /// <summary>Water that runs along a way, from "raw" (below 0: it still comes out of the floor) to "h".</summary>
+        int Rope(Lane way,float h,float raw,float a0,float off,float size,float seed,bool foam)
+        {
+            float len=way.Length, r=Mathf.Max(0,raw), ln=h-r;
             bool gone=raw>0;
             if (ln<.12f) return 0;
             int n=Mathf.Clamp((int)(ln*(foam ? 24 : 17)),14,MostRings), m=foam ? 29 : 17;
-            for (int i=0;i<n;i++) { far[i]=h-ln*Mathf.Pow(1-i/(n-1f),1.4f); mid[i]=Current.At(far[i]); }
+            for (int i=0;i<n;i++) { far[i]=h-ln*Mathf.Pow(1-i/(n-1f),1.4f); mid[i]=way.At(far[i]); }
             Vector3 T(int i)=>Unit(mid[Mathf.Min(n-1,i+1)]-mid[Mathf.Max(0,i-1)]);
-            for (int i=0;i<n;i++) { along[i]=T(i); var u=Current.Up(far[i]); across[i]=Unit(Cross(along[i],u)); outward[i]=Cross(across[i],along[i]); }
+            for (int i=0;i<n;i++) { along[i]=T(i); var u=way.Up(far[i]); across[i]=Unit(Cross(along[i],u)); outward[i]=Cross(across[i],along[i]); }
             for (int i=0;i<n;i++)
             {
                 float s=far[i], w=a0+s*1.5f-f*.05f, op=(.6f+.4f*Sin(s*2.3f+seed))*off*Ss(0,.3f,s);
@@ -733,13 +761,13 @@ namespace HijackHighway.UI
             for (int j=0;j<n+3;j++) { float an=(j+.5f)/(n+3)*Tau; water.Ball(at+V(Cos(an)*r,Sin(an)*r,.01f),(.055f+.035f*Dice(60+seed,j))*size*Pow(up,.6f),V(1.3f,1.2f,.8f),.006f,.05f); }
         }
         static readonly float[] DropAt={-1.9f,-1.1f,-.4f,.1f,.55f,.85f,1}, DropW={.04f,.32f,.66f,.90f,.98f,.62f,.015f};
-        void Drops(float f0,Vector3 at,Vector3 v0,int n,int seed,float r0,float life)
+        void Drops(float f0,Vector3 at,Vector3 v0,int n,int seed,float r0,float life,float spread=1)
         {
             float t=(f-f0)/30, x=(f-f0)/life;
             if (x<=0 || x>=1) return;
             for (int j=0;j<n;j++)
             {
-                var v=v0+V((Dice(seed,j*4)*2-1)*.9f,(Dice(seed,j*4+1)*2-1)*.7f,(Dice(seed,j*4+2)*2-1)*.6f);
+                var v=v0+V((Dice(seed,j*4)*2-1)*.9f,(Dice(seed,j*4+1)*2-1)*.7f,(Dice(seed,j*4+2)*2-1)*.6f)*spread;
                 var p=at+v*t+V(0,0,-4.9f*t*t);
                 float r=r0*(.55f+.7f*Dice(seed,j*4+3))*(1-x*x*x);
                 if (p.z<=r || r<=.004f) continue;
@@ -831,20 +859,25 @@ namespace HijackHighway.UI
         const int Stations=13;
         readonly Vector3[] spine=new Vector3[Stations+1], fwd=new Vector3[Stations], lat=new Vector3[Stations], top=new Vector3[Stations], lift=new Vector3[Stations+1];
         float size;
-        void Shark(Lane path,float s0,float length,float deep,float roll)
+        float calm=1;                                                // how much his body swings
+        void Shark(Lane path,float s0,float length,float deep,float roll,float rock=.12f)
         {
             size=length;
             for (int q=0;q<=Stations;q++)
             {
-                float a=q<Stations ? Along[q] : 1.08f, s=s0-a*length, w=length*.055f*(.25f+1.9f*Mathf.Pow(a,1.4f));
+                float a=q<Stations ? Along[q] : 1.08f, s=s0-a*length, w=length*.055f*(.25f+1.9f*Mathf.Pow(a,1.4f))*calm;
                 var u=path.Up(s); var d=Unit(path.At(s+.02f)-path.At(s-.02f)); var sd=Unit(Cross(u,d));
                 spine[q]=path.At(s)+V(0,0,deep)+u*(Sin(f*.42f-a*5.2f)*w*.75f)+sd*(Sin(f*.42f-a*5.2f+1.2f)*w);
                 lift[q]=u;
             }
+            Frames(roll,rock);
+        }
+        void Frames(float roll,float rock)
+        {
             for (int q=0;q<Stations;q++)
             {
                 var d=Unit(spine[Mathf.Max(0,q-1)]-spine[q+1]); var sd=Unit(Cross(lift[q],d)); var u=Cross(d,sd);
-                float r=roll+.12f*Sin(f*.21f-Along[q]*2);
+                float r=roll+rock*Sin(f*.21f-Along[q]*2);
                 fwd[q]=d; lat[q]=sd*Cos(r)+u*Sin(r); top[q]=u*Cos(r)-sd*Sin(r);
             }
         }
@@ -855,7 +888,7 @@ namespace HijackHighway.UI
             d=Unit(Vector3.LerpUnclamped(fwd[q],fwd[q+1],x)); s=Unit(Vector3.LerpUnclamped(lat[q],lat[q+1],x)); u=Unit(Vector3.LerpUnclamped(top[q],top[q+1],x));
             return Vector3.LerpUnclamped(spine[q],spine[q+1],x);
         }
-        Vector3 Inside(float a,float s,float h) { var p=Section(a,out _,out var sd,out var u); return p+(sd*s+u*h)*size; }
+        Vector3 Inside(float a,float s,float h) { var p=Section(a,out _,out var sd,out var u); return p+(sd*s+u*h)*(size*plump*(young ? 1+1.1f*Mathf.Exp(-a*a*110)*Ss(-.012f,.045f,a) : 1)); }
         Vector3 Skin(float a,float an,float k=1)
         {
             float sn=Sin(an);
@@ -916,6 +949,11 @@ namespace HijackHighway.UI
                     grid[i*nv+j]=r0+(r1-r0)*(v*ch)+(o*(span*(u-.16f*u*v*(1-u)))-d*(sweep*Mathf.Pow(u,1.45f)-.16f*v*Sin(u*Pi)*span*.25f)+nr*flow)*size-rag*(tag*span*size*Mathf.Pow(v,6));
                 }
             }
+            Blade(nu,nv,nr,r1-r0,small);
+        }
+        /// <summary>The fin whose sheet lies in grid, given a thickness, two faces and an outline.</summary>
+        void Blade(int nu,int nv,Vector3 nr,Vector3 chord,bool small)
+        {
             for (int face=1;face>=-1;face-=2)
             {
                 int first=water.Count;
@@ -927,7 +965,7 @@ namespace HijackHighway.UI
                         float v=j/(nv-1f), th=(small ? .012f : .030f)*size*Pow(Sin(Mathf.Pow(v,.7f)*Pi),.8f)*Pow(1-u,.6f)+.0008f;
                         // Round the shade over the thickness: the sheet's own normal, leaning to the rim it is near.
                         var q=GridNormal(i,j,nu,nv,false); if (Vector3.Dot(q,nr)*face<0) q=-q;
-                        water.Add(grid[i*nv+j]+nr*(th*face),Unit(q+Unit(r1-r0)*((v-.5f)*.55f)),WBlue,new Vector4(small ? 7 : 4,u,v,0));
+                        water.Add(grid[i*nv+j]+nr*(th*face),Unit(q+Unit(chord)*((v-.5f)*.55f)),WBlue,new Vector4(small ? 7 : 4,u,v,0));
                     }
                 }
                 water.Sheet(first,nu,nv,false,false);
@@ -947,12 +985,20 @@ namespace HijackHighway.UI
             float up=Ss(224,236,f)*(1-Ss(330,343,f));
             if (up<.02f) return;
             float angle=Mathf.Lerp(112,-262,Mathf.Clamp01((f-226)/118))*Mathf.Deg2Rad, s0=Round.Length*(RoundFrom-angle)/(RoundFrom-RoundTo);
-            Shark(Round,s0,Little,-.085f-.30f*(1-up),0);
+            Prowl(Round,s0,Little,up);
+        }
+        /// <summary>Only his fins above the floor. s0: his nose on the way, up: 0 sunk .. 1.</summary>
+        void Prowl(Lane way,float s0,float length,float up)
+        {
+            Shark(way,s0,length,(-.115f-.41f*(1-up))*length,0);
             SharkFin(.26f,.60f,0,.078f,0,1,.40f,.25f,.4f);
             SharkFin(.86f,.99f,0,0,0,1,.27f,.16f,0);
-
+            Wash(way,s0,length,up,1);
+        }
+        void Wash(Lane way,float s0,float length,float up,float broad)
+        {
             const int N=32;                                          // the floor turns to water just around him
-            for (int i=0;i<N;i++) { float a=Mathf.Lerp(-.10f,1.06f,i/(N-1f)); bed[i]=Round.At(s0-a*Little); bedW[i]=Little*Interp(a,PoolT,PoolW)*Pow(up,.7f)*.80f*(1+.04f*Sin(a*9-f*.7f)); }
+            for (int i=0;i<N;i++) { float a=Mathf.Lerp(-.10f,1.06f,i/(N-1f)); bed[i]=way.At(s0-a*length); bedW[i]=length*Interp(a,PoolT,PoolW)*Pow(up,.7f)*.80f*broad*(1+.04f*Sin(a*9-f*.7f)); }
             for (int ring=0;ring<4;ring++)
             {
                 float e=ring==0 ? .026f : ring==1 ? .019f : ring==2 ? 0 : -.030f;
@@ -975,17 +1021,17 @@ namespace HijackHighway.UI
                 {
                     for (int i=0;i<24;i++)
                     {
-                        float t=i/23f, at=s0-Little*(.32f+1.15f*t), w=.0125f*up*Pow(1-t,.7f)*Mathf.Clamp01(.55f+.6f*Sin(t*15+s0*9+s)-.5f*t)*Mathf.Min(1,t*8);
-                        var d=Unit(Round.At(at-.02f)-Round.At(at+.02f));
-                        line[i]=Round.At(at)+V(-d.y,d.x,0)*(s*Little*(.17f+.17f*t)); wide[i]=pass==0 ? w+.004f*Mathf.Min(1,w/.004f) : w;
+                        float t=i/23f, at=s0-length*(.32f+1.15f*t), w=.0125f*up*Pow(1-t,.7f)*Mathf.Clamp01(.55f+.6f*Sin(t*15+s0*9+s)-.5f*t)*Mathf.Min(1,t*8);
+                        var d=Unit(way.At(at-.02f)-way.At(at+.02f));
+                        line[i]=way.At(at)+V(-d.y,d.x,0)*(s*length*(.17f+.17f*t)*broad); wide[i]=pass==0 ? w+.004f*Mathf.Min(1,w/.004f) : w;
                     }
                     Flat(water,24,pass==0 ? Ink : Foam,pass==0 ? .0045f : .0065f);
                 }
             for (int fin=0;fin<2;fin++)                              // foam where the fins cut the surface
                 for (int j=0;j<7;j++)
                 {
-                    float hh=fin==0 ? 1 : .6f, a=(fin==0 ? .36f : .93f)+(j-2.6f)*.042f*hh; var d=Unit(Round.At(s0-a*Little-.02f)-Round.At(s0-a*Little+.02f));
-                    water.Ball(Round.At(s0-a*Little)+V(-d.y,d.x,0)*(j%2==1 ? .012f : -.012f)+V(0,0,.006f),(.020f-.0018f*j)*up*hh*(1+.2f*Sin(f*.9f+j*2)),V(1.2f,1.2f,.8f),.004f,.02f);
+                    float hh=fin==0 ? 1 : .6f, a=(fin==0 ? .36f : .93f)+(j-2.6f)*.042f*hh; var d=Unit(way.At(s0-a*length-.02f)-way.At(s0-a*length+.02f));
+                    water.Ball(way.At(s0-a*length)+V(-d.y,d.x,0)*(j%2==1 ? .012f : -.012f)+V(0,0,.006f),(.020f-.0018f*j)*up*hh*(1+.2f*Sin(f*.9f+j*2)),V(1.2f,1.2f,.8f),.004f,.02f);
                 }
         }
         readonly Vector3[] bed=new Vector3[32];

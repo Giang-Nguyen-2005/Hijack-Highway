@@ -4,314 +4,406 @@ using HijackHighway.Gameplay.Managers;
 using HijackHighway.Gameplay.Player;
 using HijackHighway.Gameplay.Player.PlayerFSM;
 using HijackHighway.Gameplay.Vehicles;
+using HijackHighway.Systems.Audio;
 using HijackHighway.Systems.Save;
-using TMPro;
 using UnityEngine;
-using UnityEngine.UI;
+using Hand = HijackHighway.UI.CoachView.Hand;
+using Mark = HijackHighway.UI.CoachView.Mark;
+using Word = HijackHighway.UI.CoachView.Word;
 
 namespace HijackHighway.UI
 {
+    // What the coach says. The first drive teaches steer, jump and hijack one by one (FirstDrive holds the road still
+    // for it). Everything else is taught where it first turns up: the game slows down, one gesture, one short line.
     public partial class HUDView
     {
-        private float focusTime, focusRate = 1f;
-        private int focusStage;
-        private void Focus(int stage, float rate, float seconds)
+        private CoachView coach;
+        private bool guiding, drivingLesson;
+        private float focusRate = 1f, lessonAge, praise, nextCoachAt;
+        private int lesson, lastStep;       // a hint bit of ScoreManager, or one of these moments with a road skill
+        private const int TruckAhead = -1, SkillArmed = -2, SkillFlight = -3, Finale = -4;
+
+        private void StartCoach()
         {
-            if (stage != focusStage) { focusStage = stage; focusTime = 0f; }
-            focusTime += HudDelta;
-            if (focusTime < seconds && guideClock < 35f) focusRate = rate;
+            guiding = drivingLesson = false;
+            praise = lessonAge = 0f;
+            lesson = lastStep = 0;
+            nextCoachAt = hudClock + 2f;
+            nextMap = -1;
+            speedUntil = 0f;
+            shownCue = HighwayActionDirector.FinaleCue.None;
+            ready?.Reset();
+            hunt?.Reset();
         }
-        private TextMeshProUGUI ftueHintText;
 
-        private enum GuideMotion { Tap, Drag, Release, Target }
-        private RawImage gesture, guideLock;
-        private readonly Image[] guideSteps = new Image[3];
-        private int shownStep;
-        private GuideMotion lastMotion;
-        private float gestureStart;
-        private TextMeshProUGUI guideArrow;
-        private readonly Texture2D[] guideSheets = new Texture2D[4];
-        private Camera guideCamera;
-        private float guideClock, holdStart;
-        private bool trackingDrag, steered;
-        private float nextCoachAt;
-
-        // One short tip in the existing status strip. No new overlays or time scaling.
-        private void CoachAfterCatch(HighwayActionDirector director)
+        /// False while there is nothing to teach.
+        private bool Teach(HighwayActionDirector director)
         {
-            if (!scoreManager || !scoreManager.Coaching || !playerController ||
-                playerController.CurrentState != playerController.RidingState ||
-                director?.JunctionLive == true || director?.Prompt == true ||
-                hudClock < actionUntil || hudClock < messageUntil ||
-                pendingNotice.Text != null || ftueHintText.transform.parent.gameObject.activeSelf) return;
-
-            var ride = playerController.CurrentVehicle;
-            if (!ride || !ride.IsOperational || ride.IsRampAirborne || !ride.IsPlayerHijacked) return;
-            if (currentFuelPercent > 0f && currentFuelPercent <= .38f &&
-                !CasualUpgradeHelper.HoldFuel && scoreManager.NeedsHint(ScoreManager.FuelTip))
+            coach.Clear();
+            focusRate = 1f;
+            if (!playerController || !scoreManager) return false;
+            if (FirstDrive.Active)
             {
-                Tip(ScoreManager.FuelTip, "LOW FUEL! HIJACK ANOTHER CAR");
-                return;
+                drivingLesson = true;
+                TeachDriving(FirstDrive.Live);
+                return true;
             }
-            if (hudClock < nextCoachAt || currentFuelPercent < .55f) return;
-            if (ScoreManager.AutoSkillsOpen && scoreManager.NeedsHint(ScoreManager.SkillTip))
-                Tip(ScoreManager.SkillTip, "HIJACK TO CHARGE\nAUTO SKILL AT 100%");
-            else if (scoreManager.CoachingMetric == MissionMetric.NearMisses &&
-                     scoreManager.NeedsHint(ScoreManager.NearMissTip))
-                Tip(ScoreManager.NearMissTip, "PASS CLOSE WITHOUT HITTING");
-            else if (scoreManager.CoachingMetric == MissionMetric.BestChain &&
-                     scoreManager.NeedsHint(ScoreManager.ChainTip))
-                Tip(ScoreManager.ChainTip, "HIJACK AGAIN BEFORE THE CHAIN ENDS");
+            if (praise > 0f)
+            {
+                praise -= HudDelta;
+                coach.Say("YOU GOT IT!");
+                coach.Steps(4, 1f);
+                return true;
+            }
+            int now = PickLesson(director);
+            if (now != lesson) { lesson = now; lessonAge = 0f; }
+            if (now == 0) return false;
+            lessonAge += HudDelta;
+            return true;
         }
 
-        private void Tip(int bit, string text)
+        private bool Held => playerController.InputService?.IsHoldingTouch == true;
+
+        private void TeachDriving(FirstDrive drive)
         {
-            Notify(text, UIManager.Gold, NoticePriority.Coach, 2.1f);
-            scoreManager.MarkHint(bit);
-            nextCoachAt = hudClock + 9f;
+            int step = (int)drive.Now + 1;
+            if (step > lastStep && lastStep > 0) PlayClick();
+            lastStep = step;
+            coach.Steps(step, drive.Now == FirstDrive.Step.Steer ? drive.Progress : 0f);
+            switch (drive.Now)
+            {
+                case FirstDrive.Step.Steer:
+                    coach.Say("DRAG TO STEER", Hand.Drag);
+                    coach.Lead(playerController.transform, drive.Side);
+                    break;
+                case FirstDrive.Step.Jump when !drive.LinedUp:
+                    coach.Say("FOLLOW THAT CAR", Mathf.Abs(drive.Side) > 1.8f ? Hand.Drag : Hand.None);
+                    coach.Lead(playerController.transform, drive.Side);
+                    coach.Point(drive.Target, Mark.Corners);
+                    break;
+                case FirstDrive.Step.Jump:
+                    focusRate = .07f;
+                    if (Held) coach.Say("RELEASE TO JUMP", Hand.Release);
+                    else coach.Say("HOLD, THEN RELEASE", Hand.Hold);
+                    coach.Point(drive.Target, Mark.Corners);
+                    break;
+                default:
+                    if (playerController.JumpingState.IsDivingToTarget) { coach.Say("TAP TO HIJACK"); break; }
+                    coach.Say("TAP TO HIJACK", drive.InRing ? Hand.Tap : Hand.None);
+                    if (!drive.InRing) break;
+                    focusRate = .05f;
+                    coach.Point(drive.Target, Mark.Ring);
+                    break;
+            }
         }
 
-
-        private void GuideCatch(CatchFeedback feedback)
+        private void Caught(CatchFeedback feedback)
         {
             chaseHud?.Land(feedback.Perfect);
-            if (ftueHintText == null || !ftueHintText.transform.parent.gameObject.activeSelf) return;
-            ftueHintText.transform.parent.gameObject.SetActive(false);
-            GameSessionManager.Instance?.SetGuideSpeed(1f);
+            if (!drivingLesson) { scoreManager?.MarkHint(ScoreManager.CatchLesson); return; }
+            drivingLesson = false;
+            praise = 1.5f;
             nextCoachAt = hudClock + 5f;
-            Notify("FIRST HIJACK!  /  FRESH TANK", UIManager.Ice, NoticePriority.Goal, 1.65f);
-            if (ServiceLocator.TryGet<ISaveService>(out var save) && save is JsonSaveService jsonSave)
-            {
-                jsonSave.Data.tutorialCompleted = true;
-                // LandCatch records the score before notifying this view.
-                if (ScoreManager.Instance) ScoreManager.Instance.Checkpoint();
-                else jsonSave.SaveAll();
-            }
+            if (!ServiceLocator.TryGet<ISaveService>(out var save) || !(save is JsonSaveService json)) return;
+            json.Data.tutorialCompleted = true;
+            // LandCatch records the score before notifying this view.
+            if (ScoreManager.Instance) ScoreManager.Instance.Checkpoint();
+            else json.SaveAll();
         }
 
-        private void InitFTUEIfFirstRun()
+        private void ExitResolved(int grade)
         {
-            steered = trackingDrag = false;
-            nextCoachAt = hudClock + 2f;
-            guideClock = nextGuideScan = focusTime = 0f;
-            focusStage = 0;
-            guideVehicle = null;
-            bool done = false;
-            if (ServiceLocator.TryGet<ISaveService>(out var save) && save is JsonSaveService jsonSave)
+            if (grade > 0) scoreManager?.MarkHint(ScoreManager.ExitLesson);
+        }
+
+        // ---------------------------------------------------------------- things that turn up later
+
+        /// Says the line for this moment and returns its number, 0 for none.
+        private int PickLesson(HighwayActionDirector director)
+        {
+            if (director && director.Prompt && !scoreManager.Knows(ScoreManager.ExitLesson))
             {
-                done = jsonSave.Data.tutorialCompleted;
+                focusRate = .2f;
+                bool right = director.ExitSide > 0;
+                coach.Say(right ? "SWIPE RIGHT!" : "SWIPE LEFT!", right ? Hand.SwipeRight : Hand.SwipeLeft);
+                return ScoreManager.ExitLesson;
             }
+            if (director && director.JunctionLive) return 0;
+            var jump = playerController.JumpingState;
+            if (director && (director.FinaleOn || director.Cue != HighwayActionDirector.FinaleCue.None)) return SayFinale(director, jump);
+            shownCue = HighwayActionDirector.FinaleCue.None;
+            var skills = playerController.Traffic ? playerController.Traffic.Skills : null;
+            if (playerController.CurrentState == jump) return skills != null && skills.New ? TeachFlight(jump) : TeachCatch(jump);
 
-            if (ftueHintText == null) return;
-            GameObject bannerObj = ftueHintText.transform.parent.gameObject;
+            var ride = playerController.CurrentVehicle;
+            if (playerController.CurrentState != playerController.RidingState || !ride || !ride.IsOperational ||
+                !ride.IsPlayerHijacked || ride.IsRampAirborne) return 0;
+            if (skills != null && skills.New && skills.Armed != RoadSkills.Skill.None) return TeachRelease(skills.Armed);
+            int load = skills != null && skills.Truck ? TeachTruck(skills.Truck, ride) : 0;
+            if (load != 0) return load;
+            if (lesson == 0 && (hudClock < actionUntil || director && director.Prompt)) return 0;
+            int now = TeachNewCar(ride);
+            if (now == 0) now = TeachFuel(ride);
+            if (now == 0) now = Tips();
+            return now;
+        }
 
-            if (!done)
+        /// The first hijack after the first drive is still helped along. From the next one on the player is alone.
+        private int TeachCatch(SlowMoJumpingState jump)
+        {
+            var car = jump.CatchArmed ? jump.CurrentCatchCandidate : null;
+            if (!car || scoreManager.Knows(ScoreManager.CatchLesson) || !ScoreManager.LearningSkills) return 0;
+            focusRate = .3f;
+            coach.Say("TAP TO HIJACK", Hand.Tap);
+            coach.Point(car, Mark.Ring);
+            return ScoreManager.CatchLesson;
+        }
+
+        private BaseVehicle shownTruck;
+        private int trucks;
+
+        /// The first trucks with a skill in the bed, until one is stolen.
+        private int TeachTruck(BaseVehicle truck, BaseVehicle ride)
+        {
+            if (scoreManager.Knows(ScoreManager.TruckLesson)) return 0;
+            Vector3 gap = truck.transform.position - ride.transform.position;
+            if (gap.z < 4f || gap.z > 50f) return 0;
+            if (truck != shownTruck)
             {
-                bannerObj.SetActive(true);
-                trackingDrag = false;
-                ftueHintText.text = "HOLD TO DRIVE";
-                ftueHintText.enableAutoSizing = true;
-                ftueHintText.fontSizeMin = 32;
-                ftueHintText.fontSizeMax = 52;
-                if (gesture == null)
-                {
-                    gesture = new GameObject("Gesture",typeof(RectTransform),typeof(RawImage)).GetComponent<RawImage>();
-                    gesture.transform.SetParent(safeHudContainer,false);
-                    gesture.rectTransform.sizeDelta = Vector2.one * 230f;
-                    gesture.raycastTarget = false;
-                    gesture.enabled = false;
-                    guideLock = new GameObject("Catch brackets",typeof(RectTransform),typeof(RawImage)).GetComponent<RawImage>();
-                    guideLock.transform.SetParent(safeHudContainer,false);
-                    guideLock.rectTransform.sizeDelta = Vector2.one*184f;
-                    guideLock.raycastTarget=false;
-                    guideLock.enabled=false;
-                    guideArrow = UIStyleHelper.CreateArcadeLabel(safeHudContainer,"Coach","",46,
-                        Color.white,Vector2.zero,new Vector2(168,88),sharedFont);
-                    guideArrow.raycastTarget = false;
-                    guideArrow.enabled = false;
-                    for (int i=0;i<guideSheets.Length;i++)
-                        guideSheets[i] = Resources.Load<Texture2D>("UI/Tutorial/" + (GuideMotion)i);
-                }
-                ftueHintText.color = Color.white;
+                shownTruck = truck;
+                if (++trucks > 3) { scoreManager.MarkHint(ScoreManager.TruckLesson); return 0; }
+            }
+            bool near = Mathf.Abs(gap.x) < 2.2f && gap.z < 19f && playerController.RidingState.IsJumpReady;
+            if (lesson != TruckAhead || lessonAge < 1.6f || near) focusRate = near ? .3f : .5f;
+            if (near) coach.Say(Held ? "RELEASE TO JUMP" : "TAP TO JUMP", Held ? Hand.Release : Hand.Tap);
+            else coach.Say("STEAL THIS TRUCK", Mathf.Abs(gap.x) > 1.8f ? Hand.Drag : Hand.None);
+            coach.Point(truck, Mark.Corners);
+            coach.Lead(playerController.transform, gap.x);
+            return TruckAhead;
+        }
+
+        private int TeachRelease(RoadSkills.Skill skill)
+        {
+            if (playerController.RidingState.IsJumpReady && (lesson != SkillArmed || lessonAge < 3f)) focusRate = .3f;
+            string what = skill == RoadSkills.Skill.Bounce ? "BOUNCE" : skill == RoadSkills.Skill.Wings ? "FLY" : "SWING";
+            coach.Say((Held ? "RELEASE TO " : "TAP TO ") + what, Held ? Hand.Release : Hand.Tap);
+            return SkillArmed;
+        }
+
+        private int TeachFlight(SlowMoJumpingState jump)
+        {
+            if (jump.IsRush || jump.IsSkyfangFlight || jump.IsDivingToTarget) return 0;
+            if (jump.IsSwinging && !jump.FinalDrop)
+            {
+                if (jump.InPerfectWindow) coach.Say(Held ? "LET GO!" : "TAP!", Held ? Hand.Release : Hand.Tap);
+                else if (jump.SkyCast) coach.Say(Held ? "LET GO ON GOLD" : "HOLD ON", Held ? Hand.None : Hand.Hold);
+                else coach.Say("HOLD TO HOOK", Hand.Hold);
+                return SkillFlight;
+            }
+            if (!jump.HasWings && !jump.FinalDrop) return 0;
+            // First a moment to feel the glide, then the landing.
+            var car = jump.GlideSeconds < (jump.HasWings ? .8f : .45f) ? null : jump.CurrentCatchCandidate;
+            if (car)
+            {
+                focusRate = .45f;
+                coach.Say(Held ? "LET GO TO LAND" : "TAP TO LAND", Held ? Hand.Release : Hand.Tap);
+                coach.Point(car, Mark.Ring);
             }
             else
             {
-                if (gesture != null) guideLock.enabled = gesture.enabled = guideArrow.enabled = false;
-                bannerObj.SetActive(false);
+                focusRate = .8f;
+                coach.Say(Held ? "DRAG OVER A CAR" : "HOLD AND DRAG", Hand.Drag);
             }
+            return SkillFlight;
         }
 
-        private BaseVehicle guideVehicle;
-        private int guideVersion;
-        private float nextGuideScan;
+        private float nextTagScan;
+        private RodeoCaptureTag newCar, shownCar;
+        private int newCars;
 
-        private bool ValidGuideVehicle(BaseVehicle v, Vector3 origin)
+        private int nextMap = -1;
+        private float mapUntil, speedUntil;
+
+        private void EnterMap(int number, string title, int coins)
         {
-            if (v == null || !v.isActiveAndEnabled || !v.CanBeHijacked || v.IsPlayerHijacked ||
-                v.IsRampAirborne || v == playerController.CurrentVehicle) return false;
-            Vector3 d = v.transform.position - origin;
-            return d.z >= 5f && d.z <= GameConstants.CONE_SWEEP_RADIUS_METERS && Mathf.Abs(d.x) <= 5.2f;
+            nextMap = HighwayZoneDirector.ThemeAt(number - 1);
+            mapUntil = hudClock + 6f;
         }
 
-        private BaseVehicle GuideTarget()
+        /// The strip with the picture of the new place, as soon as both wheels are on the road.
+        private void ShowMap(HighwayActionDirector director)
         {
-            var traffic = playerController.Traffic?.Vehicles;
-            if (traffic == null) return null;
-            var origin = playerController.transform.position;
-            bool retained = ValidGuideVehicle(guideVehicle, origin) && guideVehicle.SpawnVersion == guideVersion;
-            if (guideClock < nextGuideScan && (retained || guideVehicle == null)) return guideVehicle;
-            nextGuideScan = guideClock + .1f;
+            if (nextMap < 0) return;
+            if (hudClock > mapUntil) { nextMap = -1; return; }
+            if (playerController.CurrentState == playerController.JumpingState ||
+                director && (director.JunctionLive || director.Prompt || director.FinaleOn)) return;
+            cutIns.EnterMap(nextMap);
+            nextMap = -1;
+            speedUntil = hudClock + 1.8f;
+            if (ServiceLocator.TryGet<IAudioService>(out var audio) && audio.IsSFXEnabled) audio.PlayStampImpact();
+        }
+
+        private HighwayActionDirector.FinaleCue shownCue;
+
+        /// The closing event of a map speaks here too: it is the one thing to look at while it runs.
+        private int SayFinale(HighwayActionDirector director, SlowMoJumpingState jump)
+        {
+            var truck = director.FinaleTruck;
+            var cue = director.Cue;
+            bool fresh = cue != shownCue;
+            shownCue = cue;
+            switch (cue)
+            {
+                case HighwayActionDirector.FinaleCue.Chase:
+                    if (fresh) cutIns.StartShow(director.FinaleTheme);
+                    break;
+                case HighwayActionDirector.FinaleCue.Won:
+                    if (fresh) cutIns.WinShow(director.FinaleTheme, director.FinalePrize);
+                    break;
+                case HighwayActionDirector.FinaleCue.Lost:
+                    coach.Shout(Word.Lost);
+                    break;
+                case HighwayActionDirector.FinaleCue.Jump when truck:
+                    Vector3 roof = truck.RoofPivot ? truck.RoofPivot.position : truck.transform.position + Vector3.up * 3f;
+                    if (playerController.CurrentState == jump)
+                    {
+                        if (!jump.CatchArmed || jump.CurrentCatchCandidate != truck) { coach.Arrow(roof); break; }
+                        coach.Shout(Word.Tap, roof);
+                        coach.Show(Hand.Tap);
+                        coach.Point(truck, Mark.Ring);
+                        break;
+                    }
+                    float aside = truck.transform.position.x - playerController.transform.position.x;
+                    if (Mathf.Abs(aside) < 2.2f)
+                    {
+                        coach.Shout(Word.Jump, roof);
+                        coach.Show(Held ? Hand.Release : Hand.Tap);
+                        break;
+                    }
+                    coach.Arrow(roof);
+                    coach.Show(Hand.Drag);
+                    coach.Lead(playerController.transform, aside);
+                    break;
+            }
+            if (director.FinaleLine != null)
+            {
+                coach.Say(director.FinaleLine);
+                int done = (int)director.FinaleSteps;
+                if (!director.FinaleLine.EndsWith("GAP")) coach.Steps(done + 1, director.FinaleSteps - done);
+            }
+            return Finale;
+        }
+
+        private int TeachNewCar(BaseVehicle ride)
+        {
+            if (scoreManager.Knows(ScoreManager.NewCarLesson)) return 0;
+            if (ride.TryGetComponent<RodeoCaptureTag>(out var own) && own.IsCaptured)
+            {
+                // The card at the side counts it, so there is nothing more to say.
+                scoreManager.MarkHint(ScoreManager.NewCarLesson);
+                return 0;
+            }
+            if (hudClock >= nextTagScan)
+            {
+                nextTagScan = hudClock + .25f;
+                newCar = null;
+                foreach (var car in playerController.Traffic.Vehicles)
+                    if (car && car.isActiveAndEnabled && car.TryGetComponent<RodeoCaptureTag>(out var tag) && tag.IsActiveCaptureTarget)
+                        newCar = tag;
+            }
+            if (!newCar || !newCar.IsActiveCaptureTarget) return 0;
+            Vector3 gap = newCar.transform.position - ride.transform.position;
+            if (gap.z < 4f || gap.z > 46f) return 0;
+            if (newCar != shownCar)
+            {
+                // Three are enough for someone who does not care for them.
+                shownCar = newCar;
+                if (++newCars > 3) { scoreManager.MarkHint(ScoreManager.NewCarLesson); return 0; }
+            }
+            if (lesson != ScoreManager.NewCarLesson || lessonAge < 1.6f) focusRate = .5f;
+            coach.Say("NEW CAR! STEAL IT");
+            coach.Point(newCar.GetComponent<BaseVehicle>(), Mark.Corners);
+            coach.Lead(playerController.transform, gap.x);
+            return ScoreManager.NewCarLesson;
+        }
+
+        private BaseVehicle fuelCar;
+        private bool fuelJump;
+
+        private int TeachFuel(BaseVehicle ride)
+        {
+            const int fuel = ScoreManager.FuelTip;
+            if (currentFuelPercent <= 0f || currentFuelPercent > .38f || CasualUpgradeHelper.HoldFuel ||
+                !playerController.RidingState.IsJumpReady) return 0;
+            if (lesson != fuel ? scoreManager.Knows(fuel) : lessonAge > 7f) return 0;
+            if (lesson == fuel && lessonAge > 1.5f) scoreManager.MarkHint(fuel);
+            // The car and the line stay once they are chosen, or both would flicker while the thumb moves.
+            if (lesson != fuel) { fuelCar = null; fuelJump = false; }
+            if (!IsRoof(fuelCar, 3f, 44f, 6f)) fuelCar = NextRoof();
+            Vector3 gap = fuelCar ? fuelCar.transform.position - ride.transform.position : Vector3.zero;
+            fuelJump = fuelCar && Mathf.Abs(gap.x) < (fuelJump ? 3.2f : 2.2f) && gap.z < (fuelJump ? 20f : 18f);
+            if (fuelJump)
+            {
+                if (lesson != fuel || lessonAge < 3f) focusRate = .3f;
+                coach.Say(Held ? "LOW FUEL! RELEASE" : "LOW FUEL! TAP", Held ? Hand.Release : Hand.Tap);
+            }
+            else coach.Say("LOW FUEL! FOLLOW A CAR");
+            coach.Point(fuelCar, Mark.Corners);
+            coach.Lead(playerController.transform, gap.x);
+            return fuel;
+        }
+
+        /// Whether this car can be landed on and lies this far ahead and not farther to the side.
+        private bool IsRoof(BaseVehicle car, float near, float far, float aside)
+        {
+            if (!car || !car.isActiveAndEnabled || !car.CanBeHijacked || car.IsPlayerHijacked || car.IsRampAirborne) return false;
+            Vector3 gap = car.transform.position - playerController.transform.position;
+            return gap.z > near && gap.z < far && Mathf.Abs(gap.x) < aside;
+        }
+
+        /// The car ahead that is easiest to land on.
+        private BaseVehicle NextRoof()
+        {
             BaseVehicle best = null;
             float cost = float.MaxValue;
-            for (int i=0;i<traffic.Count;i++)
+            var from = playerController.transform.position;
+            foreach (var car in playerController.Traffic.Vehicles)
             {
-                var v = traffic[i];
-                if (!ValidGuideVehicle(v, origin)) continue;
-                Vector3 d = v.transform.position-origin;
-                float weight = Mathf.Abs(d.z-14f)+Mathf.Abs(d.x)*2f;
-                if (Mathf.Abs(d.x) > 2.6f) weight += 4f;
-                if (retained && v == guideVehicle) weight -= 3f;
-                if (weight < cost) { cost = weight; best = v; }
+                if (!IsRoof(car, 6f, 40f, 5.2f)) continue;
+                Vector3 gap = car.transform.position - from;
+                float weight = Mathf.Abs(gap.z - 13f) + Mathf.Abs(gap.x) * 2f;
+                if (weight < cost) { best = car; cost = weight; }
             }
-            guideVehicle = best;
-            if (best != null) guideVersion = best.SpawnVersion;
             return best;
         }
 
-        internal static Rect TutorialFrame(float seconds)
+        private static string TipLine(int tip) => tip switch
         {
-            int f = (int)(seconds * 16f) % 16;
-            const float inset = .5f / 512f;
-            return new Rect((f%4)*.25f+inset,(3-f/4)*.25f+inset,.25f-2*inset,.25f-2*inset);
-        }
+            ScoreManager.SkillTip => "HIJACKS CHARGE YOUR SKILL",
+            ScoreManager.NearMissTip => "PASS CLOSE FOR A BONUS",
+            ScoreManager.ChainTip => "HIJACK FAST TO KEEP THE CHAIN",
+            _ => null
+        };
 
-        private void GuideAt(GuideMotion motion,BaseVehicle target = null)
+        // Short tips without a gesture. They wait for a quiet moment.
+        private int Tips()
         {
-            Vector2 point = new Vector2(0,-safeHudContainer.rect.height*.12f);
-            if (target != null)
+            int tip = lesson;
+            if (TipLine(tip) != null)
             {
-                if (guideCamera == null) guideCamera = Camera.main;
-                if (guideCamera == null) return;
-                var p = guideCamera.WorldToScreenPoint(target.RoofPivot.position);
-                var canvas = ftueHintText.canvas;
-                if (p.z<=0 || canvas==null || !RectTransformUtility.ScreenPointToLocalPointInRectangle(
-                    safeHudContainer,p,canvas.renderMode==RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera,
-                    out point)) return;
-                if (!safeHudContainer.rect.Contains(point)) return;
-            }
-            if (motion!=lastMotion) { lastMotion=motion; gestureStart=guideClock; }
-            if (target && motion!=GuideMotion.Target && guideSheets[(int)GuideMotion.Target])
-            {
-                guideLock.texture=guideSheets[(int)GuideMotion.Target];
-                guideLock.uvRect=TutorialFrame(guideClock);
-                guideLock.rectTransform.anchoredPosition=point;
-                showLock = true;
-                // Keep the car and landing ring visible. The gesture can be performed anywhere.
-                point.x += point.x>0 ? -172f : 172f;
-                point.y = Mathf.Clamp(point.y-92f,safeHudContainer.rect.yMin+345,safeHudContainer.rect.yMax-245);
-            }
-            float pulse = Mathf.Sin(guideClock*6.28f);
-            var sheet = guideSheets[(int)motion];
-            if (sheet != null)
-            {
-                gesture.rectTransform.sizeDelta = Vector2.one*(target ? 174f : 218f);
-                gesture.texture = sheet;
-                gesture.uvRect = TutorialFrame(guideClock-gestureStart);
-                gesture.rectTransform.anchoredPosition = point;
-                showGesture = true;
-                return;
-            }
-            // Lightweight cue until the optional gesture sheets are imported.
-            if (target != null) point.y += 91f;
-            if (motion == GuideMotion.Drag && !target) point.x += pulse*62f;
-            else point.y += pulse*10f;
-            guideArrow.rectTransform.anchoredPosition = point;
-            guideArrow.color = Color.white;
-            guideArrow.text = motion==GuideMotion.Drag ? "<  >" : motion==GuideMotion.Release ? "^" :
-                motion==GuideMotion.Target ? "V" : "TAP";
-            showArrow = true;
-        }
-
-        private void ShowStep(int step)
-        {
-            if (shownStep==step) return;
-            shownStep=step;
-            for(int i=0;i<guideSteps.Length;i++)
-                guideSteps[i].color=i+1==step ? UIManager.Gold : i+1<step ? UIManager.Ice : UIManager.Panel;
-        }
-
-        private bool showLock, showGesture, showArrow;
-
-        private static void SetGuideVisible(Behaviour element, bool visible)
-        {
-            if (element.enabled != visible) element.enabled = visible;
-        }
-
-        private void UpdateFTUEProgress()
-        {
-            showLock = showGesture = showArrow = false;
-            if (ftueHintText == null || playerController == null) return;
-            var banner = ftueHintText.transform.parent.gameObject;
-            if (!banner.activeSelf || hudClock < actionUntil) return;
-            guideClock += HudDelta;
-            var state = playerController.CurrentState;
-            var input = playerController.InputService;
-            bool held = input?.IsHoldingTouch == true;
-            ftueHintText.color = Color.white;
-            if (state is SlowMoJumpingState jump)
-            {
-                trackingDrag = false;
-                ShowStep(3);
-                if (jump.IsDivingToTarget || jump.IsRush) ftueHintText.text = "TARGET LOCKED";
-                else if (!jump.CatchArmed || jump.CurrentCatchCandidate == null)
-                    ftueHintText.text = jump.HasWings ? "DRAG TO GLIDE" : "WATCH THE RING";
-                else
-                {
-                    if (!jump.HasWings) Focus(3,.25f,2.25f);
-                    ftueHintText.text = jump.HasWings ? "RELEASE TO CATCH" :
-                        "TAP TO HIJACK";
-                    ftueHintText.color = Color.white;
-                    GuideAt(jump.HasWings ? GuideMotion.Release : GuideMotion.Tap,jump.CurrentCatchCandidate);
-                }
-                return;
-            }
-            if (state != playerController.RidingState) return;
-            if (held)
-            {
-                if (!trackingDrag) holdStart = input.TouchPosition.x;
-                trackingDrag = true;
-                if (Mathf.Abs(input.TouchPosition.x-holdStart)>Screen.width*.035f) steered=true;
-            }
-            else trackingDrag=false;
-
-            bool ready = playerController.RidingState.IsJumpReady;
-            var target = ready ? GuideTarget() : null;
-            if (target != null && held)
-            {
-                var d = target.transform.position-playerController.transform.position;
-                if (Mathf.Abs(d.x)>2.6f || d.z>20f)
-                {
-                    ShowStep(1);
-                    ftueHintText.text = Mathf.Abs(d.x)>2.6f ? (d.x<0 ? "DRAG LEFT" : "DRAG RIGHT") : "KEEP HOLDING";
-                    // Demonstrate the drag while keeping the target brackets on the car.
-                    GuideAt(Mathf.Abs(d.x)>2.6f ? GuideMotion.Drag : GuideMotion.Target,target);
-                }
-                else
-                {
-                    ShowStep(2);
-                    Focus(2,.3f,2.6f);
-                    ftueHintText.text = "RELEASE TO JUMP";
-                    ftueHintText.color = Color.white;
-                    GuideAt(GuideMotion.Release,target);
-                }
+                if (lessonAge > 2.2f) { nextCoachAt = hudClock + 9f; return 0; }
             }
             else
             {
-                ShowStep(1);
-                Focus(1,.46f,3f);
-                ftueHintText.text = !held ? "HOLD TO DRIVE" : steered ? "KEEP HOLDING" : "DRAG TO STEER";
-                if (!held || !steered) GuideAt(GuideMotion.Drag);
+                if (hudClock < nextCoachAt || hudClock < messageUntil || currentFuelPercent < .55f || !scoreManager.Coaching) return 0;
+                tip = ScoreManager.AutoSkillsOpen && !scoreManager.Knows(ScoreManager.SkillTip) ? ScoreManager.SkillTip :
+                    scoreManager.CoachingMetric == MissionMetric.NearMisses ? ScoreManager.NearMissTip :
+                    scoreManager.CoachingMetric == MissionMetric.BestChain ? ScoreManager.ChainTip : 0;
+                if (tip == 0 || scoreManager.Knows(tip)) return 0;
+                scoreManager.MarkHint(tip);
             }
+            coach.Say(TipLine(tip));
+            return tip;
         }
     }
 }

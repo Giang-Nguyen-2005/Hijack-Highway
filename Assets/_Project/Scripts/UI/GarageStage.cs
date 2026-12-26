@@ -85,8 +85,18 @@ namespace HijackHighway.UI
         readonly bool rooftop;
         float clock;
         MenuPerformer performer;
+        readonly LobbyStreet street;                         // the lobby only; the skin shop keeps the roof at dusk
         KitsuneFlames fire;
         SkyfangTide tide;
+        GraffitiWash wash;
+        GameObject patrol;
+        GraffitiChase chase;
+        SkyfangHeist heist;
+        KitsuneDecoy decoy;
+        KitsuneSleeves sleeves;
+        GameObject officer;
+        Transform officerShade;
+        bool chased;
         Transform anchor, bagGrip;
         int look = -1;
         bool fitting, shopPose;
@@ -94,6 +104,8 @@ namespace HijackHighway.UI
         internal void RotateLook(float degrees) => spin += degrees;
         internal void PreviewLook(int index, bool preview)
         {
+            // PinRider can run before the next Tick. Never bind the intro to the parked car.
+            if (preview) turn.localPosition=RoofSpot;
             fitting = preview;
             spin = 0;
             if (preview && bagGrip) bagGrip.gameObject.SetActive(false);
@@ -106,6 +118,16 @@ namespace HijackHighway.UI
             fire = null;
             tide?.Dispose();
             tide = null;
+            wash?.Dispose();
+            wash = null;
+            chase?.Dispose();
+            chase = null;
+            heist?.Dispose();
+            heist = null;
+            decoy?.Dispose();
+            decoy = null;
+            sleeves?.Dispose();
+            sleeves = null;
             performer?.Dispose();
             performer = null;
             if (anchor) { anchor.gameObject.SetActive(false); Object.Destroy(anchor.gameObject); }
@@ -117,6 +139,7 @@ namespace HijackHighway.UI
                 var actor=Object.Instantiate(thief,anchor,false);
                 SetLayer(actor);
                 Dress(actor,true);
+                if (!preview) street?.Outline(actor,4.6f);
                 actor.transform.localRotation=Quaternion.Euler(0,rooftop ? 167f : 202f,0);
                 actor.transform.localPosition=rooftop ? Vector3.zero : new Vector3(3.04f,.008f,-.4f);
                 // The keyed idle stands cleanly on its own; the Mixamo idle needed SettleIdle, which bent the legs.
@@ -142,20 +165,134 @@ namespace HijackHighway.UI
                     Debug.LogWarning("ScoutMenu idle or humanoid rig missing. Using the original pose.");
                 }
             }
+            if (!preview) ArrangeLobby();
         }
+
+        // Built once, then only shown while it drives past.
+        GameObject PoliceCar()
+        {
+            if (patrol) return patrol;
+            var prefab=Resources.Load<GameObject>("Vehicles/PoliceCar_Vehicle");
+            var body=prefab ? prefab.transform.Find("VisualModel") : null;
+            if (!body) return null;
+            patrol=Node("Police car").gameObject;
+            var model=Object.Instantiate(body.gameObject,patrol.transform,false);
+            SetLayer(model);
+            Fit(model.transform,Vector3.zero,4.7f,2.3f);
+            Dress(model,false);
+            street.Outline(model,4.6f);
+            street.PoolUnder(patrol.transform,new Vector2(1.38f,2.46f));
+            patrol.SetActive(false);
+            return patrol;
+        }
+
+        // The policeman and the money of the chase, built once as well.
+        GameObject Officer()
+        {
+            if (officer) return officer;
+            var prefab=Resources.Load<GameObject>(GraffitiChase.Officer);
+            if (!prefab || !studio || !studio.isSupported) return null;
+            officer=Node("Officer").gameObject;
+            officerShade=street.PoolForAnother();
+            var model=Object.Instantiate(prefab,officer.transform,false);
+            SetLayer(model);
+            // GraffitiChase, SkyfangHeist and KitsuneDecoy sample a clip at the time of the rider's, so none plays by itself.
+            foreach (var player in model.GetComponentsInChildren<Animation>(true)) player.enabled=false;
+            foreach (var skin in model.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                bool money=skin.name.Contains("Money");
+                var finish=new Material(studio) {name=money ? "Stage Money" : "Stage Officer"};
+                finish.SetFloat("_Part",6f);
+                finish.SetFloat("_Dusk",rooftop ? 1 : 0);
+                finish.SetTexture("_BaseMap",Resources.Load<Texture2D>(GraffitiChase.Officer+(money ? "_Money" : "_Color")));
+                finishes.Add(finish,finish);
+                skin.sharedMaterial=finish;
+                skin.updateWhenOffscreen=true;           // the clip takes him far from where the file has him
+                if (!money || skin.name.Contains("MoneyBag")) street.Outline(skin.gameObject,4.6f);   // loose bills are too thin for a line
+            }
+            return officer;
+        }
+
+        // In the lobby the fire, the officer, the lanterns and nobody take turns.
+        int kitsuneAct;
+        string KitsuneAct()
+        {
+            kitsuneAct=(kitsuneAct+1)%4;
+            return kitsuneAct switch
+            {
+                1 when sleeves!=null => KitsuneFlames.Warmth,
+                2 when decoy!=null => KitsuneDecoy.Clip,
+                3 when sleeves!=null => KitsuneFlames.Lanterns,
+                _ => null
+            };
+        }
+        // His two acts with the police take turns.
+        string PoliceAct()
+        {
+            if (IsSkyfang && !fitting) return SharkAct();
+            if (IsKitsune) return KitsuneAct();
+            if (chase==null) return wash!=null ? GraffitiWash.Clip : null;
+            chased=!chased;
+            return chased || wash==null ? GraffitiChase.Clip : GraffitiWash.Clip;
+        }
+
+        // Skyfang's acts come in any order, never the same one twice in a row.
+        string sharkAct;
+        string SharkAct()
+        {
+            if (tide==null) return null;
+            string next;
+            do next=SkyfangTide.Acts[choices.Next(SkyfangTide.Acts.Length)];
+            while (next==sharkAct || next==SkyfangHeist.Clip && heist==null);
+            return sharkAct=next;
+        }
+
+        // Graffiti Kid runs back to his car and washes it when he hears the police.
+        void ArrangeLobby()
+        {
+            if (street==null) return;
+            wash?.Dispose();
+            wash=null;
+            chase?.Dispose();
+            chase=null;
+            heist?.Dispose();
+            heist=null;
+            decoy?.Dispose();
+            decoy=null;
+            sleeves?.Dispose();
+            sleeves=null;
+            if (!fitting && IsGraffiti && car && source && performer!=null && performer.Ready)
+            {
+                wash=GraffitiWash.Create(anchor.gameObject,car,source.name,PoliceCar(),Layer);
+                chase=GraffitiChase.Create(anchor.gameObject,Officer(),officerShade,Layer);
+            }
+            // Skyfang calls her shark when he comes for her.
+            if (!fitting && tide!=null && performer!=null && performer.Ready)
+                heist=SkyfangHeist.Create(anchor.gameObject,Officer(),officerShade,Layer);
+            // Kitsune lets him catch a flame.
+            if (!fitting && IsKitsune && fire!=null && performer!=null && performer.Ready)
+            {
+                decoy=KitsuneDecoy.Create(Officer(),officerShade,fire);
+                // He warms his hands at a flame, and hangs lanterns.
+                sleeves=KitsuneSleeves.Create(anchor.gameObject);
+            }
+            street.Shade(footprint);
+            street.Follow(street.ThiefPoint);
+        }
+        Vector3 RiderPoint => street.ThiefPoint+(wash?.Shift ?? Vector3.zero);
         readonly System.Random choices = new System.Random();
         internal bool ShowingBag => bagGrip && bagGrip.gameObject.activeInHierarchy;
         float nextAction = 1.95f;
         Vector2 homeSize=new Vector2(1040,1720);
-        internal void FrameHome(Vector2 size)
+        Vector2 homeFocus;
+        internal void FrameHome(Vector2 size,Vector2 focus)
         {
             homeSize=size;
+            homeFocus=focus;
             lens.aspect=size.x/size.y;
         }
-        float roofHeight;
-        Vector3 roofContact;
-        bool narrowCab;
         int previousAct = -1;
+        bool nods;
         bool queuedTap;
 
         internal Vector2 ActorUV => performer != null && performer.Ready
@@ -165,7 +302,7 @@ namespace HijackHighway.UI
             if (performer == null || !performer.Ready) return;
             if (performer.Busy) { queuedTap = true; return; }
             nextAction = 7f;
-            performer.Play(IsKitsune ? KitsuneActs[1] : MenuPerformer.Look);
+            performer.Play(PoliceAct() is string police ? police : IsKitsune ? KitsuneActs[1] : Stance is string own ? own+"_LobbyLook" : MenuPerformer.Look);
         }
         // Pixel Rogue (and Ember, on the rogue pair) stays in her select idle when bought or equipped; other looks cheer.
         internal void Cheer() { if (look<0 || look>=Gameplay.Player.RunnerLooks.All.Length || Gameplay.Player.RunnerLooks.All[look].id is not ("rogue" or "ember" or "kitsune" or "skyfang")) performer?.Play(Gameplay.Player.RunnerLooks.ShopCheer(look) ??
@@ -178,12 +315,30 @@ namespace HijackHighway.UI
             if(room!=null && room.activeSelf!=visible) room.SetActive(visible);
         }
 
-        // Kitsune Striker fidgets with his own acts, in the lobby and in the shop.
+        // Kitsune Striker fidgets with his own acts, in the lobby and in the shop. In the lobby three flames of four become one of his acts there (KitsuneAct).
         static readonly string[] KitsuneActs = { KitsuneFlames.Foxfire, "Kitsune_IdleMask", "Kitsune_IdlePuppets" };
+        string Stance => Gameplay.Player.RunnerLooks.Stance(look);
         bool IsKitsune => look>=0 && look<Gameplay.Player.RunnerLooks.All.Length && Gameplay.Player.RunnerLooks.All[look].id=="kitsune";
+        bool IsGraffiti => look>=0 && look<Gameplay.Player.RunnerLooks.All.Length && Gameplay.Player.RunnerLooks.All[look].id=="graffiti";
         bool IsSkyfang => look>=0 && look<Gameplay.Player.RunnerLooks.All.Length && Gameplay.Player.RunnerLooks.All[look].id=="skyfang";
-        void Flow() => tide?.Tick(performer.Playing,performer.Elapsed,performer.IdleTime,lens.transform,fitting);
-        void Burn() => fire?.Tick(performer.Playing,performer.Elapsed,lens.transform);
+        void Flow()
+        {
+            heist?.Tick(performer.Playing,performer.Elapsed,street.ThiefPoint,LobbyStreet.Facing,lens.transform.rotation,tide);
+            if (tide!=null && SkyfangTide.Plays(performer.Playing) && performer.Playing!=SkyfangHeist.Clip)
+            {
+                var turn=Quaternion.Euler(0,LobbyStreet.Facing,0);
+                tide.Lay(street.ThiefPoint-turn*GraffitiChase.Soles*GraffitiChase.Scale,turn,GraffitiChase.Scale);
+            }
+            tide?.Tick(performer.Playing,performer.Elapsed,performer.IdleTime,lens.transform,fitting);
+        }
+        void Burn()
+        {
+            if (street!=null) decoy?.Tick(performer.Playing,performer.Elapsed,street.ThiefPoint,LobbyStreet.Facing);
+            fire?.Tick(performer.Playing,performer.Elapsed,lens.transform);
+            sleeves?.Tick(performer.Playing,performer.Elapsed);
+            // His pool on the road goes and comes with him.
+            if (street!=null && decoy!=null) street.Follow(street.ThiefPoint+(fire.Hidden ? new Vector3(0,-5,0) : Vector3.zero));
+        }
 
         void Animate(float dt)
         {
@@ -191,6 +346,17 @@ namespace HijackHighway.UI
             performer.Tick(dt);
             Burn();
             Flow();
+            if (wash!=null)
+            {
+                wash.Tick(performer.Playing,performer.Elapsed,street.ThiefPoint,lens.transform.rotation);
+                street.Follow(wash.Under);
+            }
+            if (chase!=null)
+            {
+                chase.Tick(performer.Playing,performer.Elapsed,street.ThiefPoint,LobbyStreet.Facing,lens.transform.rotation);
+                if (performer.Playing==GraffitiChase.Clip) street.Follow(chase.Under);
+            }
+            if (tide!=null && street!=null) street.Follow(performer.Playing==SkyfangTide.Surf ? tide.Under(street.ThiefPoint) : street.ThiefPoint);
             Fidget(dt);
         }
 
@@ -203,14 +369,23 @@ namespace HijackHighway.UI
                 Taunt();
                 return;
             }
-            if (IsSkyfang) return;                           // her fidgets are part of her 20 s idle
             nextAction -= dt;
+            if (IsSkyfang)                                   // her fidgets are part of her 20 s idle, an act waits for a quiet moment in it
+            {
+                if (nextAction > 0 || !SkyfangHeist.Calm(performer.IdleTime)) return;
+                nextAction = choices.Next(14,24);
+                if (choices.Next(4)==0) return;              // now and then she just idles on
+                if (SharkAct() is string shark) performer.Play(shark);
+                return;
+            }
             if (nextAction > 0) return;
             int act = previousAct < 0 ? 0 : choices.Next(3);
             if (act == previousAct) act = (act+1)%3;
             previousAct = act;
             nextAction = choices.Next(6,11);
-            if (IsKitsune) performer.Play(KitsuneActs[act]);
+            if (act == 0 && PoliceAct() is string police) performer.Play(police);
+            else if (IsKitsune) performer.Play(KitsuneActs[act]);
+            else if (Stance is string own) performer.Play(own+((nods = !nods) ? "_LobbyNod" : "_LobbyLook"));
             else if (act == 0) performer.Play(MenuPerformer.Toss);
             else if (act == 1) performer.Play(MenuPerformer.Look);
             else performer.Play(choices.Next(2)==0 ? MenuPerformer.Cardio : MenuPerformer.Groove);
@@ -232,7 +407,11 @@ namespace HijackHighway.UI
             room.transform.position=Vector3.down*350;
             int profile=HijackHighway.Core.MobileGraphics.Level;
             float scale=profile==0 ? .625f : profile==1 ? .8f : 1f;
-            frame=new RenderTexture(Mathf.RoundToInt((rooftop?768:880)*scale),Mathf.RoundToInt((rooftop?1152:500)*scale),24,RenderTextureFormat.ARGB32){name="Hideout preview"};
+            // The lobby fills the screen, so its picture has the shape of the screen.
+            float across=Mathf.Clamp(Screen.width,480,1080)*(profile==0 ? .7f : profile==1 ? .85f : 1f);
+            frame=new RenderTexture(Mathf.RoundToInt(rooftop ? across : 880*scale),
+                Mathf.RoundToInt(rooftop ? across*Mathf.Clamp((float)Screen.height/Mathf.Max(1,Screen.width),1.5f,2.3f) : 500*scale),
+                24,RenderTextureFormat.ARGB32){name="Hideout preview",antiAliasing=rooftop && profile>0 ? 2 : 1};
             lens=Node("Garage camera").gameObject.AddComponent<Camera>();
             lens.targetTexture=frame;
             output.texture=frame;
@@ -241,7 +420,8 @@ namespace HijackHighway.UI
             lens.orthographicSize=2.9f;
             lens.aspect=rooftop ? 864f/810f : 1.76f;
             lens.farClipPlane=32;
-            lens.allowHDR=lens.allowMSAA=false;
+            lens.allowHDR=false;
+            lens.allowMSAA=frame.antiAliasing>1;
             lens.clearFlags=CameraClearFlags.SolidColor;
             lens.backgroundColor=new Color(.04f,.07f,.12f);
             lens.transform.localRotation=Quaternion.Euler(21,0,0);
@@ -255,15 +435,16 @@ namespace HijackHighway.UI
             if(rooftop)
             {
                 lens.backgroundColor=new Color(.125f,.117f,.32f);
-                turn.localPosition=new Vector3(0,.01f,0);
+                turn.localPosition=RoofSpot;
                 BuildRoof();
+                street=new LobbyStreet(room.transform,Layer,shader);
             }
             else BuildRoom();
             mesh.SetVertices(points);
             mesh.SetColors(colors);
             mesh.SetTriangles(tris,0,true);
             room.AddComponent<MeshFilter>().sharedMesh=mesh;
-            var renderer=room.AddComponent<MeshRenderer>();
+            var renderer=walls=room.AddComponent<MeshRenderer>();
             renderer.sharedMaterial=paint;
             renderer.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
             lamp=Node("Overhead").gameObject.AddComponent<Light>();
@@ -292,6 +473,10 @@ namespace HijackHighway.UI
                 else Fit(loot.transform,new Vector3(4,0,-1.38f),.84f,.86f);
             }
         }
+
+        static readonly Vector3 RoofSpot=new Vector3(0,.01f,0);
+        readonly MeshRenderer walls;
+        internal void ShowMap(int theme) => street?.Build(theme);
 
         static void SetLayer(GameObject obj)
         {
@@ -324,9 +509,7 @@ namespace HijackHighway.UI
             turn.localRotation=Quaternion.identity;
             car=Object.Instantiate(model.gameObject,turn,false);
             SetLayer(car);
-            // Enlarge just the home display, leaving garage inspection and actor scale alone.
-            float displayScale=rooftop ? 1.05f : 1f;
-            Fit(car.transform,Vector3.zero,5.15f*displayScale,2.48f*displayScale);
+            Fit(car.transform,Vector3.zero,rooftop ? 4.7f : 5.15f,rooftop ? 2.3f : 2.48f);
             Dress(car,false);
             var panels=car.GetComponentsInChildren<MeshRenderer>();
             if(panels.Length>0)
@@ -335,31 +518,10 @@ namespace HijackHighway.UI
                 foreach(var panel in panels) bounds.Encapsulate(panel.bounds);
                 footprint=new Vector2(Mathf.Max(.2f,bounds.extents.x*1.09f),Mathf.Max(.3f,bounds.extents.z*1.045f));
             }
-            if (rooftop && performer != null)
+            if (rooftop)
             {
-                var roof = prefab.transform.Find("RoofPivot");
-                float ratio = car.transform.localScale.y / Mathf.Max(.0001f,model.localScale.y);
-                var contact = roof != null
-                    ? car.transform.localPosition + (roof.localPosition - model.localPosition)*ratio
-                    : Vector3.zero;
-                if (contact.y < .3f || contact.y > 2.7f)
-                {
-                    var parts = car.GetComponentsInChildren<MeshRenderer>();
-                    contact.y = 0f;
-                    foreach (var part in parts) contact.y = Mathf.Max(contact.y, part.bounds.max.y-turn.position.y);
-                }
-                // The Monster Truck's highest point is the roll bar, behind the cab.
-                // Centre of the flat roof in the source VisualModel's own coordinates.
-                narrowCab = model.Find("Monster Truck") != null;
-                if (narrowCab)
-                    contact = turn.InverseTransformPoint(car.transform.TransformPoint(new Vector3(0,3.20f,.285f)));
-                else if (roof != null)
-                    contact.y -= .04f * ratio; // Gameplay pivot includes clearance.
-                roofHeight = Mathf.Clamp(contact.y,.4f,2.6f);
-                // Fit can move an imported model with an off-centre origin.
-                // Keep both planted feet over the actual preview, not the source root.
-                roofContact = new Vector3(Mathf.Clamp(contact.x,-.34f,.34f),roofHeight,
-                    Mathf.Clamp(contact.z,-.75f,.75f));
+                street.Outline(car,4.6f);
+                ArrangeLobby();
             }
             else if (performer != null)
             {
@@ -375,8 +537,18 @@ namespace HijackHighway.UI
         internal void PinRider()
         {
             if (fitting) { if(room.activeInHierarchy && performer != null && performer.Ready) performer.Place(turn.position); return; }
-            if (rooftop && room.activeInHierarchy && car != null && performer != null && performer.Ready)
-                performer.Place(turn.TransformPoint(roofContact));
+            if (rooftop && room.activeInHierarchy && performer != null && performer.Ready) performer.Place(RiderPoint);
+        }
+
+        // A short turn into the usual garage pose, using the existing drag inertia.
+        // BeginInspect and ToggleZoom both cancel the coast immediately.
+        internal void SelectPose(int direction)
+        {
+            if(rooftop || !car || dragging || flash>0f) return;
+            float offset=direction*17f;
+            angle=125f+offset;
+            velocity=-6f*offset;
+            idle=2f;
         }
 
         internal void BeginInspect()
@@ -429,13 +601,22 @@ namespace HijackHighway.UI
             if(rooftop)
             {
                 clock+=dt;
-                lens.orthographic=!(fitting && tide!=null);
+                if(walls.enabled!=fitting) walls.enabled=fitting;
+                street.Show(!fitting);
+                turn.localPosition=fitting ? RoofSpot : LobbyStreet.Park;
                 if(fitting)
                 {
+                    lens.ResetProjectionMatrix();
+                    lens.nearClipPlane=.3f;
+                    lens.farClipPlane=32;
+                    lens.clearFlags=CameraClearFlags.SolidColor;
+                    lens.orthographic=tide==null;
                     if(tide==null) ContactPatch();
-                    lens.orthographicSize=1.41f+.16f*(fire?.Wide ?? 0);
+                    // Keep the feet anchored while leaving room for the rabbit victory jump.
+                    float jumpRoom=look>=0 && Gameplay.Player.RunnerLooks.All[look].id=="rabbit" ? .24f : 0f;
+                    lens.orthographicSize=1.41f+jumpRoom+.16f*(fire?.Wide ?? 0);
                     lens.transform.localRotation=Quaternion.Euler(6,0,0);
-                    lens.transform.localPosition=Vector3.up*(.9f+.17f*(fire?.Wide ?? 0))-lens.transform.forward*14;
+                    lens.transform.localPosition=Vector3.up*(.9f+jumpRoom+.17f*(fire?.Wide ?? 0))-lens.transform.forward*14;
                     lamp.intensity=10;
                     if (performer != null && performer.Ready)
                     {
@@ -449,18 +630,11 @@ namespace HijackHighway.UI
                     }
                     return;
                 }
-                float pan=Mathf.Sin(clock*.55f);
-                float settle=Mathf.Exp(-clock*3.5f);
-                lens.orthographicSize=homeSize.y/1040f*(2.69f+.22f*settle+.74f*Mathf.Max(0,roofHeight-1.22f));
-                lens.transform.localRotation=Quaternion.Euler(11+2*settle,pan*2.1f,0);
-                lens.transform.localPosition=new Vector3(.09f*pan,1.02f+Mathf.Max(0,roofHeight-1.22f)*.42f,0)-lens.transform.forward*14;
-                turn.localRotation=Quaternion.Euler(0,122+3*pan,0);
-                ContactPatch();
+                street.Aim(lens,homeSize,homeFocus,clock);
+                turn.localRotation=Quaternion.Euler(0,LobbyStreet.Parked,0);
                 if (performer != null && performer.Ready)
-                    performer.StandOn(turn.TransformPoint(roofContact),turn.rotation * Quaternion.Euler(0,narrowCab ? 9f : 32f,0));
+                    performer.StandOn(RiderPoint,Quaternion.Euler(0,LobbyStreet.Facing,0));
                 Animate(dt);
-                lamp.intensity=9+1.8f*Mathf.Sin(clock*2);
-                lamp.color=Color.Lerp(new Color(.53f,.82f,1),new Color(1,.64f,.39f),.45f+.4f*pan);
                 return;
             }
             Animate(dt);
@@ -496,7 +670,13 @@ namespace HijackHighway.UI
         {
             fire?.Dispose();
             tide?.Dispose();
+            wash?.Dispose();
+            chase?.Dispose();
+            heist?.Dispose();
+            sleeves?.Dispose();
+            decoy?.Dispose();
             performer?.Dispose();
+            street?.Dispose();
             if(room!=null) room.SetActive(false);
             if(lens!=null) lens.targetTexture=null;
             frame.Release();

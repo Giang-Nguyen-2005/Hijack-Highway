@@ -15,7 +15,8 @@ namespace HijackHighway.Gameplay.Environment
         internal float Illumination {get;private set;}
         static readonly int Aim=Shader.PropertyToID("_Aim");
         static readonly int Power=Shader.PropertyToID("_Power");
-        float time, exposure, sweep, scanX;
+        static readonly int Heat=Shader.PropertyToID("_Heat");
+        float time, follow, charge, sweep, scanX;
         bool tracking;
         public PatrolAir(Transform parent)
         {
@@ -102,17 +103,26 @@ namespace HijackHighway.Gameplay.Environment
             return go.transform;
         }
 
-        private float recharge,pulse,departure;
+        // The light finds the car, turns red and stays where it is, and a moment later it strikes. Three times.
+        private const float ChargeSeconds=.8f, Reach=2.1f, BurstSeconds=.5f;
+        internal const int Strikes=3;
+        internal int Struck {get;private set;}
+        internal bool Firing => pulse>0;
+        internal Vector3 Spot => pool ? pool.position : Vector3.zero;
+        private float recharge,pulse,departure,struckZ;
         internal bool Available => root!=null;
+        internal bool Flying => root && root.gameObject.activeSelf;
         internal float Pan => sweep*.45f;
-        internal float LockSeconds => exposure;
-        internal enum Signal { None, Escape, Fire }
+        /// 0 to 3 while the light is red. The warning tones follow it.
+        internal float LockSeconds => 3f*Mathf.Clamp01(charge/ChargeSeconds);
+        internal enum Signal { None, Miss, Fire }
 
+        /// Changing cars shakes the light off.
         internal bool BreakLock()
         {
-            bool earned=exposure>=.5f;
-            exposure=0;
-            if(earned) recharge=4;
+            bool earned=charge>0;
+            charge=follow=0;
+            if(earned) recharge=1;
             return earned;
         }
 
@@ -125,7 +135,7 @@ namespace HijackHighway.Gameplay.Environment
                 // Peel away over the verge at the end of the timed event.
                 departure+=dt;
                 if(departure>=1.05f) { Hide(); return Signal.None; }
-                exposure=0;
+                charge=0;
                 Illumination=Mathf.MoveTowards(Illumination,0,dt*5);
                 pool.localScale=Vector3.one*Illumination;
                 if(beam)
@@ -163,34 +173,35 @@ namespace HijackHighway.Gameplay.Environment
             shadow.position=new Vector3(x,.055f,z);
             recharge=Mathf.Max(0,recharge-dt);
             pulse=Mathf.Max(0,pulse-dt);
-            bool searching=diverted || recharge>0 || protectedRide;
-            if(pulse<=0)
-                scanX=Mathf.MoveTowards(scanX,searching ? 8*sweep : player.x,dt*(searching ? 9 : 2.6f));
-            float approach=Mathf.Clamp01((time-.9f)/1.45f);
+            bool away=diverted || protectedRide;
+            float approach=Mathf.Clamp01((time-.9f)/1.1f);
             float offset=(1-approach)*12;
             var signal=Signal.None;
-            if(searching) exposure=0;
-            else if(riding && offset<1)
+            if(charge>0)
             {
-                if(Mathf.Abs(scanX-player.x)>2.1f)
+                // One steer to the side is enough, but it has to happen now.
+                if((charge+=dt)>=ChargeSeconds)
                 {
-                    if(BreakLock()) signal=Signal.Escape;
-                }
-                else if((exposure+=dt)>=3f)
-                {
-                    signal=Signal.Fire;
-                    pulse=.38f;
-                    recharge=5;
-                    exposure=0;
+                    signal=riding && !away && Mathf.Abs(scanX-player.x)<=Reach ? Signal.Fire : Signal.Miss;
+                    pulse=BurstSeconds;
+                    struckZ=player.z;
+                    recharge=.7f;
+                    charge=follow=0;
+                    Struck++;
                 }
             }
-            // A jump pauses the lock until the catch event or touchdown.
-            pool.position=new Vector3(scanX,.075f,player.z+offset);
+            else if(pulse<=0)
+            {
+                scanX=Mathf.MoveTowards(scanX,away ? 8*sweep : player.x,dt*(away ? 9 : 11));
+                if(away || recharge>0 || offset>=1) follow=0;
+                else if(riding && (follow+=dt)>=(Struck==0 ? .5f : .85f) && (Mathf.Abs(scanX-player.x)<1.4f || follow>1.7f)) charge=.001f;
+            }
+            // The burst stays on the spot it hit while the cars drive on.
+            pool.position=new Vector3(scanX,.075f,pulse>0 ? struckZ : player.z+offset);
             float fade=Mathf.Clamp01((time-.65f)*3)*Mathf.Clamp01(1-recharge*2);
-            if(protectedRide || diverted) fade=0;
-            float target=pulse>0 || searching ? 0 : fade;
+            float target=pulse>0 || away && charge<=0 ? 0 : fade;
             Illumination=Mathf.MoveTowards(Illumination,target,dt*(target>Illumination ? 4 : 6));
-            pool.localScale=Vector3.one*(pulse>0 ? 1+(.38f-pulse)*2 : Illumination);
+            pool.localScale=Vector3.one*(pulse>0 ? 1.25f : Illumination);
             if(beam)
             {
                 beam.enabled=Illumination>.001f;
@@ -200,16 +211,18 @@ namespace HijackHighway.Gameplay.Environment
                     beam.transform.position=source;
                     shaft.SetVector(Aim,pool.position-source);
                     shaft.SetFloat(Power,Illumination);
+                    shaft.SetFloat(Heat,charge>0 ? 1 : 0);
                 }
             }
-            light.SetFloat("_Lock",exposure/3f);
-            light.SetFloat("_Pulse",pulse/.38f);
+            light.SetFloat("_Lock",charge/ChargeSeconds);
+            light.SetFloat("_Pulse",pulse/BurstSeconds);
             return signal;
         }
 
         public void Hide()
         {
-            time=exposure=recharge=pulse=Illumination=departure=0;
+            time=follow=charge=recharge=pulse=Illumination=departure=0;
+            Struck=0;
             if(beam) beam.enabled=false;
             tracking=false;
             if(root) root.gameObject.SetActive(false);

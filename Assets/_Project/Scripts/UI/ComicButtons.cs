@@ -74,6 +74,20 @@ namespace HijackHighway.UI
             return c.face;
         }
 
+        /// <summary>The yellow plate alone, without a key behind it.</summary>
+        internal static void Plate(RectTransform root, float w, float h)
+        {
+            var spec = SpecFor(ComicKind.Primary);
+            foreach (var file in new[]{ spec.file + "Shadow", spec.file })
+            {
+                var img = Layer(root, file);
+                img.sprite = Load(file, spec.border);
+                img.pixelsPerUnitMultiplier = spec.height / h;
+                img.rectTransform.sizeDelta = new Vector2(w, h);
+                img.rectTransform.localRotation = Quaternion.identity;
+            }
+        }
+
         static Image Layer(RectTransform root, string id)
         {
             var rt = new GameObject(id, typeof(RectTransform)).GetComponent<RectTransform>();
@@ -132,8 +146,8 @@ namespace HijackHighway.UI
             content = list.ToArray();
             rest = new Vector2[content.Length];
             for (int i = 0; i < content.Length; i++) rest[i] = content[i].anchoredPosition;
-            if (Kind != ComicKind.Secondary && Kind != ComicKind.Back)
-                GetComponent<Button>()?.onClick.AddListener(Pow);
+            if (Kind != ComicKind.Secondary && Kind != ComicKind.Back && TryGetComponent<Button>(out var key))
+                key.onClick.AddListener(Pow);
         }
 
         void OnDisable() { Press(false); powAt = -1; if (pow) pow.enabled = false; }

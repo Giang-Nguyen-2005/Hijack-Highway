@@ -29,8 +29,11 @@ namespace HijackHighway.Gameplay.Environment
         [SerializeField] private float checkIntervalSeconds = 0.85f;
 
         [Header("Hybrid Rodeo Capture Settings")]
-        [SerializeField] private float rodeoSpawnMinDistance = 160.0f;
-        [SerializeField] private float rodeoSpawnChancePerWave = 0.16f;
+        // Metres inside a map: the first wanted car, the road between two of them, and after one that got away.
+        private const float WantedFrom = 280f, WantedGap = 430f, WantedAgain = 130f;
+        private float wantedAt = -1f;
+        private int wantedMap = -1, wantedTaken;
+        private bool wantedOut;
 
         [Header("Target Tracking")]
         [SerializeField] private Transform playerTransform;
@@ -41,7 +44,6 @@ namespace HijackHighway.Gameplay.Environment
         private readonly Dictionary<string, GameObject> vehicleByNameLookup = new Dictionary<string, GameObject>();
 
         private readonly List<GameObject> civilianTrafficPrefabs = new List<GameObject>();
-        private readonly List<VehicleDataSO> lockedRodeo = new List<VehicleDataSO>(16);
         private readonly List<GameObject> unlockedSpecials = new List<GameObject>(16);
         private readonly List<VehicleDataSO> allCatalogData = new List<VehicleDataSO>();
 
@@ -55,13 +57,11 @@ namespace HijackHighway.Gameplay.Environment
         private void OnDestroy()
         {
             if (saveService != null) saveService.VehicleEquipped -= OnGarageEquipped;
+            lesson?.End();
             avoidance?.StopListening();
             exitCrash?.Dispose();
-            if (rareRides != null)
-            {
-                PlayerController.OnCatchLanded -= rareRides.OnCatch;
-                PlayerController.OnPlayerDiedGlobal -= rareRides.Reset;
-            }
+            if (skills != null) PlayerController.OnPlayerDiedGlobal -= skills.Reset;
+            CarHunt.Hijacked -= OnWantedTaken;
         }
 
         private void Start()
@@ -78,13 +78,14 @@ namespace HijackHighway.Gameplay.Environment
                 playerTransform = playerController.transform;
             }
 
+            CarHunt.Hijacked += OnWantedTaken;
             BuildCompleteVehicleRoster();
             ApplyEquippedStartingVehicleIfNeeded();
             if (saveService != null) saveService.VehicleEquipped += OnGarageEquipped;
             props=FindFirstObjectByType<HighwayPropSpawner>();
-            rareRides = new RareRideController(playerController, playerTransform, activeVehicles);
-            avoidance = new TrafficAvoidance(activeVehicles, props, playerController, playerTransform, rareRides, HasGap);
-            signals = new TrafficSignals(activeVehicles, props, playerController, playerTransform, rareRides, HasGap);
+            skills = new RoadSkills(playerController, playerTransform, transform, activeVehicles);
+            avoidance = new TrafficAvoidance(activeVehicles, props, playerController, playerTransform, HasGap);
+            signals = new TrafficSignals(activeVehicles, props, playerController, playerTransform, HasGap);
             InitialTrafficSpawn();
             // Seed before the first rendered frame, including the far stretch on portrait cameras.
             if(playerTransform && civilianTrafficPrefabs.Count>0)
@@ -98,8 +99,7 @@ namespace HijackHighway.Gameplay.Environment
             {
                 playerController.Traffic = this;
                 avoidance.Listen();
-                PlayerController.OnCatchLanded += rareRides.OnCatch;
-                PlayerController.OnPlayerDiedGlobal += rareRides.Reset;
+                PlayerController.OnPlayerDiedGlobal += skills.Reset;
             }
             if(playerController!=null) exitCrash=new ExitCrash(this,playerController);
         }
@@ -201,7 +201,9 @@ namespace HijackHighway.Gameplay.Environment
         private HighwayPropSpawner props;
         private TrafficAvoidance avoidance;
         private TrafficSignals signals;
-        private RareRideController rareRides;
+        private RoadSkills skills;
+        private GameObject skillTruck;
+        private FirstDrive lesson;
         internal void LaunchTraffic(Vector3 point)
         {
             for(int i=0;i<activeVehicles.Count;i++)
@@ -255,8 +257,14 @@ namespace HijackHighway.Gameplay.Environment
         {
             if (playerTransform == null || civilianTrafficPrefabs.Count == 0 || Time.timeScale <= 0f) return;
 
+            HighwayActionDirector.Instance?.GuideTraffic(activeVehicles);
             RecyclePassedVehicles();
-            rareRides.Tick();
+            if (FirstDrive.Active)
+            {
+                lesson.Tick();
+                return;
+            }
+            skills.Tick();
 
             float playerZ = playerTransform.position.z;
             var junction=HighwayActionDirector.Instance;
@@ -294,15 +302,16 @@ namespace HijackHighway.Gameplay.Environment
             }
         }
 
-        // Other systems query offers through the spawner even before Start has run.
-        internal bool WingsActive => rareRides?.WingsActive == true;
-        internal void UseWings() => rareRides?.UseWings();
-        internal bool RushOffer => rareRides?.RushOffer == true;
+        // Other systems ask for the armed skill through the spawner even before Start has run.
+        internal RoadSkills Skills => skills;
+        internal bool WingsActive => skills?.Armed == RoadSkills.Skill.Wings;
+        internal void UseWings() => skills?.Spend();
+        internal bool BounceActive => skills?.Armed == RoadSkills.Skill.Bounce;
+        internal void UseBounce() => skills?.Spend();
+        internal bool GrappleActive => skills?.Armed == RoadSkills.Skill.Hook;
+        internal void UseGrapple() => skills?.Spend();
         internal void SinkProps(float x, float from, float to, float half) { if (props) props.SinkProps(x, from, to, half); }
-        internal int OfferKind => rareRides?.OfferKind ?? 0;
-        internal bool GrappleActive => rareRides?.GrappleActive == true;
-        internal void UseGrapple() => rareRides?.UseGrapple();
-        internal BaseVehicle SkyLanding(Vector3 from) => rareRides?.SkyLanding(from);
+        internal BaseVehicle SkyLanding(Vector3 from) => skills?.SkyLanding(from);
 
         // Seed the exit from outside the frustum while the player is still swinging.
         internal void PrepareSkyExit(float endZ, float secondsLeft)
@@ -315,16 +324,32 @@ namespace HijackHighway.Gameplay.Environment
             foreach (float lane in GameConstants.LANE_X_POSITIONS)
                 if (SpawnVehicleAtLane(lane, spawnZ, false, false) != null) break;
         }
-        internal BaseVehicle MarkedRide => rareRides?.MarkedRide;
-        internal bool ReservedRide => rareRides?.ReservedRide == true;
-        internal void PerfectEscapeReward() => rareRides?.PerfectEscapeReward();
-        internal BaseVehicle NextStuntCar(Vector3 from, bool offer) => rareRides?.NextStuntCar(from, offer);
+        internal bool SkillBusy => skills?.Busy == true;
+        internal void PerfectEscapeReward() => skills?.PerfectEscapeReward();
+        internal BaseVehicle NextStuntCar(Vector3 from) => skills?.NextStuntCar(from);
 
         private void InitialTrafficSpawn()
         {
             if (playerTransform == null) return;
 
             float startCarZ = Mathf.Max(playerTransform.position.z, 15.0f);
+            if (saveService != null && !saveService.Data.tutorialCompleted && playerController != null)
+            {
+                float lane = playerTransform.position.x < 0 ? 1.9f : -1.9f;
+                var convoy = new List<BaseVehicle>();
+                for (int i = 0; i < 5; i++)
+                {
+                    var car = SpawnVehicleAtLane(i % 2 == 0 ? lane : -lane, startCarZ + FirstDrive.Lead + FirstDrive.Spacing * i,
+                        false, false, i == 0 ? learnerSedan : null);
+                    if (car != null) convoy.Add(car);
+                }
+                if (convoy.Count > 0)
+                {
+                    lesson = new FirstDrive(playerController, convoy, lane);
+                    nextWaveSpawnZ = startCarZ + 180f;
+                    return;
+                }
+            }
             if (saveService != null && saveService.Data.GuidedOpening)
             {
                 // A predictable opening lane. The normal traffic guarantee remains active.
@@ -357,11 +382,15 @@ namespace HijackHighway.Gameplay.Environment
             float[] lanes = GameConstants.LANE_X_POSITIONS;
             int firstLane = Random.Range(0, lanes.Length);
 
-            bool allowRodeo = !ScoreManager.IntroRoute && currentPlayerZ >= rodeoSpawnMinDistance;
+            bool allowRodeo = !ScoreManager.LearningControls && currentPlayerZ > 0f;
             for(int i=0;i<lanes.Length;i++)
             {
                 int lane=(firstLane+i)%lanes.Length;
-                if(!SpawnVehicleAtLane(lanes[lane],spawnZ,false,allowRodeo)) continue;
+                // A pickup with a skill in its bed comes now and then.
+                var load = currentPlayerZ > 0f && skills.Due ? skillTruck ??= civilianTrafficPrefabs.Find(p => p && p.name == "Traffic_Pickup") : null;
+                var car = SpawnVehicleAtLane(lanes[lane],spawnZ,false,allowRodeo,load);
+                if(!car) continue;
+                if(load) skills.Load(car);
                 firstLane=lane;
                 break;
             }
@@ -375,7 +404,7 @@ namespace HijackHighway.Gameplay.Environment
                 if (!easy && Random.value < Mathf.Min(.55f, 0.15f + difficulty * 0.25f + late * .15f))
                 {
                     int secondLane = (firstLane + 2) % lanes.Length;
-                    bool makeOncoming = !ScoreManager.IntroRoute && currentPlayerZ >= 500f && (secondLane == 0 || secondLane == lanes.Length - 1) && Random.value < 0.22f + late * .13f;
+                    bool makeOncoming = !ScoreManager.IntroRoute && currentPlayerZ >= DifficultyCurve.OncomingFrom && (secondLane == 0 || secondLane == lanes.Length - 1) && Random.value < 0.22f + late * .13f;
                     SpawnVehicleAtLane(lanes[secondLane], spawnZ + Random.Range(7.5f, 11.5f), makeOncoming, allowRodeoSpecial: false);
                 }
             }
@@ -474,6 +503,18 @@ namespace HijackHighway.Gameplay.Environment
             return count;
         }
 
+        /// One car that comes from behind the camera, in the outer lane away from the player.
+        internal BaseVehicle FromBehind(GameObject model,float z,float px)
+        {
+            if(!model || !roadCamera) return null;
+            GeometryUtility.CalculateFrustumPlanes(roadCamera,viewPlanes);
+            float x=px>0 ? -5.7f : 5.7f, at=z-19;
+            if(GeometryUtility.TestPlanesAABB(viewPlanes,new Bounds(new Vector3(x,2,at),new Vector3(5,5,10)))) at-=9;
+            var v=SpawnVehicleAtLane(x,at,false,false,model,true);
+            if(v) v.RacePace(32);
+            return v;
+        }
+
         internal bool Scatter(float z) => avoidance?.Scatter(z) == true;
 
         internal bool TryConvoy(GameObject model,float firstZ,BaseVehicle[] output)
@@ -532,8 +573,8 @@ namespace HijackHighway.Gameplay.Environment
         {
             if(liveTraffic && spawnZ<EntryZ && !rearEntry) return null;
             if(!HasGap(laneX,spawnZ) || HighwayActionDirector.Instance?.FeatureLane(laneX,spawnZ)==true) return null;
-            VehicleDataSO rodeoCaptureData = null;
-            GameObject selectedPrefab = eventModel!=null ? eventModel : PickVehiclePrefab(oncoming, allowRodeoSpecial, out rodeoCaptureData);
+            int wanted = -1;
+            GameObject selectedPrefab = eventModel!=null ? eventModel : PickVehiclePrefab(oncoming, allowRodeoSpecial, out wanted);
             if (selectedPrefab == null) return null;
 
             Vector3 spawnPos = new Vector3(laneX, 0.0f, spawnZ);
@@ -551,12 +592,13 @@ namespace HijackHighway.Gameplay.Environment
                 vehicle.BindTrafficWheels(selectedPrefab, playerTransform);
                 vehicle.ConfigureAsTraffic(cruiseSpeed, oncoming);
 
-                // Attach / clear Rodeo "NEW!" capture tag
+                // The wanted car of this map carries a sticker.
                 vehicleObj.TryGetComponent<RodeoCaptureTag>(out var existingTag);
-                if (rodeoCaptureData != null)
+                if (wanted >= 0)
                 {
                     if (existingTag == null) existingTag = vehicleObj.AddComponent<RodeoCaptureTag>();
-                    existingTag.Activate(rodeoCaptureData.VehicleName, rodeoCaptureData.CaptureHoldSeconds);
+                    existingTag.Activate(wanted);
+                    wantedOut = true;
                 }
                 else if (existingTag != null)
                 {
@@ -571,9 +613,44 @@ namespace HijackHighway.Gameplay.Environment
             return null;
         }
 
-        private GameObject PickVehiclePrefab(bool oncoming, bool allowRodeoSpecial, out VehicleDataSO rodeoCaptureData)
+        /// The car to hunt in this map when it is time for one, otherwise -1.
+        private int WantedCar()
         {
-            rodeoCaptureData = null;
+            var score = ScoreManager.Instance;
+            if (!score || saveService == null || HighwayActionDirector.Instance?.FinaleOn == true) return -1;
+            float metres = score.RoadMetres;
+            int map = (int)(metres / HighwayZoneDirector.METERS_PER_ZONE);
+            float inside = metres - map * HighwayZoneDirector.METERS_PER_ZONE;
+            if (map != wantedMap)
+            {
+                wantedMap = map;
+                wantedTaken = 0;
+                wantedOut = false;
+                wantedAt = metres - inside + WantedFrom + Random.Range(0f, 80f);
+            }
+            if (HasActiveRodeoCaptureOnRoad()) return -1;
+            if (wantedOut)
+            {
+                // The last one is gone without being ridden.
+                wantedOut = false;
+                wantedAt = Mathf.Max(wantedAt, metres + WantedAgain);
+            }
+            if (metres < wantedAt || wantedTaken >= CarHunt.PerMap || inside > HighwayZoneDirector.METERS_PER_ZONE - 150f) return -1;
+            int car = CarHunt.CarOf(saveService.Data, HighwayZoneDirector.ThemeAt(map));
+            return car >= 0 && !CarHunt.Owned(saveService.Data, car) && vehicleByNameLookup.ContainsKey(CarHunt.Cars[car]) ? car : -1;
+        }
+
+        private void OnWantedTaken(int car, int times)
+        {
+            wantedOut = false;
+            wantedTaken++;
+            if (ScoreManager.Instance) wantedAt = ScoreManager.Instance.RoadMetres + WantedGap + Random.Range(0f, 90f);
+        }
+
+        private GameObject PickVehiclePrefab(bool oncoming, bool allowRodeoSpecial, out int wanted)
+        {
+            wanted = allowRodeoSpecial && !oncoming ? WantedCar() : -1;
+            if (wanted >= 0) return vehicleByNameLookup[CarHunt.Cars[wanted]];
             if (ScoreManager.IntroRoute && !oncoming)
             {
                 // Best distance can stay constant through an entire retry.
@@ -589,32 +666,13 @@ namespace HijackHighway.Gameplay.Environment
             }
             if (civilianTrafficPrefabs.Count == 0) return null;
 
+            if (Random.value < LocalShare && LocalCar(oncoming) is { } local) return local;
             if (oncoming)
             {
                 return civilianTrafficPrefabs[Random.Range(0, civilianTrafficPrefabs.Count)];
             }
 
-            // 1. Occasionally spawn a locked Rodeo Capture vehicle with "NEW!" badge (max 1 active at a time)
-            if (allowRodeoSpecial && Random.value < rodeoSpawnChancePerWave && !HasActiveRodeoCaptureOnRoad())
-            {
-                lockedRodeo.Clear();
-                for (int i = 0; i < allCatalogData.Count; i++)
-                {
-                    var d = allCatalogData[i];
-                    if (d.UnlockTier == VehicleUnlockTier.RodeoCapture && !IsVehicleUnlocked(d))
-                    {
-                        lockedRodeo.Add(d);
-                    }
-                }
-
-                if (lockedRodeo.Count > 0)
-                {
-                    rodeoCaptureData = lockedRodeo[Random.Range(0, lockedRodeo.Count)];
-                    return rodeoCaptureData.VehiclePrefab;
-                }
-            }
-
-            // 2. 20% chance to spawn one of the player's ALREADY-UNLOCKED special vehicles (rewards buying/capturing!)
+            // 1. 20% chance to spawn one of the player's ALREADY-UNLOCKED special vehicles (rewards buying/capturing!)
             if (Random.value < 0.20f)
             {
                 unlockedSpecials.Clear();
@@ -622,7 +680,7 @@ namespace HijackHighway.Gameplay.Environment
                 {
                     var d = allCatalogData[i];
                     if ((d.UnlockTier == VehicleUnlockTier.RodeoCapture || d.UnlockTier == VehicleUnlockTier.ShopExclusive)
-                        && IsVehicleUnlocked(d))
+                        && !CarHunt.StaysHome(d.VehicleName) && IsVehicleUnlocked(d))
                     {
                         unlockedSpecials.Add(d.VehiclePrefab);
                     }
@@ -634,8 +692,20 @@ namespace HijackHighway.Gameplay.Environment
                 }
             }
 
-            // 3. Default: Civilian low-poly traffic (Taxi, Sedan, Hatchback, SUV, Pickup, Van, Bus, Truck)
+            // 2. Default: Civilian low-poly traffic (Taxi, Sedan, Hatchback, SUV, Pickup, Van, Bus, Truck)
             return civilianTrafficPrefabs[Random.Range(0, civilianTrafficPrefabs.Count)];
+        }
+
+        private const float LocalShare = .16f;
+
+        /// The car that belongs to the map ahead. While it is the one to hunt it comes only with its sticker, or towards you.
+        private GameObject LocalCar(bool oncoming)
+        {
+            float metres = ScoreManager.Instance ? ScoreManager.Instance.RoadMetres + 110f : 0f;
+            int theme = HighwayZoneDirector.ThemeAt((int)(metres / HighwayZoneDirector.METERS_PER_ZONE)), car = CarHunt.Local[theme];
+            var data = saveService != null ? saveService.Data : null;
+            if (!oncoming && !CarHunt.Owned(data, car) && CarHunt.CarOf(data, theme) == car) return null;
+            return vehicleByNameLookup.TryGetValue(CarHunt.Cars[car], out var prefab) ? prefab : null;
         }
 
         private bool IsVehicleUnlocked(VehicleDataSO data)
@@ -742,7 +812,7 @@ namespace HijackHighway.Gameplay.Environment
                 bool fellBelowWorld = position.y < -12.0f;
 
                 if (!vehicle.IsPlayerHijacked && (farBehind || fellBelowWorld ||
-                    HighwayActionDirector.Instance?.Reserved(position.z)==true))
+                    vehicle.IsOncomingTraffic && HighwayActionDirector.Instance?.ExitJustSet(position.z)==true))
                 {
                     activeVehicles.RemoveAt(i);
                     GameObject vehicleObj = vehicle.gameObject;

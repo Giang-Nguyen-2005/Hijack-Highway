@@ -4,11 +4,14 @@ namespace HijackHighway.Gameplay.Environment
 {
     /// Distance-based difficulty shared by traffic, speed and events.
     /// 0 before 200 m and 1 at 1000 m (the original ramp), then it keeps climbing toward Max.
-    /// From 1300 m an easy stretch repeats every 700 m and lasts 150 m.
+    /// An easy stretch of 150 m comes before every step: the closing event of a map is over, the next gear is not in yet.
     public static class DifficultyCurve
     {
         public const float Max = 2f;
-        public const float BreatherStart = 1300f, BreatherEvery = 700f, BreatherLength = 150f;
+        public const float BreatherStart = 1390f, BreatherEvery = 750f, BreatherLength = 110f;
+
+        /// One new danger at a time, half a map apart. The police comes first, at 500 m.
+        public const float OncomingFrom = 750f, LaneChangesFrom = 1500f, HelicopterFrom = 2250f;
         private const float Fade = 30f, LateScale = 2500f;
 
         /// Pressure without easy stretches.

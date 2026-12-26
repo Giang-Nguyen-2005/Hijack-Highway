@@ -17,6 +17,7 @@ namespace HijackHighway.Gameplay.Environment
         private Transform playerTransform;
         private PlayerController playerController;
         private bool isSmashed;
+        internal float HalfWidth = 1.35f;
         private Vector3 flyVelocity;
         private Vector3 spinVelocity;
 
@@ -61,7 +62,7 @@ namespace HijackHighway.Gameplay.Environment
             float dz = Mathf.Abs(carPos.z - transform.position.z);
             float dx = Mathf.Abs(carPos.x - transform.position.x);
 
-            if (dz < 2.2f && dx < 1.35f)
+            if (dz < 2.2f && dx < HalfWidth)
             {
                 if (currentCar.AbsorbImpact())
                 {

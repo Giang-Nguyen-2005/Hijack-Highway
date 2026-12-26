@@ -192,7 +192,7 @@ namespace HijackHighway.Gameplay.Player
             TransitionToState(JumpingState);
         }
 
-        internal string RunEndReason { get; private set; } = "RUN OVER";
+        internal string RunEndReason { get; private set; } = "RUN ENDED";
         public CrashFailureReason LastFailureReason { get; private set; } = CrashFailureReason.Collision;
 
         internal void FailPoliceExit()
@@ -215,7 +215,7 @@ namespace HijackHighway.Gameplay.Player
                 if (missedExit)
                 {
                     LastFailureReason = CrashFailureReason.Collision;
-                    RunEndReason = "MISSED EXIT";
+                    RunEndReason = "MISSED THE EXIT";
                 }
                 else if (CurrentState == JumpingState)
                 {
@@ -223,12 +223,12 @@ namespace HijackHighway.Gameplay.Player
                     if (JumpingState.HadCatchOpportunity)
                     {
                         LastFailureReason = CrashFailureReason.MissedCatch;
-                        RunEndReason = "MISSED THE CATCH";
+                        RunEndReason = "MISSED THE CAR";
                     }
                     else
                     {
                         LastFailureReason = CrashFailureReason.FailedJump;
-                        RunEndReason = "FAILED JUMP";
+                        RunEndReason = "MISSED THE JUMP";
                     }
                 }
                 else
@@ -242,7 +242,7 @@ namespace HijackHighway.Gameplay.Player
                     else
                     {
                         LastFailureReason = CrashFailureReason.Collision;
-                        RunEndReason = "VEHICLE CRASHED";
+                        RunEndReason = "WRECKED";
                     }
                 }
             }

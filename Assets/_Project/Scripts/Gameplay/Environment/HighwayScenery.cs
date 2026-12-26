@@ -173,14 +173,22 @@ namespace HijackHighway.Gameplay.Environment
                 flyAt=-10;
                 nextFlight=distance+135;
             }
-            float rain=HighwayZoneDirector.Instance.ActiveTheme==HighwayZoneDirector.Port && !crossing ?
-                Mathf.Clamp01(Mathf.Min(local-45,375-local)/55) : 0;
+            int sky=HighwayZoneDirector.Instance.ActiveTheme;
+            float rain=crossing ? 0 : sky==HighwayZoneDirector.Port ? Mathf.Clamp01(Mathf.Min(local-45,DistrictMesh.ShowerEnd-local)/55) :
+                sky>=HighwayZoneDirector.Blossom && DistrictMesh.OpenSky(distance/Length) ?
+                Mathf.Clamp01(Mathf.Min(local,HighwayZoneDirector.METERS_PER_ZONE-local)/40) : 0;
             weather=Mathf.MoveTowards(weather,rain,Time.deltaTime*1.7f);
             bool plane=Mathf.Abs(x)<35;
             bool draw=!crossing && (plane || burst>=0 || weather>0);
             if(motionRenderer.enabled!=draw) motionRenderer.enabled=draw;
-            if(draw && Time.deltaTime>0) builder.CityMotion(motion,z,now,x,burst,weather);
+            if(draw && Time.deltaTime>0) builder.CityMotion(motion,z,now,x,burst,weather,sky);
             shadows.Update(HighwayZoneDirector.Instance.HeadlightWeight,x,z+13);
+        }
+
+        internal void Rebuild()
+        {
+            last = int.MinValue;
+            for (int i = 0; i < cachedStart.Length; i++) cachedStart[i] = int.MinValue;
         }
 
         public void Update(float origin, int distance,int best)

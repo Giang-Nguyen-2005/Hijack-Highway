@@ -19,6 +19,10 @@ namespace HijackHighway.UI
         private readonly TextMeshProUGUI magnetTime;
         private int magnetSeconds = -1;
         private readonly GameObject alertPlate;
+        private readonly RectTransform feverStrip;
+        private readonly RawImage heat, flame;
+        private readonly TextMeshProUGUI feverLabel;
+        private int lastSeconds=-2, heatPixels=-1;
 
         public RaceMeters(RectTransform container, TMP_FontAsset sharedFont,UIManager style)
         {
@@ -31,7 +35,7 @@ namespace HijackHighway.UI
             root.sizeDelta = new Vector2(656, 118);
             root.anchoredPosition = new Vector2(19, -18);
 
-            // Only the fuel row of the dashboard art. The lower Fever/Rush tab is left out.
+            // Crop the old two-row dashboard. The compact Fever tab only appears after the first charge.
             var dash = Art("Dashboard", 0, 0, 656, 70);
             dash.uvRect = new Rect(0, 1f - 140f / 236f, 1, 140f / 236f);
             fuel = Art("FuelMint", 71, 18, 460, 36, true);
@@ -53,8 +57,25 @@ namespace HijackHighway.UI
                 alertPlate=backing.gameObject;
             }
             warning = Label("FuelWarning", 353, 36, 205, 34, 28);
-            magnetIcon = Art("AutoSkills/VIP_GoldMagnet_Icon", 2, 85, 51, 51, false, "VFX/");
-            magnetTime = Label("MagnetTime", 27, 152, 76, 37, 32);
+            feverStrip=new GameObject("Fever tab",typeof(RectTransform)).GetComponent<RectTransform>();
+            feverStrip.SetParent(root,false);
+            feverStrip.anchorMin=feverStrip.anchorMax=Vector2.up;
+            feverStrip.anchoredPosition=new Vector2(345,-94);
+            feverStrip.sizeDelta=new Vector2(422,52);
+            InkPlate.Chip(feverStrip,"Ink",0,0,422,52,UIManager.Ink,13);
+            InkPlate.Chip(feverStrip,"Charge track",58,0,266,20,new Color32(57,72,99,255),7);
+            heat=Art("Heat",0,0,266,20,true);
+            heat.rectTransform.SetParent(feverStrip,false);
+            heat.rectTransform.anchoredPosition=new Vector2(136,-26);
+            flame=Art("Flame",0,0,64,64);
+            flame.rectTransform.SetParent(feverStrip,false);
+            flame.rectTransform.anchoredPosition=new Vector2(22,-24);
+            feverLabel=Label("Fever",0,0,91,46,34);
+            feverLabel.rectTransform.SetParent(feverStrip,false);
+            feverLabel.rectTransform.anchoredPosition=new Vector2(86,-25);
+
+            magnetIcon = Art("AutoSkills/VIP_GoldMagnet_Icon", 14, 77, 48, 48, false, "VFX/");
+            magnetTime = Label("MagnetTime", 93, 100, 64, 40, 32);
             Tick(1f, null, false);
         }
 
@@ -106,7 +127,35 @@ namespace HijackHighway.UI
             exitProgress = refill = 0f;
         }
 
-        public void Tick(float value, ScoreManager score, bool driving)
+        private void Fever(ScoreManager score,float dt,bool quiet)
+        {
+            float left=CasualUpgradeHelper.ActiveFeverPowerupTimer;
+            bool burning=left>0;
+            float amount=burning ? left/Mathf.Max(.01f,CasualUpgradeHelper.FeverDuration)
+                : score ? score.FeverChargeNormalized : 0;
+            bool visible=burning || (!quiet && amount>0);
+            if(feverStrip.gameObject.activeSelf!=visible) feverStrip.gameObject.SetActive(visible);
+            if(!visible) return;
+
+            int pixels=Mathf.Clamp(Mathf.RoundToInt(266*amount),1,266);
+            if(heatPixels!=pixels)
+            {
+                heatPixels=pixels;
+                Fill(heat,pixels/266f,266);
+            }
+            int seconds=burning ? Mathf.CeilToInt(left) : 0;
+            if(seconds!=lastSeconds)
+            {
+                lastSeconds=seconds;
+                if(burning) feverLabel.SetText("{0}S",seconds);
+                else feverLabel.text="FEVER";
+                feverLabel.color=burning ? (seconds<=2 ? new Color32(255,161,98,255) : UIManager.Gold) : Color.white;
+                if(!burning) flame.rectTransform.localScale=Vector3.one;
+            }
+            if(burning && dt>0) flame.rectTransform.localScale=Vector3.one*(1.08f+.10f*Mathf.Sin(phase*1.6f));
+        }
+
+        public void Tick(float value, ScoreManager score, bool driving,bool quiet=false)
         {
             root.localScale = Vector3.one * Mathf.Min(.774f, parent.rect.width * .47f / 656f);
             float dt = Time.timeScale > 0 ? Time.unscaledDeltaTime : 0f;
@@ -119,7 +168,8 @@ namespace HijackHighway.UI
             }
             if (remaining > 0)
                 magnetIcon.rectTransform.localScale = Vector3.one * (1f + .18f * Mathf.Clamp01((CasualUpgradeHelper.ActiveMagnetPowerupTimer - 7.6f) / .4f));
-            bool protectedFuel = driving && CasualUpgradeHelper.ActiveFeverPowerupTimer > 0f;
+            Fever(score,dt,quiet);
+            bool protectedFuel = driving && CasualUpgradeHelper.HoldFuel;
             bool low = driving && !protectedFuel && value <= .3f;
             phase += dt * (value <= .03f ? 13f : 7f);
             float pulse = .5f + .5f * Mathf.Sin(phase);
@@ -137,7 +187,7 @@ namespace HijackHighway.UI
             }
             pump.texture = low ? alertIcon : normalIcon;
             int tankBonus = CasualUpgradeHelper.FuelBonusPercent(CasualUpgradeHelper.GetFuelLevel());
-            bool capacity = !protectedFuel && !low && driving && tankBonus > 0 && value > .88f;
+            bool capacity = !quiet && !protectedFuel && !low && driving && tankBonus > 0 && value > .88f;
             ring.enabled = low;
             warning.enabled = low || capacity || protectedFuel;
             if(alertPlate && alertPlate.activeSelf!=warning.enabled) alertPlate.SetActive(warning.enabled);
@@ -145,7 +195,7 @@ namespace HijackHighway.UI
             if (protectedFuel)
             {
                 shownBonus = -1;
-                warning.text = "FUEL LOCKED";
+                warning.text = "FUEL HELD";
                 warning.color=UIManager.Gold;
             }
             if (capacity && shownBonus != tankBonus)

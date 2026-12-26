@@ -44,6 +44,9 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
         internal SkyfangHunt Hunt => hunt;
         internal bool IsSkyfangFlight => skyfangFlight;
         internal bool IsSkyfangSwoop => skyfangFlight && skyfangPhase == SkyfangPhase.Swoop;
+        /// Wings spread in the air, on her own or between two plunges.
+        internal bool IsSkyfangGliding => skyfangFlight && (skyfangPhase == SkyfangPhase.Swoop || skyfangPhase == SkyfangPhase.Vault);
+        internal bool IsSkyfangRiding => skyfangFlight && skyfangPhase == SkyfangPhase.Ride;
         internal bool IsSkyfangDive => skyfangFlight && skyfangPhase == SkyfangPhase.Dive;
         internal bool IsSkyfangFinalDrop => skyfangFlight && skyfangPhase == SkyfangPhase.Toss;
         /// On the shark, or in the air while it leaps: nothing can touch her.
@@ -392,7 +395,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             else if (beat < 162f) FilmLeap(new Vector3(.8f, 4.9f, -15.2f), new Vector3(0f, 5.2f, 1.8f), 64f, .32f, real);
             else FilmLeap(new Vector3(.7f, 8.2f, -9.4f), new Vector3(0f, 3.4f, 11f), 60f, .36f, real);
 
-            if (!leapBroke && beat >= 112f && beat - real * 60f < 112f) AudioService.Shark("Rumble", .75f, 1f, .6f);
+            if (!leapBroke && beat >= 98f && beat - real * 60f < 98f) AudioService.Shark("Rumble", .75f, 1f, .6f);
             if (!leapBroke && beat >= SkyfangHunt.RiseBeat)
             {
                 leapBroke = true;
@@ -419,7 +422,6 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             hunt.Splash(hunt.Stage + Vector3.forward * 20.5f, 3.2f, 2.0f, 15, 26, hunt.StageSpeed * .3f);
             hunt.Kick(.6f, hunt.Stage + hunt.Nose);
             AudioService.Shark("Splash", .9f);
-            AudioService.Shark("Ride", .55f);
             Buzz(false);
             desiredX = Mathf.Clamp(desiredX, -5.7f, 5.7f);
             biteBeat = 99f;
@@ -482,7 +484,6 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             if (prey != null && !PreyValid) { Take(null); biteBeat = 99f; }
             if (prey == null && !done && bites < SkyBites && biteBeat > 34f && rideAge > .45f) FindPrey(noseX, noseZ);
             float aim = Mathf.Clamp(desiredX + 1.1f * Mathf.Sin(rideAge * 3.1f), -5.7f, 5.7f);   // between bites it weaves, so the swimming shows
-            if (rideAge >= 2.7f && rideAge - world < 2.7f) AudioService.Shark("Ride", .55f);      // the sound lasts three seconds
             if (prey != null)
             {
                 if (preyHeld) preyAt.z += prey.CurrentForwardSpeed * world;
@@ -572,7 +573,7 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
             skyfangLanding = true;
             hunt.BeginSink();
             Play(SkyfangMove.HuntToss);
-            AudioService.Shark("Launch", .7f, 1.1f);
+            AudioService.Shark("Toss", .8f);
             BeginDiveOntoVehicle(target);
             diveDuration = SkyTossSeconds;
             diveArch = 5.4f;

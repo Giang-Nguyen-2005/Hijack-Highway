@@ -206,7 +206,7 @@ namespace HijackHighway.Editor
             }
         }
 
-        private static GameObject CreateConfiguredVehiclePrefab<TVehicle>(
+        internal static GameObject CreateConfiguredVehiclePrefab<TVehicle>(
             string sourceModelPath,
             string outputPrefabPath,
             float speed,
@@ -336,7 +336,7 @@ namespace HijackHighway.Editor
             return b;
         }
 
-        private static void EnsureAndWireDataAsset(
+        internal static void EnsureAndWireDataAsset(
             string dataAssetPath,
             string displayName,
             VehicleUnlockTier tier,

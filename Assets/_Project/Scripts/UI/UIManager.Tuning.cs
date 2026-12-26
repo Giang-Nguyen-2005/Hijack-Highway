@@ -9,45 +9,107 @@ namespace HijackHighway.UI
     {
         private sealed class UpgradeRow
         {
-            internal RectTransform root;
+            internal RectTransform icon;
             internal TextMeshProUGUI rank, bonus, price, note;
             internal Button buy;
             internal Color accent;
-            internal readonly Image[] cells=new Image[10];
+            internal readonly InkPlate[] cells=new InkPlate[10];
         }
 
         private readonly UpgradeRow[] upgradeRows=new UpgradeRow[3];
+        private GameObject carRows;
         private TextMeshProUGUI tuningPrize;
+        private RectTransform tuneStamp, tuneIcon, tuneCell;
+        private TextMeshProUGUI stampLabel;
         private float tunePulse;
-        private int tunedIndex, tunedLevel;
+        private const float TuneDuration=.68f;
+        private static readonly Color TuneMint=new Color32(68,222,167,255);
 
         private void BuildTuning(Transform u)
         {
-            Print(u,"EquippedStroke",0,594,718,141,true);
-            Copy(u,"TUNE YOUR RIDE",0,596,660,110,78,Ink,true);
-            Copy(u,"PERMANENT BONUSES FOR EVERY RUN",0,492,940,68,36,Soft);
-            AddRow(0,"FUEL","Tank capacity","Fuel",Ice,294);
-            AddRow(1,"MAGNET","Pickup radius","Magnet",new Color32(192,154,255,255),-26);
-            AddRow(2,"INCOME","Coin earnings","Coin",Gold,-346);
-            tuningPrize=Copy(u,"",0,-551,914,65,38,Gold,true);
-            Key(u,"DONE",0,-684,926,134,Gold,Home,null,55);
+            carRows=Box(u,"Car",0,0,1040,1720).gameObject;
+            var c=carRows.transform;
+            UpgradeTabs(c,false);
+            InkPlate.Chip(c,"Workshop",0,493,788,71,Ink,26);
+            Copy(c,"PERMANENT UPGRADES FOR EVERY RUN",0,493,722,60,38,Cream,true);
+            AddRow(0,"FUEL","TANK CAPACITY",Ice,292);
+            AddRow(1,"MAGNET","PICKUP RADIUS",new Color32(204,164,255,255),-25);
+            AddRow(2,"INCOME","COIN EARNINGS",Gold,-342);
+
+            // One reusable stamp for both pages, positioned over the illustration.
+            tuneStamp=Box(c,"Workshop stamp",0,0,220,66);
+            InkPlate.Chip(tuneStamp,"Edge",0,0,220,66,Ink,17);
+            InkPlate.Chip(tuneStamp,"Paint",0,0,209,55,TuneMint,15);
+            stampLabel=Copy(tuneStamp,"UPGRADED!",0,0,180,49,36,Ink,true);
+            tuneStamp.gameObject.SetActive(false);
+            tuningPrize=Copy(c,"",0,-551,914,65,42,Ink,true);
+            Key(c,"DONE",0,-684,926,134,Gold,Home,null,55);
         }
 
-        private void AddRow(int id,string name,string description,string icon,Color accent,float y)
+        // Two tabs on one page: what the car gets and what the rider gets.
+        private void UpgradeTabs(Transform tab,bool rider)
         {
-            var root=Art(tuning.transform,name,0,y,944,284,Panel).rectTransform;
-            var row=upgradeRows[id]=new UpgradeRow { root=root,accent=accent };
-            Art(root,"Icon base",-384,56,112,112,Ink);
-            if (id==0) Art(root,icon,-384,56,84,84,accent,icon);
-            else Print(root,id==1 ? "Magnet" : "Wallet",-384,56,94,94);
-            Copy(root,name,-176,84,264,66,52,Color.white,true).alignment=TextAlignmentOptions.Left;
-            Copy(root,description.ToUpperInvariant(),-176,28,264,50,30,Soft).alignment=TextAlignmentOptions.Left;
-            row.rank=Copy(root,"",105,84,244,64,37,accent,true);
-            row.bonus=Copy(root,"",105,28,256,54,33,Color.white);
-            row.buy=Key(root,"UPGRADE",339,34,214,104,id==2 ? Gold : Ice,()=>TryBuyCasualUpgrade(id),null,34);
+            var car=Key(tab,"CAR",-238,610,456,112,rider ? Panel : Gold,rider ? ()=>{PlayClick();ShowRider(false);} : null,null,52);
+            var stunts=Key(tab,"STUNTS",238,610,456,112,rider ? Gold : Panel,rider ? null : ()=>{PlayClick();ShowRider(true);},null,52);
+            WorkshopTab(car,0);
+            WorkshopTab(stunts,1);
+        }
+
+        private void WorkshopTab(Button button,int cell)
+        {
+            var label=button.GetComponentInChildren<TextMeshProUGUI>().rectTransform;
+            label.anchoredPosition=new Vector2(33,label.anchoredPosition.y);
+            label.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal,238);
+            WorkshopIcon(button.transform,cell,-130,0,89);
+        }
+
+        private Texture2D workshopSheet;
+        // Top-down rows of four: tabs, car upgrades, stunts, truck abilities.
+        private RectTransform WorkshopIcon(Transform parent,int cell,float x,float y,float size)
+        {
+            if(!workshopSheet) workshopSheet=Resources.Load<Texture2D>("UI/Workshop");
+            var uv=new Rect((cell%4)*.25f,.75f-(cell/4)*.25f,.25f,.25f);
+            return Picture(parent,"Workshop "+cell,workshopSheet,uv,x,y,size,size).rectTransform;
+        }
+
+        private void ShowRider(bool on)
+        {
+            ResetTuningPulse();
+            if(on && !stuntPanel) BuildStunts();
+            carRows.SetActive(!on);
+            if(stuntPanel) stuntPanel.SetActive(on);
+            if(!on) return;
+            stuntEntering=true;
+            stuntsOpened=Time.unscaledTime;
+            UIStyleHelper.RevealPanel(stuntCard,stuntGroup,stuntsOpened);
+            RefreshStunts();
+        }
+
+        private void AddRow(int id,string name,string description,Color accent,float y)
+        {
+            var root=Box(carRows.transform,name,0,y,940,282);
+            var row=upgradeRows[id]=new UpgradeRow {accent=accent};
+            InkPlate.Chip(root,"Backing",0,-6,944,286,Ink,25);
+            InkPlate.Chip(root,"Stock",0,1,928,267,CreamPlate,24);
+            InkPlate.Chip(root,"Ink panel",-344,1,215,267,Ink,24);
+            InkPlate.Chip(root,"Colour key",-242,1,36,267,accent,24);
+            row.icon=WorkshopIcon(root,id+2,-349,4,181);
+
+            Copy(root,name,-87,81,237,78,63,Ink,true).alignment=TextAlignmentOptions.Left;
+            InkPlate.Chip(root,"Level tag",107,81,162,57,Ink,14);
+            row.rank=Copy(root,"",107,81,140,50,34,accent,true);
+            Copy(root,description,-16,19,378,43,31,Panel,true).alignment=TextAlignmentOptions.Left;
+            row.bonus=Copy(root,"",-16,-31,378,57,43,Ink,true);
+            row.bonus.alignment=TextAlignmentOptions.Left;
+            InkPlate.Chip(root,"Track",-8,-87,404,38,Ink,11);
+            for(int i=0;i<row.cells.Length;i++)
+            {
+                var cell=row.cells[i]=InkPlate.Chip(root,"Level "+(i+1),-202+39*i,-87,39,24,Panel,7);
+                cell.rectTransform.pivot=new Vector2(0,.5f);
+            }
+            row.buy=Key(root,"UPGRADE",318,21,237,116,Gold,()=>TryBuyCasualUpgrade(id),null,37);
             row.price=row.buy.GetComponentInChildren<TextMeshProUGUI>();
-            row.note=Copy(root,"",336,-63,248,58,27,Soft);
-            for(int i=0;i<10;i++) row.cells[i]=Art(root,"Level "+(i+1),-408+66*i,-68,56,26,Ink,null);
+            row.note=Copy(root,"",318,-71,224,56,30,Panel,true);
         }
 
         private void RefreshTuning(int index,int level,int wallet)
@@ -58,36 +120,60 @@ namespace HijackHighway.UI
             bool max=level==10;
             string Bonus(int r) => index==1 ? $"+{1.25f*(r-1):0.##} m" :
                 $"+{(index==0?CasualUpgradeHelper.FuelBonusPercent(r):CasualUpgradeHelper.IncomePercent(r))}%";
-            row.rank.text=$"LV {level} / 10";
-            row.bonus.text=max ? Bonus(level) : $"{Bonus(level)}  >  {Bonus(level+1)}";
-            for(int i=0;i<10;i++) row.cells[i].color=i<level ? row.accent : Ink;
+            row.rank.text=$"LV {level}/10";
+            row.bonus.text=max ? Bonus(level) : $"{Bonus(level)}  ›  {Bonus(level+1)}";
+            for(int i=0;i<10;i++) row.cells[i].color=i<level ? (max ? Gold : row.accent) : Panel;
             int cost=CasualUpgradeHelper.GetUpgradeCost(level);
-            ComicButton.SetKind(row.buy,max ? ComicKind.PrimaryTick : index==2 ? ComicKind.Primary : ComicKind.Ice);
+            ComicButton.SetKind(row.buy,max ? ComicKind.PrimaryTick : wallet>=cost ? ComicKind.Ice : ComicKind.Primary);
             row.buy.interactable=!max && wallet>=cost;
             row.price.text=max ? "MAX" : $"{cost:N0} COINS";
             row.note.text=max ? "FULLY UPGRADED" : wallet>=cost ? "TAP TO UPGRADE" : $"NEED {cost-wallet:N0} MORE";
-            row.note.color=max || wallet>=cost ? Soft : new Color32(255,173,132,255);
+            row.note.color=max || wallet>=cost ? Panel : new Color32(163,53,33,255);
+        }
+
+        private void StartTuneStamp(RectTransform icon, RectTransform cell, int before, int after, bool max)
+        {
+            ResetTuningPulse();
+            tuneIcon=icon;
+            tuneCell=cell;
+            tuneStamp.SetParent(icon.parent,false);
+            tuneStamp.SetAsLastSibling();
+            tuneStamp.anchoredPosition=icon.anchoredPosition;
+            stampLabel.text=max ? "MAX LEVEL!" : "UPGRADED!";
+            tuneStamp.gameObject.SetActive(true);
+            tunePulse=TuneDuration;
+            titleSpend.Spend(titleWalletText,before,after);
+            DrawTuneStamp(0);
         }
 
         private void TickTuning()
         {
             if(tunePulse<=0) return;
-            tunePulse=Mathf.Max(0,tunePulse-Time.unscaledDeltaTime);
-            float pop=Mathf.Sin(tunePulse*Mathf.PI/.38f);
-            var row=upgradeRows[tunedIndex];
-            row.root.localScale=Vector3.one*(1+.035f*pop);
-            row.rank.rectTransform.localScale=Vector3.one*(1+.11f*pop);
-            row.cells[tunedLevel-1].rectTransform.localScale=new Vector3(1+.13f*pop,1+.8f*pop,1);
+            tunePulse-=Time.unscaledDeltaTime;
+            if(tunePulse<=0) { ResetTuningPulse(); return; }
+            DrawTuneStamp(TuneDuration-tunePulse);
+        }
+
+        private void DrawTuneStamp(float elapsed)
+        {
+            float fill=Mathf.SmoothStep(0,1,elapsed/.22f);
+            float hit=Mathf.Clamp01((elapsed-.06f)/.16f);
+            float exit=Mathf.SmoothStep(0,1,(elapsed-.51f)/.17f);
+            float bounce=Mathf.Sin(Mathf.PI*Mathf.Clamp01(elapsed/.32f));
+            tuneCell.localScale=new Vector3(fill,1+.35f*bounce,1);
+            tuneIcon.localScale=Vector3.one*(1+.12f*bounce);
+            tuneStamp.localRotation=Quaternion.Euler(0,0,7+12*(1-hit));
+            tuneStamp.localScale=Vector3.one*(1-exit)*Mathf.Clamp01(elapsed/.06f)*(1+.24f*(1-hit));
         }
 
         private void ResetTuningPulse()
         {
-            if (tunePulse<=0) return;
-            var row=upgradeRows[tunedIndex];
-            row.root.localScale=Vector3.one;
-            row.rank.rectTransform.localScale=Vector3.one;
-            row.cells[tunedLevel-1].rectTransform.localScale=Vector3.one;
+            if(!tuneIcon) return;
+            tuneIcon.localScale=tuneCell.localScale=Vector3.one;
+            tuneStamp.gameObject.SetActive(false);
+            tuneIcon=tuneCell=null;
             tunePulse=0;
+            titleSpend.Finish();
         }
     }
 }

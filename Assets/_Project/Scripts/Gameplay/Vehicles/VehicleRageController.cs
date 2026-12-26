@@ -31,7 +31,7 @@ namespace HijackHighway.Gameplay.Vehicles
 
         public float EffectiveMaxFuel { get; private set; }
         private float graceDuration;
-        internal bool FuelHeld => CasualUpgradeHelper.HoldFuel;
+        internal bool FuelHeld => CasualUpgradeHelper.HoldFuel || HijackHighway.Gameplay.Environment.FirstDrive.Active;
 
         private void SetRideBudget()
         {
