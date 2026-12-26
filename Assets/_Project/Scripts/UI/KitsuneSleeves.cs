@@ -25,7 +25,11 @@ namespace HijackHighway.UI
             var model = Resources.Load<GameObject>(Dress);
             var skin = actor ? actor.GetComponentInChildren<SkinnedMeshRenderer>(true) : null;
             var body = model ? model.GetComponentInChildren<SkinnedMeshRenderer>(true) : null;
-            if (!body || !skin || !skin.sharedMesh || body.sharedMesh.subMeshCount != skin.sharedMesh.subMeshCount) return null;
+            if (!body || !skin || !skin.sharedMesh || body.sharedMesh.subMeshCount != skin.sharedMesh.subMeshCount)
+            {
+                if (skin) Debug.LogWarning("KitsuneDress.fbx has no skinned body that fits him (Rig must be Generic): Kitsune skips his two acts with loose sleeves.");
+                return null;
+            }
             // The same skeleton, joint by joint; the folds are added under his own arms.
             var joints = new Dictionary<string, Transform>();
             foreach (var joint in actor.GetComponentsInChildren<Transform>(true)) joints[joint.name] = joint;
@@ -45,6 +49,7 @@ namespace HijackHighway.UI
                     folds.Add(bones[i] = fold);
                     continue;
                 }
+                Debug.LogWarning($"KitsuneDress.fbx has a bone he does not have ({(like ? like.name : "none")}): Kitsune skips his two acts with loose sleeves.");
                 Remove(folds);
                 return null;
             }
@@ -91,7 +96,11 @@ namespace HijackHighway.UI
         private static void Remove(List<Transform> folds)
         {
             foreach (var fold in folds)
-                if (fold) Object.Destroy(fold.gameObject);
+            {
+                if (!fold) continue;
+                fold.SetParent(null, false);         // Destroy waits for the end of the frame, and the next Create would find it under his arm
+                Object.Destroy(fold.gameObject);
+            }
         }
 
         /// Frames, bones; name and rest place of every bone; then all places beside the rest in 1/100 mm.

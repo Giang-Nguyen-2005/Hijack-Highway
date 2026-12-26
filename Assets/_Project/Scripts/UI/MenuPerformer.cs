@@ -17,7 +17,8 @@ namespace HijackHighway.UI
         internal const string ShopIdle = "Shop_Idle", Equip = "Shop_Equip", Swap = "Shop_Swap", Shrug = "Shop_Shrug", Look = "Lobby_Look",
             Unlock = "Garage_Unlock", Approve = "Garage_Approve";
         // Mixamo menu clips, the Blender-polished dances, then the Skin Shop clips.
-        static readonly string[] ClipSets = { "Characters/ScoutMenu", "Characters/ScoutMenuDance", "Characters/ShopMotions", "Characters/GraffitiLobby", "Characters/ThiefLobby", "Characters/RabbitLobby", "Characters/RabbitShop", "Characters/RogueShop", "Characters/ChickenShop", "Characters/EmberShop", "Characters/KitsuneShop", "Characters/SkyfangShop", "Characters/SkyfangLobby", "Characters/KitsuneLobby" };
+        static readonly string[] ClipSets = { "Characters/ScoutMenu", "Characters/ScoutMenuDance", "Characters/ShopMotions", "Characters/GraffitiLobby", "Characters/ThiefLobby", "Characters/RabbitLobby", "Characters/RabbitShop", "Characters/RogueShop", "Characters/ChickenShop", "Characters/EmberShop", "Characters/KitsuneShop", "Characters/SkyfangShop", "Characters/SkyfangLobby", "Characters/KitsuneLobby",
+            "Characters/ThiefActs", "Characters/RabbitActs", "Characters/ChickenActs", "Characters/EmberActs", "Characters/RogueActs" };
         readonly Transform actor, left, right, hand, head;
         readonly AnimationClip[] clips;
         readonly AnimationClipPlayable[] motions;
@@ -26,7 +27,7 @@ namespace HijackHighway.UI
         readonly int idle;
         int action = -1;
         float elapsed, duration, idleTime, blend;
-        bool leadIn;
+        bool leadIn, endsOnIdle, rewound;
         Vector3 floor;
         bool onRoof, holding;
         Vector3 held;
@@ -141,7 +142,8 @@ namespace HijackHighway.UI
                 if (left.name == "LeftFoot")
                     restHeight = head.position.y - Mathf.Min(left.position.y,right.position.y);
                 var snapshot = new Mesh();
-                skin.BakeMesh(snapshot, false);
+                // With the scale of the renderer: Street Thief and Graffiti Kid have theirs at 100, and their soles came out metres away.
+                skin.BakeMesh(snapshot, true);
                 var vertices = snapshot.vertices;
                 leftSole = new Sole(left,right,skin.transform,vertices,actor);
                 rightSole = new Sole(right,left,skin.transform,vertices,actor);
@@ -182,6 +184,8 @@ namespace HijackHighway.UI
                 if (!clips[i].legacy && (clips[i].name == key || clips[i].name.EndsWith("|"+key))) return i;
             return -1;
         }
+
+        internal bool Has(string key) => Ready && Index(key) >= 0;
 
         internal void StandOn(Vector3 point, Quaternion facing)
         {
@@ -252,6 +256,9 @@ namespace HijackHighway.UI
             // A lead-in clip ends on the idle's first frame: start it at full weight and time the idle to begin as it ends.
             leadIn = key.EndsWith("_SelectIntro");
             if (leadIn) idleTime = Mathf.Repeat(-duration, Mathf.Max(.01f,clips[idle].length));
+            // An act with the police ends on that frame too, but starts from wherever the idle is: the idle is wound back while nobody sees it.
+            endsOnIdle = key.EndsWith(GraffitiWash.Take) || key.EndsWith(GraffitiChase.Take);
+            rewound = false;
             mixer.SetInputWeight(idle,1f);
             released = false;
             if (bag != null) bag.gameObject.SetActive(key == Toss && hand != null);
@@ -266,7 +273,15 @@ namespace HijackHighway.UI
             if (Busy)
             {
                 elapsed += dt;
-                blend = Mathf.SmoothStep(0,1,(leadIn ? duration-elapsed : Mathf.Min(elapsed,duration-elapsed))/.22f);
+                // Acts with the police begin quietly, so they can take longer to come out of the idle, whose hands may be elsewhere.
+                float entered = elapsed/(endsOnIdle ? .4f : .22f), ending = (duration-elapsed)/.22f;
+                blend = Mathf.SmoothStep(0,1,leadIn ? ending : Mathf.Min(entered,ending));
+                if (endsOnIdle && !rewound && blend >= 1f)
+                {
+                    rewound = true;
+                    idleTime = Mathf.Repeat(elapsed-duration, Mathf.Max(.01f,clips[idle].length));
+                    motions[idle].SetTime(idleTime);
+                }
                 mixer.SetInputWeight(idle,1f-blend);
                 mixer.SetInputWeight(action,blend);
                 motions[action].SetTime(Mathf.Min(duration,elapsed));

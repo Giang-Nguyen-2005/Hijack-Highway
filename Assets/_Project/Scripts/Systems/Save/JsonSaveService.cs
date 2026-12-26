@@ -48,8 +48,8 @@ namespace HijackHighway.Systems.Save
         public bool bgmEnabled = true;
         public bool sfxEnabled = true;
         public bool hapticsEnabled = true;
-        public string equippedLook = "graffiti";
-        public List<string> ownedLooks = new List<string> { "graffiti" };
+        public string equippedLook = "scout";
+        public List<string> ownedLooks = new List<string> { "scout" };
         public string equippedVehicleId = "Taxi";
         public List<string> unlockedVehicleIds = new List<string> { "Taxi" };
         public int[] carHijacks = new int[15];      // wanted cars taken so far, in the order of CarHunt.Cars
@@ -93,14 +93,14 @@ namespace HijackHighway.Systems.Save
         static readonly int[] firstTier={2000,20,15,5,18,10};
         // A missed day never wipes progress. Day seven rolls over on the next claimable date.
         internal const int LoginSlot = 22;
-        internal const int ScoutDistance = 1000;
+        internal const int GraffitiDistance = 1000;
         internal static readonly int[] LoginCoins = { 25, 35, 40, 50, 60, 75, 125 };
         internal int LoginIndex => cachedData.loginStep >= 7 && !Claimed(LoginSlot)
             ? 0 : Mathf.Clamp(cachedData.loginStep, 0, 7);
-        internal bool UnlockScout()
+        internal bool UnlockGraffiti()
         {
-            if (cachedData.highScoreDistance < ScoutDistance || cachedData.ownedLooks.Contains("scout")) return false;
-            cachedData.ownedLooks.Add("scout");
+            if (cachedData.highScoreDistance < GraffitiDistance || cachedData.ownedLooks.Contains("graffiti")) return false;
+            cachedData.ownedLooks.Add("graffiti");
             return true;
         }
 
@@ -211,7 +211,7 @@ namespace HijackHighway.Systems.Save
             bool changed = RepairEquippedVehicle(cachedData);
             if (ProfileRules.RefundLegacyJump(ref cachedData.totalCoins, ref cachedData.doubleJump))
                 changed = true;
-            if (UnlockScout()) changed = true;
+            if (UnlockGraffiti()) changed = true;
             if (cachedData.GrantLooks() != null) changed = true;
             RefreshDay();
             if (changed || SaveFailed || pendingCaptures.Count > 0) TrySave();
@@ -268,10 +268,10 @@ namespace HijackHighway.Systems.Save
                 throw new ArgumentException("Invalid player save values.");
 
             data.ownedLooks ??= new List<string>();
-            if (!data.ownedLooks.Contains("graffiti")) data.ownedLooks.Add("graffiti");
+            if (!data.ownedLooks.Contains("scout")) data.ownedLooks.Add("scout");
             if (string.IsNullOrEmpty(data.equippedLook) || !data.ownedLooks.Contains(data.equippedLook) ||
                 ProfileRules.Retired(data.equippedLook))
-                data.equippedLook = "graffiti";
+                data.equippedLook = "scout";
             data.unlockedVehicleIds ??= new List<string>();
             if (data.carHijacks == null || data.carHijacks.Length != 15) Array.Resize(ref data.carHijacks, 15);
             if (data.mapStars == null || data.mapStars.Length != 8) Array.Resize(ref data.mapStars, 8);

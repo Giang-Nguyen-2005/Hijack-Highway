@@ -226,14 +226,14 @@ namespace HijackHighway.UI
                 _ => null
             };
         }
-        // His two acts with the police take turns.
+        // Acts with the police: two take turns, and some riders have only one.
         string PoliceAct()
         {
             if (IsSkyfang && !fitting) return SharkAct();
             if (IsKitsune) return KitsuneAct();
-            if (chase==null) return wash!=null ? GraffitiWash.Clip : null;
+            if (chase==null) return wash?.Clip;
             chased=!chased;
-            return chased || wash==null ? GraffitiChase.Clip : GraffitiWash.Clip;
+            return chased || wash==null ? chase.Clip : wash.Clip;
         }
 
         // Skyfang's acts come in any order, never the same one twice in a row.
@@ -247,7 +247,7 @@ namespace HijackHighway.UI
             return sharkAct=next;
         }
 
-        // Graffiti Kid runs back to his car and washes it when he hears the police.
+        // The rider runs from the police, or runs back to the car and washes it.
         void ArrangeLobby()
         {
             if (street==null) return;
@@ -261,10 +261,11 @@ namespace HijackHighway.UI
             decoy=null;
             sleeves?.Dispose();
             sleeves=null;
-            if (!fitting && IsGraffiti && car && source && performer!=null && performer.Ready)
+            if (!fitting && car && source && performer!=null && Gameplay.Player.RunnerLooks.PoliceActs(look) is string rider)
             {
-                wash=GraffitiWash.Create(anchor.gameObject,car,source.name,PoliceCar(),Layer);
-                chase=GraffitiChase.Create(anchor.gameObject,Officer(),officerShade,Layer);
+                string washing=rider+GraffitiWash.Take, running=rider+GraffitiChase.Take;
+                if (performer.Has(washing)) wash=GraffitiWash.Create(washing,anchor.gameObject,car,source.name,PoliceCar(),Layer);
+                if (performer.Has(running)) chase=GraffitiChase.Create(running,anchor.gameObject,Officer(),officerShade,Layer);
             }
             // Skyfang calls her shark when he comes for her.
             if (!fitting && tide!=null && performer!=null && performer.Ready)
@@ -319,7 +320,7 @@ namespace HijackHighway.UI
         static readonly string[] KitsuneActs = { KitsuneFlames.Foxfire, "Kitsune_IdleMask", "Kitsune_IdlePuppets" };
         string Stance => Gameplay.Player.RunnerLooks.Stance(look);
         bool IsKitsune => look>=0 && look<Gameplay.Player.RunnerLooks.All.Length && Gameplay.Player.RunnerLooks.All[look].id=="kitsune";
-        bool IsGraffiti => look>=0 && look<Gameplay.Player.RunnerLooks.All.Length && Gameplay.Player.RunnerLooks.All[look].id=="graffiti";
+        bool IsEmber => look>=0 && look<Gameplay.Player.RunnerLooks.All.Length && Gameplay.Player.RunnerLooks.All[look].id=="ember";
         bool IsSkyfang => look>=0 && look<Gameplay.Player.RunnerLooks.All.Length && Gameplay.Player.RunnerLooks.All[look].id=="skyfang";
         void Flow()
         {
@@ -354,7 +355,7 @@ namespace HijackHighway.UI
             if (chase!=null)
             {
                 chase.Tick(performer.Playing,performer.Elapsed,street.ThiefPoint,LobbyStreet.Facing,lens.transform.rotation);
-                if (performer.Playing==GraffitiChase.Clip) street.Follow(chase.Under);
+                if (performer.Playing==chase.Clip) street.Follow(chase.Under);
             }
             if (tide!=null && street!=null) street.Follow(performer.Playing==SkyfangTide.Surf ? tide.Under(street.ThiefPoint) : street.ThiefPoint);
             Fidget(dt);
@@ -379,6 +380,8 @@ namespace HijackHighway.UI
                 return;
             }
             if (nextAction > 0) return;
+            // Ember folds her hands for a moment in her idle; an act begins from her open stance.
+            if (IsEmber && performer.IdleTime is > .8f and < 2.9f) return;
             int act = previousAct < 0 ? 0 : choices.Next(3);
             if (act == previousAct) act = (act+1)%3;
             previousAct = act;

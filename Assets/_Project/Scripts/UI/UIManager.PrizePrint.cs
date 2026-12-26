@@ -10,7 +10,7 @@ namespace HijackHighway.UI
     {
         // Presentation only. All callers finish granting/saving their rewards first.
         private PrizePrint prize;
-        private bool scoutShown;
+        private bool graffitiShown;
         private string missionLookShown;
 
         internal void ShowPrize(string caption, string title, string detail, bool chest = false)
@@ -25,13 +25,13 @@ namespace HijackHighway.UI
             if (!scoreManager) return;
             string look = scoreManager.MissionLook;
             bool contract = look != null && look != missionLookShown;
-            bool scout = scoreManager.ScoutUnlocked && !scoutShown;
-            if (!contract && !scout) return;
+            bool graffiti = scoreManager.GraffitiUnlocked && !graffitiShown;
+            if (!contract && !graffiti) return;
             if (contract) missionLookShown = look;
-            if (scout) scoutShown = true;
-            ShowPrize(contract && scout ? "2 SKINS UNLOCKED" : "SKIN UNLOCKED",
-                contract ? look : "STREET THIEF",
-                contract && scout ? "AND STREET THIEF" : contract ? "MISSION REWARD" : "1,000 M RECORD");
+            if (graffiti) graffitiShown = true;
+            ShowPrize(contract && graffiti ? "2 SKINS UNLOCKED" : "SKIN UNLOCKED",
+                contract ? look : "GRAFFITI KID",
+                contract && graffiti ? "AND GRAFFITI KID" : contract ? "MISSION REWARD" : "1,000 M RECORD");
         }
 
         private static void StampReward()

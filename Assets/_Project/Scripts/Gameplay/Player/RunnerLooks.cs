@@ -18,14 +18,14 @@ namespace HijackHighway.Gameplay.Player
             }
         }
         internal static readonly Look[] All = {
-            new("graffiti","Graffiti Kid","ORIGINAL",0,0x50e3f8),
-            new("scout","Street Thief","CLASSIC",1500,0xffb13b),
-            new("chicken","Chicken Champion","MYTHIC",120000,0xff4b2b),
-            new("rabbit","Rabbit Runner","MYTHIC",145000,0xd6213f),
-            new("rogue","Pixel Rogue","EPIC",52000,0x1fa3a0),
-            new("ember","Ember Gearheart","LEGENDARY",85000,0xf26a2e),
-            new("kitsune","Kitsune Striker","LEGENDARY",75000,0xf3e3d0),
-            new("skyfang","Skyfang Striker","LEGENDARY",80000,0x46a8d8)
+            new("scout","Street Thief","ORIGINAL",0,0xffb13b),            // the first look is the one every player starts with
+            new("graffiti","Graffiti Kid","CLASSIC",1500,0x50e3f8),
+            new("chicken","Chicken Champion","RARE",35000,0xff4b2b),
+            new("rabbit","Rabbit Runner","RARE",40000,0xd6213f),
+            new("rogue","Pixel Rogue","EPIC",70000,0x1fa3a0),
+            new("ember","Ember Gearheart","EPIC",75000,0xf26a2e),
+            new("kitsune","Kitsune Striker","LEGENDARY",120000,0xf3e3d0),
+            new("skyfang","Skyfang Striker","LEGENDARY",125000,0x46a8d8)
         };
         // Shop clip played when the look is previewed or bought (Resources/Characters/RabbitShop.fbx, RogueShop.fbx, EmberShop.fbx).
         internal static string ShopCheer(int i) => i<0 || i>=All.Length ? null :
@@ -36,6 +36,9 @@ namespace HijackHighway.Gameplay.Player
         // Looks without a select pair have a stance, a look around and a nod of their own (GraffitiLobby.fbx, ThiefLobby.fbx, RabbitLobby.fbx).
         internal static string Stance(int i) => i<0 || i>=All.Length ? null :
             All[i].id=="graffiti" ? "Graffiti" : All[i].id=="scout" ? "Thief" : All[i].id=="rabbit" ? "Rabbit" : null;
+        // Clip prefix of the looks that have acts with the police in the lobby: <prefix>_LobbyChase, <prefix>_LobbyCarWash or both
+        // (GraffitiLobby.fbx, ThiefActs.fbx, RabbitActs.fbx, ChickenActs.fbx, EmberActs.fbx, RogueActs.fbx).
+        internal static string PoliceActs(int i) => HasNineTails(i) || HasSkyfangWings(i) ? null : Stance(i) ?? SelectPair(i);
         // Clip prefix of the looks with a select pair (RogueShop.fbx, ChickenShop.fbx, KitsuneShop.fbx, SkyfangShop.fbx).
         static string SelectPair(int i) => i<0 || i>=All.Length ? null :
             All[i].id=="rogue" ? "Rogue" : All[i].id=="kitsune" ? "Kitsune" : All[i].id=="skyfang" ? "Skyfang" : All[i].id=="ember" ? "Ember" : All[i].id=="chicken" ? "Chicken" : null;
@@ -79,7 +82,7 @@ namespace HijackHighway.Gameplay.Player
             All[i].id=="skyfang" ? SkyfangRideFit : 1f;
 
         internal static GameObject Prefab(int i) =>
-            Resources.Load<GameObject>(i==1 ? "Characters/Thief_Visual" :
+            Resources.Load<GameObject>(All[i].id=="scout" ? "Characters/Thief_Visual" :
                 All[i].id=="chicken" ? "Characters/Chicken_Visual" :
                 All[i].id=="rabbit" ? "Characters/Rabbit_Visual" :
                 All[i].id=="rogue" ? "Characters/Rogue_Visual" :

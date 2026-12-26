@@ -128,9 +128,9 @@ namespace HijackHighway.UI
             }
             float fraction=1;
             if(scoreManager && scoreManager.MissionLook != null)
-                garageGoal.text=scoreManager.ScoutUnlocked ? $"{scoreManager.MissionLook} AND STREET THIEF UNLOCKED" :
+                garageGoal.text=scoreManager.GraffitiUnlocked ? $"{scoreManager.MissionLook} AND GRAFFITI KID UNLOCKED" :
                     $"NEW SKIN: {scoreManager.MissionLook}";
-            else if(scoreManager && scoreManager.ScoutUnlocked) garageGoal.text="NEW SKIN: STREET THIEF";
+            else if(scoreManager && scoreManager.GraffitiUnlocked) garageGoal.text="NEW SKIN: GRAFFITI KID";
             else if(scoreManager && scoreManager.IsMissionCompleted && data.NextLook(false, out fraction) is string progress)
                 garageGoal.text = progress;
             else if(scoreManager && scoreManager.Coaching && data.PurchasedUpgrades == 0)

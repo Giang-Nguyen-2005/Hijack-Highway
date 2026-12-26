@@ -5,12 +5,13 @@ using UnityEngine;
 
 namespace HijackHighway.UI
 {
-    /// Graffiti Kid plays innocent in the lobby: a siren, he runs back to the car behind him and was only ever washing it.
-    /// The clip is Graffiti_LobbyCarWash, runs included; this adds the mark over his head, the rag, the police car with its
+    /// A rider plays innocent in the lobby: a siren, he runs back to the car behind him and was only ever washing it.
+    /// The clip is <rider>_LobbyCarWash (Graffiti Kid had it first), runs included; this adds the mark over his head, the rag, the police car with its
     /// lights and siren, the steps a car of another shape asks for, and the real height of that car under his hand.
     internal sealed class GraffitiWash
     {
-        internal const string Clip = "Graffiti_LobbyCarWash";
+        internal const string Take = "_LobbyCarWash";
+        internal string Clip { get; }
         private const float ClipHeight = .908f;                 // where the clip has its bonnet, in lobby metres
 
         // The flat spot he wipes on every car, for a car of the length GarageStage.Fit gives it in the lobby:
@@ -40,6 +41,7 @@ namespace HijackHighway.UI
         internal Vector3 Under { get; private set; }
 
         private readonly Transform hips, upper, lower, hand, knuckle;
+        private readonly float palmAt = .8f;                    // the middle of the palm, from the wrist to that bone
         private readonly GameObject rag;
         private readonly NoticeMark mark;
         private readonly Mesh cloth;
@@ -56,15 +58,16 @@ namespace HijackHighway.UI
         private static AudioClip siren;
         private bool heard;
 
-        internal static GraffitiWash Create(GameObject actor, GameObject car, string name, GameObject patrol, int layer)
+        internal static GraffitiWash Create(string clip, GameObject actor, GameObject car, string name, GameObject patrol, int layer)
         {
             var rig = actor.GetComponentInChildren<Animator>();
             return Fits(name) && rig && rig.isHuman && rig.GetBoneTransform(HumanBodyBones.LeftHand)
-                ? new GraffitiWash(rig, actor, car, Spots[name], patrol, layer) : null;
+                ? new GraffitiWash(clip, rig, actor, car, Spots[name], patrol, layer) : null;
         }
 
-        private GraffitiWash(Animator rig, GameObject actor, GameObject car, Vector3 spot, GameObject patrol, int layer)
+        private GraffitiWash(string clip, Animator rig, GameObject actor, GameObject car, Vector3 spot, GameObject patrol, int layer)
         {
+            Clip = clip;
             height = spot.z;
             further = Quaternion.Euler(0f, LobbyStreet.Parked, 0f) * new Vector3(spot.y - ClipSide, 0f, spot.x - ClipAhead);
             this.patrol = patrol;
@@ -83,6 +86,11 @@ namespace HijackHighway.UI
             lower = rig.GetBoneTransform(HumanBodyBones.LeftLowerArm);
             hand = rig.GetBoneTransform(HumanBodyBones.LeftHand);
             knuckle = rig.GetBoneTransform(HumanBodyBones.LeftMiddleProximal);
+            if (!knuckle && hand.childCount > 0)                // the Street Thief has one bone for the whole hand, up to the finger tips
+            {
+                knuckle = hand.GetChild(0);
+                palmAt = .42f;
+            }
             foreach (var root in new[] { actor, car })
                 foreach (var renderer in root.GetComponentsInChildren<Renderer>(true))
                     foreach (var material in renderer.sharedMaterials)
@@ -147,7 +155,7 @@ namespace HijackHighway.UI
             bool shown = on && t > 1.55f && t < 7.62f;
             if (rag.activeSelf != shown) rag.SetActive(shown);
             if (!shown) return;
-            var palm = knuckle ? Vector3.Lerp(hand.position, knuckle.position, .8f) : hand.position;
+            var palm = knuckle ? Vector3.Lerp(hand.position, knuckle.position, palmAt) : hand.position;
             var flat = new Vector3(palm.x, floor + height + .014f, palm.z);
             var along = Vector3.ProjectOnPlane(palm - hand.position, Vector3.up);
             var lying = along.sqrMagnitude > .0001f ? Quaternion.LookRotation(along) : Quaternion.identity;

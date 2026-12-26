@@ -5,13 +5,14 @@ using UnityEngine;
 
 namespace HijackHighway.UI
 {
-    /// Graffiti Kid tosses his bag of money in the lobby until an officer blows the whistle some way behind him: the bag bursts on the floor, the money
+    /// A rider tosses his bag of money in the lobby until an officer blows the whistle some way behind him: the bag bursts on the floor, the money
     /// flies, both run out of the picture, and only he comes back, out of breath.
-    /// He plays Graffiti_LobbyChase himself. The officer and the money are one model with one clip of the same length
+    /// He plays <rider>_LobbyChase himself (Graffiti Kid had it first). The officer and the money are one model with one clip of the same length
     /// (Resources/Characters/OfficerLobby, which also has his take for SkyfangHeist), laid out around the stand of the rider, so both only have to be shown at the same time.
     internal sealed class GraffitiChase
     {
-        internal const string Clip = "Graffiti_LobbyChase";
+        internal const string Take = "_LobbyChase";
+        internal string Clip { get; }
         internal const string Officer = "Characters/OfficerLobby";
         internal const float Scale = 1.135f;                    // the size the lobby gives Graffiti Kid; the clips were made together
         private const float Body = .5701f;                      // hips to head of the officer on his first frame, before that size
@@ -25,10 +26,19 @@ namespace HijackHighway.UI
         private static AudioClip whistle;
         private int heard;
 
+        // The clip brings the last note down into a hand and to a hip pocket. A rider without pockets puts it away himself, so it stays with his hand until then;
+        // the chicken takes it from there with the beak and swallows it.
+        private const float Caught = 9.8f, Bitten = 10.2f, Gulp = 10.3f, Swallowed = 10.47f, Late = .15f, Reach = .085f, HalfNote = .115f;
+        private readonly Transform note, palm, beak;
+        private readonly float stowed;
+        private Transform keeper;
+        private Vector3 notePlace;
+        private Quaternion noteTurn;
+
         /// The floor below the rider, who leaves his stand in this act.
         internal Vector3 Under { get; private set; }
 
-        internal static GraffitiChase Create(GameObject actor, GameObject officer, Transform shade, int layer)
+        internal static GraffitiChase Create(string take, GameObject actor, GameObject officer, Transform shade, int layer)
         {
             var rig = actor.GetComponentInChildren<Animator>();
             if (!officer || !rig || !rig.isHuman) return null;
@@ -36,17 +46,25 @@ namespace HijackHighway.UI
             var parts = officer.GetComponentsInChildren<Transform>(true);
             var hips = parts.FirstOrDefault(p => p.name.EndsWith("Hips"));
             var head = parts.FirstOrDefault(p => p.name.EndsWith("Head"));
-            return clip && hips && head ? new GraffitiChase(rig, actor, officer, clip, hips, head, shade, layer) : null;
+            return clip && hips && head ? new GraffitiChase(take, rig, actor, officer, clip, hips, head, shade, layer) : null;
         }
 
-        private GraffitiChase(Animator rig, GameObject actor, GameObject officer, AnimationClip clip, Transform hips, Transform head, Transform shade, int layer)
+        private GraffitiChase(string take, Animator rig, GameObject actor, GameObject officer, AnimationClip clip, Transform hips, Transform head, Transform shade, int layer)
         {
+            Clip = take;
             this.officer = officer;
             this.clip = clip;
             this.hips = hips;
             this.shade = shade;
             rider = rig.GetBoneTransform(HumanBodyBones.Hips);
             mark = new NoticeMark(actor.transform.parent, rig.GetBoneTransform(HumanBodyBones.Head), layer, 1f);
+            stowed = take.StartsWith("Thief") ? 10.35f : take.StartsWith("Chicken") ? Swallowed : 0f;      // into the backpack; into the beak
+            if (stowed > 0f)
+            {
+                note = officer.GetComponentsInChildren<Transform>(true).FirstOrDefault(p => p.name.EndsWith("MN_Bill9"));
+                palm = rig.GetBoneTransform(HumanBodyBones.RightHand);
+                if (stowed == Swallowed) beak = rig.GetBoneTransform(HumanBodyBones.Head);
+            }
             Fit(officer, clip, hips, head);
             Show(false);
         }
@@ -83,12 +101,42 @@ namespace HijackHighway.UI
             else if (heard == 0 && t > Shout && t < Shout + .6f) { heard = 1; Blow(.3f); }
             else if (heard == 1 && t > FarShout) { heard = 2; Blow(.07f); }
             Show(on);
+            if (!on || t < Caught) keeper = null;
             if (!on) return;
             var turn = Quaternion.Euler(0f, facing, 0f);
             officer.transform.SetPositionAndRotation(stand - turn * Soles * Scale, turn);
             clip.SampleAnimation(Model, Mathf.Min(t, clip.length));
+            if (note && palm && t >= Caught) Hold(t, turn * Vector3.back);
             if (shade) shade.position = new Vector3(hips.position.x, stand.y, hips.position.z);
         }
+
+        private void Hold(float t, Vector3 back)
+        {
+            if (!keeper && t < Caught + Late) Keep(palm);
+            if (!keeper || t >= stowed)
+            {
+                note.localScale = Vector3.zero;
+                return;
+            }
+            Place();
+            if (!beak || t < Bitten) return;
+            if (keeper != beak) Keep(beak);
+            // lengthways down the throat: the front end stops short of the face in there, the rest follows it and is gone
+            float gone = Mathf.InverseLerp(Gulp, Swallowed, t);
+            var along = note.rotation * Vector3.up;
+            note.position += along * (Mathf.Sign(Vector3.Dot(along, back)) * (Reach * Mathf.Min(1f, 2f * gone) + HalfNote * gone));
+            note.localScale = Vector3.Scale(note.localScale, new Vector3(Mathf.Sqrt(1f - gone), 1f - gone, 1f));
+        }
+
+        private void Keep(Transform by)
+        {
+            keeper = by;
+            var undo = Quaternion.Inverse(by.rotation);
+            notePlace = undo * (note.position - by.position);
+            noteTurn = undo * note.rotation;
+        }
+
+        private void Place() => note.SetPositionAndRotation(keeper.position + keeper.rotation * notePlace, keeper.rotation * noteTurn);
 
         internal static void Blow(float volume)
         {

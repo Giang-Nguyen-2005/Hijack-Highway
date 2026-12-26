@@ -428,10 +428,9 @@ namespace HijackHighway.UI
             tier.text=item.tier.ToUpperInvariant();
             lookTierBand.color=item.tier switch
             {
-                "MYTHIC"=>new Color32(255,121,99,255),
                 "LEGENDARY"=>Gold,
                 "EPIC"=>new Color32(207,157,255,255),
-                "CLASSIC"=>Soft,
+                "ORIGINAL" or "CLASSIC"=>Soft,
                 _=>Ice
             };
             int count=0;
@@ -466,9 +465,9 @@ namespace HijackHighway.UI
             string unlock=null;
             if(available && !owned && !confirm && !blocked)
             {
-                if(item.id=="scout")
+                if(item.id=="graffiti")
                 {
-                    int goal=HijackHighway.Systems.Save.JsonSaveService.ScoutDistance;
+                    int goal=HijackHighway.Systems.Save.JsonSaveService.GraffitiDistance;
                     int best=Mathf.Clamp(data.highScoreDistance,0,goal);
                     progress=(float)best/goal;
                     unlock=$"FREE AT {goal:N0} M   /   BEST {best:N0} M";

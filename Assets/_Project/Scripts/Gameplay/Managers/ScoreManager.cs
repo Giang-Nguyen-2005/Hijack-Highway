@@ -38,7 +38,7 @@ namespace HijackHighway.Gameplay.Managers
         public bool NewRecord { get; private set; }
         public int RecordBonus => ledger.RecordBonus;
         public string MissionLook { get; private set; }
-        public bool ScoutUnlocked { get; private set; }
+        public bool GraffitiUnlocked { get; private set; }
         public bool Doubled { get; private set; }
         private readonly RunLedger ledger = new RunLedger();
         private float checkpointAge;
@@ -442,7 +442,7 @@ namespace HijackHighway.Gameplay.Managers
                     NewRecord = true;
                 }
 
-                if (jsonSave.UnlockScout()) ScoutUnlocked = true;
+                if (jsonSave.UnlockGraffiti()) GraffitiUnlocked = true;
                 // Use the pre-run best, even after a pause checkpoint. Never pay twice on revive.
                 int bonus = ledger.AwardRecord(runEnded, CurrentDistanceScore, PreviousBest);
                 if (bonus > 0)
