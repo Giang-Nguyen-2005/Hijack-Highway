@@ -40,7 +40,10 @@ Thumbs.db
 # Personal notes
 /INTERVIEW_PREP_*.md
 /LO_TRINH_*.md
-/CV06*
+/CV0*
+/Docs/Unity_Interview_Prep.html
+/Docs/KichBan_QuayVideo.md
+/gb.txt
 
 # Standalone mission checks
 !/Tests/MissionChecks/MissionChecks.csproj
