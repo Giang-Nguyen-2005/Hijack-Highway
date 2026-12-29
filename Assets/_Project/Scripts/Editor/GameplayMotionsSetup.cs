@@ -27,6 +27,7 @@ namespace HijackHighway.Editor
             "Assets/Art/Characters/Rogue/ThiefAnimator.controller",
             "Assets/Art/Characters/Ember/ThiefAnimator.controller",
             "Assets/Art/Characters/Kitsune/ThiefAnimator.controller",
+            "Assets/Art/Characters/Skyfang/ThiefAnimator.controller",
         };
 
         [InitializeOnLoadMethod]
@@ -166,7 +167,8 @@ namespace HijackHighway.Editor
             {
                 var fire = Ensure(root,"GrappleFire",fireClip,new Vector3(860,-60),ref changed);
                 var swing = Ensure(root,"GrappleSwing",swingClip,new Vector3(860,0),ref changed);
-                var land = Ensure(root,"GrappleLand",landClip,new Vector3(860,60),ref changed);
+                var ownLand = RunMoves.Take(look,"GrappleLand");
+                var land = Ensure(root,"GrappleLand",ownLand ? ownLand : landClip,new Vector3(860,60),ref changed);
                 if (fire.transitions.Length == 0)
                 {
                     var next = fire.AddTransition(swing);
@@ -184,6 +186,10 @@ namespace HijackHighway.Editor
                     changed = true;
                 }
             }
+
+            int ring = 0;
+            foreach (var clip in RunMoves.Rings(look,graph))
+                Ensure(root,clip.name.Substring(look.Length+1),clip,new Vector3(1100,-120+60*ring++),ref changed);
 
             int index = System.Array.FindIndex(graph.layers,l => l.name == "Reactions");
             if (index < 0)

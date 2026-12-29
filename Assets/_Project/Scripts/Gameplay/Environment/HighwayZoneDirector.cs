@@ -66,6 +66,9 @@ namespace HijackHighway.Gameplay.Environment
         private int glareId;
         private float glare;
 
+        internal static Color LobbyLight(int theme) =>
+            Themes[(uint)theme < (uint)Themes.Length ? theme : 0].LightColor;
+
         private struct ZoneTheme
         {
             public string Name;

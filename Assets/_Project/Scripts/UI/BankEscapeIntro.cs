@@ -69,7 +69,7 @@ namespace HijackHighway.UI
         private readonly Image[] words=new Image[3];
         private readonly Sprite[] cuts=new Sprite[3];
         private readonly Vector2[] sirens=new Vector2[2];
-        private TextMeshProUGUI hint;
+        private RectTransform hint;
 
         public bool Begin(TMP_FontAsset font)
         {
@@ -447,11 +447,11 @@ namespace HijackHighway.UI
             }
             paper=MakeLayer("Paper",DrawPage);
 
-            hint=UIStyleHelper.CreateArcadeLabel(page,"Skip","TAP TO SKIP",30,new Color32(20,24,54,150),
-                Vector2.zero,new Vector2(410,65),font);
-            hint.rectTransform.anchorMin=hint.rectTransform.anchorMax=new Vector2(.5f,.2f);
-            hint.rectTransform.anchoredPosition=Vector2.zero;
-            hint.raycastTarget=false;
+            hint=TryGetComponent<UIManager>(out var ui) ? ui.SkipChip(page) :
+                UIStyleHelper.CreateArcadeLabel(page,"Skip","TAP TO SKIP",32,Ink,
+                    Vector2.zero,new Vector2(410,65),font).rectTransform;
+            hint.anchorMin=hint.anchorMax=new Vector2(.5f,.2f);
+            hint.anchoredPosition=Vector2.zero;
 
             var sheet=Resources.Load<Texture2D>("UI/IntroWords");
             if(!sheet) return;
@@ -715,7 +715,7 @@ namespace HijackHighway.UI
                 r.anchoredPosition=Vector2.up*(i<2 ? .64f*grow*page.rect.height : 0);
             }
             bool wait=clock<Leap;
-            if(hint.enabled!=wait) hint.enabled=wait;
+            if(hint.gameObject.activeSelf!=wait) hint.gameObject.SetActive(wait);
         }
 
         // ---------------------------------------------------------------- the end

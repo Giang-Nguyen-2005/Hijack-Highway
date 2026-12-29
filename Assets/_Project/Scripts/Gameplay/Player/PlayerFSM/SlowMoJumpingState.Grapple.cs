@@ -63,6 +63,8 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
         internal bool HookVisible => SkyCast;
         internal bool HookLatched => SkyCast && hookAge >= HookFlight;
         internal bool FinalDrop => FreeFlight && chainOver;
+        /// Seconds of game time until he flies through the next ring, or -1 while none is ahead of him.
+        internal float RingIn => FreeFlight && NextRing(Controller.transform.position, 1f, out _, out float time) ? time : -1f;
         internal float HookTravel => Mathf.SmoothStep(0f, 1f, hookAge / HookFlight);
         /// Degrees past straight down, positive once the rider swings ahead of the pole.
         // Cache the measured angle for physics, camera, pose and socket feedback.
@@ -346,8 +348,9 @@ namespace HijackHighway.Gameplay.Player.PlayerFSM
                 if ((pressBuffer > 0f || hold && freeAge >= .3f) && freeAge >= .14f && flipLeft <= 0f)
                 {
                     int pole = FindPole(p);
-                    // A ring right in front comes first: throw the rope once he is through it.
-                    bool ringFirst = pole >= 0 && NextRing(p, .2f, out var ringAt, out _) && poles[pole].z - ringAt.z > MinimumHookLead + 1.5f;
+                    // A ring right in front comes first: throw the rope once he is through it. The press is kept, so nothing is lost;
+                    // everybody but Kitsune gets the time for a whole trick.
+                    bool ringFirst = pole >= 0 && NextRing(p, nineTails ? .2f : .6f, out var ringAt, out _) && poles[pole].z - ringAt.z > MinimumHookLead + 1.5f;
                     if (ringFirst) pressBuffer += Time.unscaledDeltaTime;
                     else if (pole >= 0) Attach(pole);
                 }

@@ -100,10 +100,39 @@ namespace HijackHighway.UI
         }
 
         /// <summary>Swaps the skin, e.g. to the tick variant once an item is equipped.</summary>
+        private TMPro.TextMeshProUGUI caption;
+        private Vector2 captionHome;
+        private float captionWidth;
+
+        internal void BindLabel(TMPro.TextMeshProUGUI label)
+        {
+            caption=label;
+            captionHome=label.rectTransform.anchoredPosition;
+            captionWidth=label.rectTransform.sizeDelta.x;
+        }
+
+        private void ReflowLabel()
+        {
+            if(!caption) return;
+            // The tick is printed in the left cap of the sliced sprite.
+            float cap=Kind==ComicKind.PrimaryTick ? Mathf.Min(w*.32f, h*.64f) : 0f;
+            var rect=caption.rectTransform;
+            rect.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal,captionWidth-cap);
+            var home=captionHome+Vector2.right*(cap*.5f);
+            rect.anchoredPosition=home+(down ? push : Vector2.zero);
+            caption.color=Bright(Kind) ? UIManager.Ink : UIManager.Cream;
+            // A recycled reward button may change shape after Start cached its resting position.
+            if(content==null) return;
+            for(int i=0;i<content.Length;i++)
+                if(content[i]==rect) { rest[i]=home; break; }
+        }
+
         internal static void SetKind(Button button, ComicKind kind)
         {
             var c = button ? button.GetComponent<ComicButton>() : null;
-            if (c && c.Kind != kind) c.Apply(kind);
+            if (!c || c.Kind == kind) return;
+            c.Apply(kind);
+            c.ReflowLabel();
         }
 
         void Apply(ComicKind kind)
@@ -146,7 +175,7 @@ namespace HijackHighway.UI
             content = list.ToArray();
             rest = new Vector2[content.Length];
             for (int i = 0; i < content.Length; i++) rest[i] = content[i].anchoredPosition;
-            if (Kind != ComicKind.Secondary && Kind != ComicKind.Back && TryGetComponent<Button>(out var key))
+            if (Kind != ComicKind.Back && TryGetComponent<Button>(out var key))
                 key.onClick.AddListener(Pow);
         }
 
@@ -172,6 +201,7 @@ namespace HijackHighway.UI
 
         void Pow()
         {
+            if(Kind==ComicKind.Secondary || Kind==ComicKind.Back || Kind==ComicKind.PrimaryTick) return;
             if (!pow)
             {
                 var sprite = Resources.Load<Texture2D>("HighwayUI/ComicButtons/ComicPow");

@@ -102,7 +102,7 @@ namespace HijackHighway.UI
                 ui.Print(strip, "MissionTicket", 0, 0, 852, 150, true);
                 title = ui.Copy(strip, "", 0, 2, 682, 110, 82, Ink, true);
                 detail = ui.Copy(card, "", 0, -302, 518, 68, 43, Ink, true);
-                ui.Copy(card, "TAP TO CONTINUE", 0, -473, 780, 57, 34, Cream, true);
+                ui.Caption(card, "TAP TO CONTINUE", 0, -473, 780, 57, 32, Cream);
                 var spark = Resources.Load<Texture2D>("Rewards/Spark");
                 for (int i=0; i<sparks.Length; i++)
                 {
@@ -201,7 +201,7 @@ namespace HijackHighway.UI
                 {
                     lidSound=true;
                     if(ServiceLocator.TryGet<IAudioService>(out var audio) && audio is AudioService sound)
-                        sound.PlayPaperSlide();
+                        sound.PlayChest();
                 }
 
                 // Two rocks on the lower edge, tightening into the latch release.

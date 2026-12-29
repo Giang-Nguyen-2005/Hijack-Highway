@@ -85,6 +85,7 @@ namespace HijackHighway.UI
         // What plays over the idle (null for the idle alone) and how far it is, for effects timed to a clip.
         internal string Playing => Busy ? playing : null;
         internal float Elapsed => elapsed;
+        readonly LobbyFoley foley = new LobbyFoley();
         internal float IdleTime => idleTime;
         string playing;
         internal bool Ready => graph.IsValid();
@@ -291,6 +292,7 @@ namespace HijackHighway.UI
                     if (bag != null) bag.gameObject.SetActive(false);
                 }
             }
+            foley.Tick(Playing,elapsed);
             var facing=actor.rotation;
             graph.Evaluate(0f);
             if(showroom) actor.rotation = onRoof ? facing : facingAtRest;

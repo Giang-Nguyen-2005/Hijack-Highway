@@ -63,13 +63,17 @@ namespace HijackHighway.UI
             if (CrashPhotoDirector.Instance != null) CrashPhotoDirector.Instance.CloseGallery();
             dancer?.Dispose();
             dancer = null;
+            showingStats=false;
             if(snapshot) snapshot.texture=null;
         }
         private RectTransform safe, layout;
         private TextMeshProUGUI garageGoal, heading;
         private readonly TextMeshProUGUI[] metrics=new TextMeshProUGUI[6];
-        private readonly RectTransform[] resultStickers=new RectTransform[6];
+        private readonly RectTransform[] resultStickers=new RectTransform[3];
         private InkPlate bestStrip;
+        private RectTransform recordSeal, tipStrip;
+        private float goalFraction, reveal;
+        private bool showingStats;
         private RawImage snapshot;
         private RectTransform printFrame;
         private Image fallbackArt;
@@ -99,9 +103,14 @@ namespace HijackHighway.UI
         private void Update()
         {
             var director = CrashPhotoDirector.Instance;
-            if (crashPhotosButton != null)
+            // Capture may finish after the report opens. Bind just once on that transition.
+            bool photos=director && director.HasPhotos;
+            if (crashPhotosButton && crashPhotosButton.gameObject.activeSelf!=photos)
             {
-                crashPhotosButton.interactable = director != null && director.HasPhotos;
+                crashPhotosButton.gameObject.SetActive(photos);
+                var button=(RectTransform)rewards.transform;
+                button.anchoredPosition=new Vector2(photos ? -229 : 0,button.anchoredPosition.y);
+                BindPhoto();
             }
             bool galleryOpen = director != null && director.IsGalleryOpen;
             dancer?.Tick(Time.unscaledDeltaTime, !galleryOpen && (uiManager == null || !uiManager.ResultsCovered));
@@ -155,7 +164,8 @@ namespace HijackHighway.UI
                 garageGoal.text=fraction>=1 ? $"{car} IS READY TO UNLOCK" :
                     $"NEXT CAR: {car}  ·  {data.totalCoins:N0} OF {next.UnlockPriceCoins:N0} COINS";
             }
-            goalFill.rectTransform.localScale=new Vector3(fraction,1,1);
+            goalFraction=Mathf.Clamp01(fraction);
+            ShowProgress(showingStats ? reveal : 1f);
         }
 
 
@@ -228,14 +238,17 @@ namespace HijackHighway.UI
             layout.sizeDelta=new Vector2(990,1600);
             // One printed report, with a floating headline and the live photo on top.
             InkPlate.Add(layout,"Report shadow",0,294,954,753,UIManager.Ink,new Vector4(0,9,-9,0),6);
-            InkPlate.Add(layout,"Report",0,302,936,742,UIManager.Cream,new Vector4(0,9,-9,0),6);
+            uiManager.Print(layout,"SpecSheet",0,298,976,788,true);
             InkPlate.Chip(layout,"Headline shadow",0,724,872,116,UIManager.Ink,40);
             var banner=InkPlate.Chip(layout,"Headline",0,733,850,104,UIManager.Gold,40);
             for(int side=-1;side<=1;side+=2)
                 for(int stripe=0;stripe<2;stripe++)
                     InkPlate.Chip(banner.transform,"Slash",side*(350+stripe*29),0,55,104,UIManager.Ink,40);
             heading=uiManager.Copy(banner.transform,"",0,0,638,88,70,UIManager.Ink,true);
-            retryTip=uiManager.Copy(layout,"",0,-710,890,65,36,UIManager.Ice,true);
+            tipStrip=InkPlate.Chip(layout,"Next run tip",0,-710,880,72,UIManager.Panel,24).rectTransform;
+            InkPlate.Chip(tipStrip,"Tip slash",-403,0,27,72,UIManager.Ice,21);
+            retryTip=uiManager.Caption(tipStrip,"",12,0,784,64,30,UIManager.Cream);
+            retryTip.textWrappingMode=TextWrappingModes.Normal;
             printFrame=uiManager.Art(layout,"Crash print",-277,480,251,304,UIManager.Ink,null).rectTransform;
             printFrame.localRotation=Quaternion.Euler(0,0,5);
             var open=printFrame.gameObject.AddComponent<Button>();
@@ -254,8 +267,9 @@ namespace HijackHighway.UI
             portrait.rectTransform.sizeDelta=new Vector2(219,251);
             portrait.raycastTarget=false;
             portrait.enabled=false;
-            var tape=InkPlate.Chip(printFrame,"Photo tape",0,149,112,32,new Color32(255,202,53,235),7);
-            tape.transform.localRotation=Quaternion.Euler(0,0,-12);
+            PhotoArt(printFrame,"Tape_Left",-14,141,138,64);
+            recordSeal=PhotoArt(printFrame,"Stamp_NewRecord",0,-116,201,81);
+            recordSeal.gameObject.SetActive(false);
             if(finalScoreText) finalScoreText.gameObject.SetActive(false);
             if(highScoreText) highScoreText.gameObject.SetActive(false);
             if(coinsEarnedText) coinsEarnedText.gameObject.SetActive(false);
@@ -267,22 +281,25 @@ namespace HijackHighway.UI
             Sticker("Coin",-31,375,73);
             coinsEarnedText=uiManager.Copy(layout,"",180,375,332,73,55,UIManager.Ink,true);
             uiManager.Art(layout,"Rule",0,306,875,6,UIManager.Ink,null);
+            // Action counts above, technique and timing below.
             string[] labels={"HIJACKS","SMASHES","NEAR MISSES","PERFECTS","BEST CHAIN","AIR TIME"};
-            string[] symbols={"Hijack","Smash","Dodge","Perfect","Chain","Wings"};
-            for(int i=0;i<metrics.Length;i++)
+            string[] symbols={"Hijack","Smash","Dodge"};
+            uiManager.Art(layout,"Detail rule",0,159,856,3,new Color32(181,157,121,255),null);
+            for(int i=0;i<3;i++)
             {
-                float x=(i%3-1)*292, y=245-(i/3)*119;
-                resultStickers[i]=Sticker(symbols[i],x-83,y,101);
-                uiManager.Copy(layout,labels[i],x+50,y+26,165,43,33,UIManager.Panel,true);
-                metrics[i]=uiManager.Copy(layout,"",x+50,y-22,165,60,56,UIManager.Ink,true);
+                float x=(i-1)*292;
+                resultStickers[i]=Sticker(symbols[i],x-84,231,106);
+                uiManager.Copy(layout,labels[i],x+52,262,174,46,37,UIManager.Panel,true);
+                metrics[i]=uiManager.Copy(layout,"",x+52,204,174,72,68,UIManager.Ink,true);
+                uiManager.Copy(layout,labels[i+3],x-54,109,162,48,35,UIManager.Panel,true);
+                metrics[i+3]=uiManager.Copy(layout,"",x+84,109,104,54,43,UIManager.Ink,true);
             }
-            for(int i=-1;i<=1;i+=2) uiManager.Art(layout,"Column",i*146,186,3,205,new Color32(181,157,121,255),null);
-            uiManager.Art(layout,"Rule",0,62,875,5,UIManager.Ink,null);
-            garageGoal=uiManager.Copy(layout,"",0,22,800,51,33,UIManager.Panel,true);
-            uiManager.Art(layout,"Progress rail",0,-13,758,18,UIManager.Ink,null);
-            goalFill=uiManager.Art(layout,"Progress",0,-13,750,10,new Color32(63,206,163,255),null);
+            InkPlate.Chip(layout,"Next unlock",0,5,862,99,UIManager.Ink,20);
+            garageGoal=uiManager.Copy(layout,"",0,23,801,51,36,UIManager.Cream,true);
+            uiManager.Art(layout,"Progress rail",0,-15,750,16,UIManager.Panel,null);
+            goalFill=uiManager.Art(layout,"Progress",0,-15,750,16,new Color32(63,206,163,255),null);
             goalFill.rectTransform.pivot=new Vector2(0,.5f);
-            goalFill.rectTransform.anchoredPosition=new Vector2(-375,-13);
+            goalFill.rectTransform.anchoredPosition=new Vector2(-375,-15);
             for(int i=0;i<stars.Length;i++)
             {
                 var art=new GameObject("Record spark",typeof(RectTransform),typeof(RawImage)).GetComponent<RawImage>();
@@ -295,6 +312,10 @@ namespace HijackHighway.UI
             }
             var rewardButton=rewards=uiManager.Key(layout,"REWARDS",-229,-495,433,103,UIManager.Panel,null,"Gift",40);
             BuildCrashPhotosButton();
+            PhotoArt(crashPhotosButton.transform,"Icon_Photos",-155,0,65,65);
+            var photoLabel=crashPhotosButton.GetComponentInChildren<TextMeshProUGUI>().rectTransform;
+            photoLabel.sizeDelta=new Vector2(291,77);
+            photoLabel.anchoredPosition=new Vector2(35,0);
             rewardLabel=rewardButton.GetComponentInChildren<TextMeshProUGUI>();
             rewardButton.onClick.AddListener(()=>uiManager.OpenRewards());
             Update();
@@ -316,6 +337,23 @@ namespace HijackHighway.UI
                 PlayClick();
                 if (GameSessionManager.Instance != null) GameSessionManager.Instance.ReturnToMainMenu();
             });
+        }
+
+        private static RectTransform PhotoArt(Transform parent,string id,float x,float y,float width,float height)
+        {
+            var art=new GameObject(id,typeof(RectTransform),typeof(RawImage)).GetComponent<RawImage>();
+            art.rectTransform.SetParent(parent,false);
+            art.texture=Resources.Load<Texture2D>("UI/CrashPhotos/"+id);
+            art.raycastTarget=false;
+            art.enabled=art.texture!=null;
+            art.rectTransform.sizeDelta=new Vector2(width,height);
+            art.rectTransform.anchoredPosition=new Vector2(x,y);
+            return art.rectTransform;
+        }
+
+        private void ShowProgress(float amount)
+        {
+            goalFill.rectTransform.localScale=new Vector3(goalFraction*amount,1,1);
         }
 
         private RectTransform Sticker(string id,float x,float y,float size)
@@ -354,7 +392,11 @@ namespace HijackHighway.UI
             if (scoreManager != null)
             {
                 bool isNewBest = scoreManager.NewRecord;
-                bestStrip.gameObject.SetActive(isNewBest);
+                bestStrip.color=isNewBest ? UIManager.Gold : UIManager.Panel;
+                recordSeal.gameObject.SetActive(isNewBest);
+                recordSeal.localScale=Vector3.zero;
+                showingStats=true;
+                reveal=0f;
                 if (isNewBest && dancer == null && SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.ARGB32))
                 {
                     var prefab = HijackHighway.Gameplay.Player.PlayerVisualAnimator.LoadSkin();
@@ -384,7 +426,7 @@ namespace HijackHighway.UI
                     highScoreText.text = isNewBest
                         ? (scoreManager.RecordBonus > 0 ? $"NEW BEST  ·  +{scoreManager.RecordBonus:N0} COINS" : "NEW BEST")
                         : $"BEST {scoreManager.PreviousBest:N0} m  ·  {Mathf.Max(1,scoreManager.PreviousBest-scoreManager.CurrentDistanceScore+1):N0} m TO GO";
-                    highScoreText.color = UIManager.Panel;
+                    highScoreText.color = isNewBest ? UIManager.Ink : UIManager.Cream;
                 }
 
                 if (coinsEarnedText != null)
@@ -413,10 +455,10 @@ namespace HijackHighway.UI
             bool revive=reviveAdButton.gameObject.activeSelf;
             bool bonus=doubleCoinsAdButton.gameObject.activeSelf;
             float row=revive || bonus ? 463 : 334;
-            retryTip.rectTransform.anchoredPosition = new Vector2(0, -row-257);
+            tipStrip.anchoredPosition = new Vector2(0, -row-257);
             ((RectTransform)reviveAdButton.transform).anchoredPosition=new Vector2(revive && bonus?-229:0,-329);
             ((RectTransform)doubleCoinsAdButton.transform).anchoredPosition=new Vector2(revive && bonus?229:0,-329);
-            ((RectTransform)rewards.transform).anchoredPosition=new Vector2(-229,-row);
+            ((RectTransform)rewards.transform).anchoredPosition=new Vector2(crashPhotosButton.gameObject.activeSelf ? -229 : 0,-row);
             ((RectTransform)crashPhotosButton.transform).anchoredPosition=new Vector2(229,-row);
             ((RectTransform)garageButton.transform).anchoredPosition=new Vector2(-229,-row-139);
             ((RectTransform)homeButton.transform).anchoredPosition=new Vector2(229,-row-139);
@@ -491,6 +533,7 @@ namespace HijackHighway.UI
         {
             if (canvasGroup != null) { canvasGroup.alpha = 0f; canvasGroup.interactable = false; }
             if (layout != null) layout.anchoredPosition = Vector2.down * 32f;
+            StampStats(0f);
 
             float duration = 0.28f;
             float elapsed = 0f;
@@ -517,6 +560,8 @@ namespace HijackHighway.UI
             {
                 elapsed=Mathf.Min(1,elapsed+Time.unscaledDeltaTime*1.25f);
                 float t=1-Mathf.Pow(1-elapsed,3);
+                reveal=t;
+                ShowProgress(t);
                 if (elapsed < 1f)
                 {
                     finalScoreText.SetText("{0} m",Mathf.RoundToInt(t*scoreManager.CurrentDistanceScore));
@@ -529,18 +574,24 @@ namespace HijackHighway.UI
                 }
                 if(scoreManager.NewRecord)
                 {
+                    float stamp=Mathf.Clamp01((elapsed-.35f)/.32f);
+                    float rest=1f-stamp;
+                    recordSeal.localScale=Vector3.one*(1f-rest*rest*rest+3f*stamp*stamp*rest);
+                    recordSeal.localRotation=Quaternion.Euler(0,0,-9f-12f*rest);
                     for(int i=0;i<stars.Length;i++)
                     {
                         var r=stars[i];
                         r.gameObject.SetActive(elapsed<1);
                         float a=i*2.4f;
-                        r.anchoredPosition=new Vector2(Mathf.Cos(a)*(170+t*250),539+Mathf.Sin(a)*t*151-85*elapsed*elapsed);
+                        // Confine the burst to the photo, away from the distance and payout.
+                        r.anchoredPosition=new Vector2(-277+Mathf.Cos(a)*(56+t*99),479+Mathf.Sin(a)*t*142-42*elapsed*elapsed);
                         r.localScale=Vector3.one*Mathf.Sin(elapsed*Mathf.PI);
                         r.localRotation=Quaternion.Euler(0,0,t*155);
                     }
                 }
                 yield return null;
             }
+            showingStats=false;
         }
 
         private void OnRestartButtonClicked()

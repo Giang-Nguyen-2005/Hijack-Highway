@@ -17,7 +17,7 @@ namespace HijackHighway.UI
         readonly Mesh mesh=new Mesh {name="Warehouse"};
         readonly Material paint;
         readonly Shader studio=Resources.Load<Shader>("HighwayUI/Showroom");
-        readonly Dictionary<Material,Material> finishes=new();
+        readonly Dictionary<(Material source, bool runner),Material> finishes=new();
         Vector2 footprint=new Vector2(1,2.55f);
         readonly bool stageLighting;
         static readonly int Contact=Shader.PropertyToID("_Contact"), Axis=Shader.PropertyToID("_Axis");
@@ -33,7 +33,7 @@ namespace HijackHighway.UI
                 {
                     var sourceMat=slots[j];
                     if(!sourceMat || sourceMat.renderQueue>=2450) continue;
-                    if(!finishes.TryGetValue(sourceMat,out var finish))
+                    if(!finishes.TryGetValue((sourceMat,runner),out var finish))
                     {
                         string id=sourceMat.name.ToLowerInvariant();
                         int part=runner ? 6 : id.Contains("window") || id.Contains("glass") ? 1 :
@@ -42,7 +42,7 @@ namespace HijackHighway.UI
                             id.Contains("headlight") ? 4 : id.Contains("rear_light") ? 5 : 0;
                         finish=new Material(studio) {name="Stage "+sourceMat.name};
                         finish.SetFloat("_Part",part);
-                        finish.SetFloat("_Dusk",rooftop ? 1 : 0);
+                        finish.SetFloat(Dusk,finishWarmth);
                         string map=sourceMat.HasProperty("_BaseMap") ? "_BaseMap" : "_MainTex";
                         if (sourceMat.HasProperty(map))
                         {
@@ -52,7 +52,7 @@ namespace HijackHighway.UI
                         }
                         finish.SetColor("_BaseColor",sourceMat.HasProperty("_BaseColor") ? sourceMat.GetColor("_BaseColor")
                             : sourceMat.HasProperty("_Color") ? sourceMat.GetColor("_Color") : Color.white);
-                        finishes.Add(sourceMat,finish);
+                        finishes.Add((sourceMat,runner),finish);
                     }
                     slots[j]=finish;
                 }
@@ -107,6 +107,7 @@ namespace HijackHighway.UI
             // PinRider can run before the next Tick. Never bind the intro to the parked car.
             if (preview) turn.localPosition=RoofSpot;
             fitting = preview;
+            RefreshFinishLight();
             spin = 0;
             if (preview && bagGrip) bagGrip.gameObject.SetActive(false);
             turn.gameObject.SetActive(!preview);
@@ -203,9 +204,9 @@ namespace HijackHighway.UI
                 bool money=skin.name.Contains("Money");
                 var finish=new Material(studio) {name=money ? "Stage Money" : "Stage Officer"};
                 finish.SetFloat("_Part",6f);
-                finish.SetFloat("_Dusk",rooftop ? 1 : 0);
+                finish.SetFloat(Dusk,finishWarmth);
                 finish.SetTexture("_BaseMap",Resources.Load<Texture2D>(GraffitiChase.Officer+(money ? "_Money" : "_Color")));
-                finishes.Add(finish,finish);
+                finishes.Add((finish,true),finish);
                 skin.sharedMaterial=finish;
                 skin.updateWhenOffscreen=true;           // the clip takes him far from where the file has him
                 if (!money || skin.name.Contains("MoneyBag")) street.Outline(skin.gameObject,4.6f);   // loose bills are too thin for a line
@@ -479,7 +480,26 @@ namespace HijackHighway.UI
 
         static readonly Vector3 RoofSpot=new Vector3(0,.01f,0);
         readonly MeshRenderer walls;
-        internal void ShowMap(int theme) => street?.Build(theme);
+        static readonly int Dusk=Shader.PropertyToID("_Dusk");
+        float districtWarmth, finishWarmth;
+
+        internal void ShowMap(int theme)
+        {
+            street?.Build(theme);
+            // Showroom interpolates between a blue rim and sunset orange.
+            var light=Gameplay.Environment.HighwayZoneDirector.LobbyLight(theme);
+            districtWarmth=Mathf.Clamp01(.24f+.95f*(light.r-light.b));
+            RefreshFinishLight();
+        }
+
+        void RefreshFinishLight()
+        {
+            float next=rooftop ? (fitting ? 1f : districtWarmth) : 0f;
+            if(Mathf.Approximately(finishWarmth,next)) return;
+            finishWarmth=next;
+            foreach(var finish in finishes.Values)
+                if(finish) finish.SetFloat(Dusk,next);
+        }
 
         static void SetLayer(GameObject obj)
         {

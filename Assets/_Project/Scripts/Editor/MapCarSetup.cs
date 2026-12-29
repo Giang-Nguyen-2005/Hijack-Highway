@@ -24,7 +24,7 @@ namespace HijackHighway.Editor
 
             // speed, steering, fuel, width in metres, price, name of the skill
             Car<SportsCarVehicle>(Pack + "Muscle/Muscle.fbx", "Street Muscle", 21.5f, 13.5f, 9.5f, 2.18f, 42000, "V8 BURST");
-            Car<TaxiVehicle>(Pack + "Roadster/Roadster.fbx", "Beach Roadster", 21f, 15f, 10f, 2.15f, 15000, "HOLIDAY PAY", new Vector2(1.3f, 1.205f));
+            Car<TaxiVehicle>(Pack + "Roadster/Roadster.fbx", "Beach Roadster", 21f, 15f, 10f, 2.15f, 15000, "HOLIDAY PAY", new Vector2(1.679f, 1.207f));
             Car<SportsCarVehicle>(Pack + "Muscle 2/Muscle 2.fbx", "Stripe Racer", 23f, 15f, 9f, 2.18f, 64000, "");
             Car<Steamroller>(Pack + "Truck with trailer/Truck with trailer.fbx", "Cargo Hauler", 16f, 11.5f, 15f, 2.42f, 62000, "FULL LOAD");
             Car<TaxiVehicle>(Own + "Ramen Truck.fbx", "Ramen Truck", 17.5f, 13.5f, 13f, 2.6f, 28000, "RUSH ORDER", new Vector2(.5f, 2.885f), 2.2f);

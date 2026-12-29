@@ -1,4 +1,4 @@
-"""Workshop and ride skill sticker originals. Run from the Unity project root."""
+﻿"""Workshop and ride skill sticker originals. Run from the Unity project root."""
 from pathlib import Path
 from PIL import Image,ImageFilter
 import tempfile,subprocess
@@ -36,6 +36,11 @@ def shield(a,b):
 cross=p('M41 27H59V39H73V57H59V71H41V57H27V39H41Z',W,4)
 armor=shield(S,'303658')+p('M23 32L50 23L77 32V46L50 38L23 46ZM27 51L50 44L73 51L68 64L50 58L32 64Z',Y,3)+o(50,72,5,W)
 fare=at(32,34,.65,coin)+at(65,61,.8,coin)+at(81,17,.28,spark)
+# Bottom row of Workshop: fever, fuel + shield, guard, shockwave.
+fire=p('M48 3Q83 23 72 48L87 33Q104 76 63 94Q29 105 12 70Q5 52 29 28L28 50Q50 35 48 3Z',R,6)+p('M52 32Q74 57 61 65L77 57Q76 91 48 91Q23 87 26 61L39 70Z',Y)+p('M50 58L60 77L48 89L39 78Z',W)
+guard=shield(M,'008780')+p('M21 44L32 34L46 47L68 22L80 32L46 69Z',W,4)
+wave=blast+o(50,52,30,V,5)+o(50,52,18,'ff7ad9',4)+at(50,52,.5,spark)
+parts += [fire,at(39,45,.83,fuel)+at(72,69,.61,guard),guard,wave]
 parts += [fare,siren,blast+at(52,41,.86,tire),nitro,at(42,51,.89,fuel)+at(72,65,.56,o(50,50,42,'13b894',5)+cross),shield('ff6893',D)+cross+at(76,71,.51,coin),armor,magnet(Y,O)+at(55,19,.4,coin)+at(21,47,.33,spark)]
 skills=['Taxi_RushFare','Police_SirenBoost','Monster_CrushBoost','Sports_HyperNitro','Fire_HydroCannon','Rescue_Pulse','Tank_CannonBlast','VIP_GoldMagnet']
 html='<style>*{margin:0}svg{position:absolute}</style>'
@@ -44,16 +49,17 @@ for i,art in enumerate(parts):
 with tempfile.TemporaryDirectory() as tmp:
  page=Path(tmp)/'workshop.html'
  page.write_text(html,encoding='utf8')
- subprocess.run(['C:/Program Files/Google/Chrome/Application/chrome.exe','--headless=new','--user-data-dir='+tmp+'/chrome','--window-size=1536,2000','--force-device-scale-factor=1','--hide-scrollbars','--default-background-color=00000000','--screenshot='+tmp+'/tags.png',page.as_uri()],capture_output=True,timeout=50,check=True)
- im=Image.open(tmp+'/tags.png').convert('RGBA').crop((0,0,1536,1920))
+ subprocess.run(['C:/Program Files/Google/Chrome/Application/chrome.exe','--headless=new','--user-data-dir='+tmp+'/chrome','--window-size=1536,2400','--force-device-scale-factor=1','--hide-scrollbars','--default-background-color=00000000','--screenshot='+tmp+'/tags.png',page.as_uri()],capture_output=True,timeout=50,check=True)
+ im=Image.open(tmp+'/tags.png').convert('RGBA').crop((0,0,1536,2304))
  edge=Image.new('RGBA',im.size,'#'+W)
  edge.putalpha(im.getchannel('A').filter(ImageFilter.MaxFilter(17)))
- sheet=Image.alpha_composite(edge,im).resize((512,640),Image.Resampling.LANCZOS)
+ sheet=Image.alpha_composite(edge,im).resize((512,768),Image.Resampling.LANCZOS)
  sheet.save('Tools/UI/Workshop-preview.png')
  atlas=Image.new('RGBA',(512,512))
- atlas.paste(sheet.crop((0,0,512,384)))
+ atlas.paste(sheet.crop((0,0,512,512)))
  atlas.save('Assets/Resources/UI/Workshop.png')
+ if "--atlas-only" in __import__("sys").argv: raise SystemExit(0)
  for i,name in enumerate(skills):
-  x=i%4*128;y=384+i//4*128
+  x=i%4*128;y=512+i//4*128
   sheet.crop((x,y,x+128,y+128)).save('Assets/Resources/VFX/AutoSkills/'+name+'_Icon.png')
 

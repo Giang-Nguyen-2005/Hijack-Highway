@@ -60,6 +60,48 @@ namespace HijackHighway.Gameplay.Player
             return true;
         }
 
+        // Tricks through the rings of the Green Hook for everybody but Kitsune (<Look>Ring.fbx, Tools/Blender/run_moves/ring.py).
+        // Every Perfect release in a row shows the next one, and each look begins with another; Slip is for a missed beat.
+        private static readonly int[] RingStates = System.Array.ConvertAll(
+            new[] { "RingDart", "RingTwist", "RingBall", "RingKick", "RingLayout" }, name => Animator.StringToHash("Base Layer." + name));
+        private static readonly int RingSlip = Animator.StringToHash("Base Layer.RingSlip");
+        private const float RingCross = 9f / 30f, RingLength = 20f / 30f;    // in the clips his hips meet the ring at this time
+        private int ringBeat;
+        private bool ringTrick;
+        private float ringClock, ringRate;
+
+        /// Plays the trick so that its middle falls into the ring. True while it runs.
+        private bool DriveRing(SlowMoJumpingState swing)
+        {
+            float ahead = swing.RingIn;
+            if (ahead >= 0f) ahead /= Mathf.Max(.05f, Time.timeScale);       // the animator runs on real time
+            if (!ringTrick)
+            {
+                if (!swing.FreeFlight || swing.FinalDrop || swing.SwingBeats == ringBeat || ahead < 0f || ahead > RingCross / .75f) return false;
+                int combo = swing.SwingCombo;
+                int state = combo > 0 ? RingStates[(combo - 1 + Mathf.Max(0, worn)) % RingStates.Length] : RingSlip;
+                ringBeat = swing.SwingBeats;
+                if (!Has(state)) return false;
+                ringTrick = true;
+                ringRate = 1f;
+                ringClock = Mathf.Clamp(RingCross - 1.7f * ahead, 0f, .2f);  // a late release leaves no time for the whole wind-up
+                animator.CrossFadeInFixedTime(state, .07f, 0, ringClock);
+            }
+            else ringClock += Time.unscaledDeltaTime * ringRate;
+            if (swing.FinalDrop) ringTrick = false;                          // the glide takes over
+            else if (swing.AttachedPole >= 0 && ringClock < RingCross - .05f || ringClock >= RingLength - .04f)
+            {
+                ringTrick = false;
+                animator.CrossFadeInFixedTime(GrappleSwingState, swing.AttachedPole >= 0 ? .10f : .16f, 0, 0f);
+            }
+            if (!ringTrick) { animator.speed = 1f; return false; }
+            // Once the next rope is thrown he hurries to the end of the trick, which reaches up for it.
+            ringRate = ahead > .01f && ringClock < RingCross ? Mathf.Clamp((RingCross - ringClock) / ahead, .6f, 1.9f) :
+                swing.AttachedPole >= 0 ? 1.7f : 1f;
+            animator.speed = ringRate;
+            return true;
+        }
+
         private void DriveNineTails(SlowMoJumpingState swing)
         {
             int pole = swing.AttachedPole;
@@ -592,7 +634,8 @@ namespace HijackHighway.Gameplay.Player
                 }
                 else if (playerController != null && playerController.CurrentState is SlowMoJumpingState swing && swing.IsSwinging)
                 {
-                    if (swing.SwingFlip && !swingFlipping && Has(FlipState) && Has(GrappleSwingState))
+                    bool trick = DriveRing(swing);
+                    if (swing.SwingFlip && !swingFlipping && !Has(RingSlip) && Has(FlipState) && Has(GrappleSwingState))
                     {
                         swingFlipping = true;
                         animator.SetFloat(HashActionRate, FlipSeconds / .40f);
@@ -615,9 +658,9 @@ namespace HijackHighway.Gameplay.Player
                         animator.CrossFadeInFixedTime(GrappleLandState, .035f, 0, 0f);
                     }
                     // Reach toward the socket, tuck under load, then extend on release.
-                    posePitch = swing.FinalDrop ? 0f : -9f * swing.SwingLoad + 13f * swing.SwingLaunch;
+                    posePitch = swing.FinalDrop || trick ? 0f : -9f * swing.SwingLoad + 13f * swing.SwingLaunch;
                     poseYaw = swing.AnchorSide * (15f - 9f * swing.SwingLoad);
-                    animator.speed = swingFlipping ? 1f : Mathf.Lerp(animator.speed, grappleLanding ? 1f : swing.SwingClipRate, ease);
+                    if (!trick) animator.speed = swingFlipping ? 1f : Mathf.Lerp(animator.speed, grappleLanding ? 1f : swing.SwingClipRate, ease);
                 }
                 float poseEase = 1f - Mathf.Exp(-12f * dt);
                 swingPitch = Mathf.Lerp(swingPitch, posePitch, poseEase);
@@ -682,7 +725,8 @@ namespace HijackHighway.Gameplay.Player
             else if (newState is SlowMoJumpingState flight)
             {
                 grappleLanding = false;
-                glideStarted = swingFlipping = false;
+                glideStarted = swingFlipping = ringTrick = false;
+                ringBeat = 0;
                 swungIn = flight.IsSwinging;
                 tailBeat = 0;
                 tailPole = -1;

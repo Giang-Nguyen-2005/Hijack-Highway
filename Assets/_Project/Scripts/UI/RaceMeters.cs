@@ -18,7 +18,12 @@ namespace HijackHighway.UI
         private readonly RawImage magnetIcon;
         private readonly TextMeshProUGUI magnetTime;
         private int magnetSeconds = -1;
-        private readonly GameObject alertPlate;
+        private readonly GameObject alertPlate, magnetBadge;
+        private readonly InkPlate alertInk;
+        private readonly RectTransform guardBadge;
+        private readonly TextMeshProUGUI guardCount;
+        private int shownGuard=-1;
+        private float guardKick;
         private readonly RectTransform feverStrip;
         private readonly RawImage heat, flame;
         private readonly TextMeshProUGUI feverLabel;
@@ -32,12 +37,13 @@ namespace HijackHighway.UI
             root = (RectTransform)new GameObject("RaceMeters", typeof(RectTransform)).transform;
             root.SetParent(parent, false);
             root.anchorMin = root.anchorMax = root.pivot = new Vector2(.5f, 1f);
-            root.sizeDelta = new Vector2(656, 118);
-            root.anchoredPosition = new Vector2(19, -18);
+            root.sizeDelta = new Vector2(656, 126);
+            root.anchoredPosition = new Vector2(24, -32);
 
-            // Crop the old two-row dashboard. The compact Fever tab only appears after the first charge.
-            var dash = Art("Dashboard", 0, 0, 656, 70);
-            dash.uvRect = new Rect(0, 1f - 140f / 236f, 1, 140f / 236f);
+            // Match the slanted ink counters without stretching the old dashboard texture.
+            var dash=InkPlate.Chip(root,"Fuel ink",9,-36,636,72,UIManager.Ink,19);
+            dash.rectTransform.anchorMin=dash.rectTransform.anchorMax=new Vector2(.5f,1);
+            InkPlate.Chip(dash.transform,"Empty tank",-36,0,460,36,new Color32(55,69,96,255),10);
             fuel = Art("FuelMint", 71, 18, 460, 36, true);
             mint = (Texture2D)fuel.texture;
             amber = Load("FuelAmber");
@@ -48,34 +54,48 @@ namespace HijackHighway.UI
             ring = Art("Ring", -2, -2, 84, 84);
             sweep = Art("Sweep", 71, 18, 74, 36);
             glint = Art("Glint", 42, -5, 50, 50);
-            percent = Label("FuelPercent", 582, 36, 92, 44, 39);
+            percent = Label("FuelPercent", 583, 36, 100, 54, 46);
             if(ui)
             {
-                var backing=ui.Art(root,"Fuel alert strip",0,0,224,34,UIManager.Ink);
+                var backing=InkPlate.Chip(root,"Fuel alert strip",0,0,224,38,UIManager.Ink);
                 backing.rectTransform.anchorMin=backing.rectTransform.anchorMax=Vector2.up;
                 backing.rectTransform.anchoredPosition=new Vector2(353,-36);
                 alertPlate=backing.gameObject;
+                alertInk=backing;
             }
             warning = Label("FuelWarning", 353, 36, 205, 34, 28);
             feverStrip=new GameObject("Fever tab",typeof(RectTransform)).GetComponent<RectTransform>();
             feverStrip.SetParent(root,false);
             feverStrip.anchorMin=feverStrip.anchorMax=Vector2.up;
-            feverStrip.anchoredPosition=new Vector2(345,-94);
-            feverStrip.sizeDelta=new Vector2(422,52);
-            InkPlate.Chip(feverStrip,"Ink",0,0,422,52,UIManager.Ink,13);
-            InkPlate.Chip(feverStrip,"Charge track",58,0,266,20,new Color32(57,72,99,255),7);
-            heat=Art("Heat",0,0,266,20,true);
+            feverStrip.anchoredPosition=new Vector2(346,-98);
+            feverStrip.sizeDelta=new Vector2(416,56);
+            InkPlate.Chip(feverStrip,"Ink",0,0,416,56,UIManager.Ink,13);
+            InkPlate.Chip(feverStrip,"Charge track",60,0,252,24,new Color32(57,72,99,255),7);
+            heat=Art("Heat",0,0,252,24,true);
             heat.rectTransform.SetParent(feverStrip,false);
-            heat.rectTransform.anchoredPosition=new Vector2(136,-26);
+            heat.rectTransform.anchoredPosition=new Vector2(142,-28);
             flame=Art("Flame",0,0,64,64);
             flame.rectTransform.SetParent(feverStrip,false);
-            flame.rectTransform.anchoredPosition=new Vector2(22,-24);
-            feverLabel=Label("Fever",0,0,91,46,34);
+            flame.rectTransform.anchoredPosition=new Vector2(25,-27);
+            feverLabel=Label("Fever",0,0,98,46,36);
             feverLabel.rectTransform.SetParent(feverStrip,false);
-            feverLabel.rectTransform.anchoredPosition=new Vector2(86,-25);
+            feverLabel.rectTransform.anchoredPosition=new Vector2(94,-28);
 
-            magnetIcon = Art("AutoSkills/VIP_GoldMagnet_Icon", 14, 77, 48, 48, false, "VFX/");
+            var magnetPlate=InkPlate.Chip(root,"Magnet ink",65,-99,132,53,UIManager.Ink,12);
+            magnetPlate.rectTransform.anchorMin=magnetPlate.rectTransform.anchorMax=Vector2.up;
+            magnetBadge=magnetPlate.gameObject;
+            magnetIcon = Art("Workshop", 14, 77, 48, 48, false, "UI/");
+            SkillReady.SetSticker(magnetIcon,3);
             magnetTime = Label("MagnetTime", 93, 100, 64, 40, 32);
+            guardBadge=InkPlate.Chip(root,"Guard hits",607,-99,100,53,UIManager.Ink,12).rectTransform;
+            guardBadge.anchorMin=guardBadge.anchorMax=Vector2.up;
+            var guard=Art("Workshop",0,0,56,56,false,"UI/");
+            SkillReady.SetSticker(guard,14);
+            guard.rectTransform.SetParent(guardBadge,false);
+            guard.rectTransform.anchoredPosition=new Vector2(31,-26);
+            guardCount=Label("Hits",0,0,34,47,40);
+            guardCount.rectTransform.SetParent(guardBadge,false);
+            guardCount.rectTransform.anchoredPosition=new Vector2(70,-26);
             Tick(1f, null, false);
         }
 
@@ -137,11 +157,11 @@ namespace HijackHighway.UI
             if(feverStrip.gameObject.activeSelf!=visible) feverStrip.gameObject.SetActive(visible);
             if(!visible) return;
 
-            int pixels=Mathf.Clamp(Mathf.RoundToInt(266*amount),1,266);
+            int pixels=Mathf.Clamp(Mathf.RoundToInt(252*amount),1,252);
             if(heatPixels!=pixels)
             {
                 heatPixels=pixels;
-                Fill(heat,pixels/266f,266);
+                Fill(heat,pixels/252f,252);
             }
             int seconds=burning ? Mathf.CeilToInt(left) : 0;
             if(seconds!=lastSeconds)
@@ -155,19 +175,34 @@ namespace HijackHighway.UI
             if(burning && dt>0) flame.rectTransform.localScale=Vector3.one*(1.08f+.10f*Mathf.Sin(phase*1.6f));
         }
 
-        public void Tick(float value, ScoreManager score, bool driving,bool quiet=false)
+        public void Tick(float value, ScoreManager score, bool driving,bool quiet=false,int guardHits=0)
         {
-            root.localScale = Vector3.one * Mathf.Min(.774f, parent.rect.width * .47f / 656f);
+            root.localScale = Vector3.one * Mathf.Min(.76f, parent.rect.width * .465f / 656f);
             float dt = Time.timeScale > 0 ? Time.unscaledDeltaTime : 0f;
             int remaining = Mathf.Max(0, Mathf.CeilToInt(CasualUpgradeHelper.ActiveMagnetPowerupTimer));
             if (remaining != magnetSeconds)
             {
                 magnetSeconds = remaining;
+                magnetBadge.SetActive(remaining>0);
                 magnetIcon.enabled = magnetTime.enabled = remaining > 0;
                 if (remaining > 0) magnetTime.SetText("{0}s", remaining);
             }
             if (remaining > 0)
                 magnetIcon.rectTransform.localScale = Vector3.one * (1f + .18f * Mathf.Clamp01((CasualUpgradeHelper.ActiveMagnetPowerupTimer - 7.6f) / .4f));
+            // Report actual absorbable hits, not temporary invulnerability.
+            int hits=driving && !quiet ? guardHits : 0;
+            if(hits!=shownGuard)
+            {
+                shownGuard=hits;
+                guardBadge.gameObject.SetActive(hits>0);
+                if(hits>0) guardCount.SetText("{0}",hits);
+                guardKick=hits>0 ? .18f : 0f;
+            }
+            if(guardKick>0)
+            {
+                guardKick=Mathf.Max(0,guardKick-dt);
+                guardBadge.localScale=Vector3.one*(1f+.09f*Mathf.Sin(Mathf.PI*guardKick/.18f));
+            }
             Fever(score,dt,quiet);
             bool protectedFuel = driving && CasualUpgradeHelper.HoldFuel;
             bool low = driving && !protectedFuel && value <= .3f;
@@ -192,6 +227,8 @@ namespace HijackHighway.UI
             warning.enabled = low || capacity || protectedFuel;
             if(alertPlate && alertPlate.activeSelf!=warning.enabled) alertPlate.SetActive(warning.enabled);
             percent.color=low ? new Color32(255,145,117,255) : protectedFuel ? UIManager.Gold : Color.white;
+            if(alertInk && warning.enabled)
+                alertInk.color=low ? (value<=.03f ? new Color32(184,29,54,255) : new Color32(114,29,50,255)) : UIManager.Ink;
             if (protectedFuel)
             {
                 shownBonus = -1;
@@ -208,7 +245,7 @@ namespace HijackHighway.UI
             {
                 shownBonus = -1;
                 ring.rectTransform.localScale = Vector3.one * (1f + pulse * .13f);
-                ring.color = new Color(1, 1, 1, 1 - pulse * .7f);
+                ring.color = new Color(1, 1, 1, 1 - pulse * .45f);
                 warning.text = value <= .03f ? "JUMP NOW!" : "LOW FUEL";
                 warning.color = Color.white;
             }

@@ -1,4 +1,5 @@
 #if UNITY_EDITOR
+using System.Collections.Generic;
 using System.IO;
 using HijackHighway.Data;
 using HijackHighway.Gameplay.Vehicles;
@@ -206,6 +207,19 @@ namespace HijackHighway.Editor
             }
         }
 
+        /// <summary>
+        /// Where the rider stands: forward of the middle and up, in metres of the finished prefab, measured on the mesh.
+        /// The top of the bounds over the middle of the car is no roof on a truck (its bed), and too high under a sign, a light bar, roof rails or a ladder.
+        /// </summary>
+        private static readonly Dictionary<string, Vector2> RoofStands = new Dictionary<string, Vector2>
+        {
+            { "Military Vehicle_3", new Vector2(-0.3f, 1.93f) }, { "Firetruck", new Vector2(0f, 2.38f) }, { "Ambulance", new Vector2(-0.3f, 2.3f) }, { "Roadster", new Vector2(-1.4f, 1.05f) },
+            { "Truck with trailer", new Vector2(0f, 2.88f) }, { "Muscle", new Vector2(-0.12f, 1.5f) }, { "Muscle 2", new Vector2(-0.12f, 1.5f) }, { "Police Sedan", new Vector2(-0.52f, 1.58f) },
+            { "Sports", new Vector2(-0.14f, 1.46f) }, { "Monster Truck", new Vector2(0.12f, 1.81f) }, { "Taxi", new Vector2(-0.32f, 1.56f) }, { "Bus", new Vector2(0f, 2.69f) },
+            { "Hatchback", new Vector2(-0.3f, 1.48f) }, { "Pickup", new Vector2(-0.05f, 1.75f) }, { "Sedan", new Vector2(-0.3f, 1.53f) }, { "SUV", new Vector2(-0.3f, 1.66f) },
+            { "Truck", new Vector2(1f, 2.26f) }, { "Van", new Vector2(-0.15f, 2.16f) }, { "Limousine", new Vector2(0f, 1.59f) }
+        };
+
         internal static GameObject CreateConfiguredVehiclePrefab<TVehicle>(
             string sourceModelPath,
             string outputPrefabPath,
@@ -277,13 +291,13 @@ namespace HijackHighway.Editor
                 rb.isKinematic = true;
                 rb.useGravity = false;
 
-                // RoofPivot at top center of car roof
+                // RoofPivot on the roof the rider stands on
                 GameObject roofObj = new GameObject("RoofPivot");
                 roofObj.transform.SetParent(root.transform, false);
-                roofObj.transform.localPosition = new Vector3(
-                    0f,
-                    finalBounds.max.y + 0.04f,
-                    0f);
+                bool measured = RoofStands.TryGetValue(Path.GetFileNameWithoutExtension(sourceModelPath), out Vector2 stand);
+                roofObj.transform.localPosition = measured
+                    ? new Vector3(0f, stand.y, stand.x)
+                    : new Vector3(0f, finalBounds.max.y + 0.04f, 0f);
 
                 // Keep vehicle prefabs clean and smoke-free (overheat smoke is handled cleanly by EffectManager)
                 ParticleSystem smokePs = null;

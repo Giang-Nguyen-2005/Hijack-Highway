@@ -70,11 +70,6 @@ namespace HijackHighway.Gameplay.Vehicles
             badge?.Stamp();
             HijackHighway.Gameplay.Managers.CarHunt.Count(car);
 
-            if (ServiceLocator.TryGet<IAudioService>(out var audio))
-            {
-                audio.PlayUIClick();
-            }
-
             if (ServiceLocator.TryGet<EffectManager>(out var fx))
             {
                 fx.PlayHijackEffect(transform.position + Vector3.up * 1.5f);

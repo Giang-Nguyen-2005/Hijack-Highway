@@ -2,6 +2,39 @@ using UnityEngine;
 
 namespace HijackHighway.UI
 {
+    // Offset rows into the extra height of a portrait screen. Move anchors, not the
+    // positions used by the stamp, purchase and swipe animations. No reparenting.
+    internal sealed class PageBands
+    {
+        private readonly System.Collections.Generic.List<(RectTransform rect,float weight)> rows=new();
+        private float applied=float.NaN;
+
+        internal void Add(Transform parent,int first,float weight)
+        {
+            for(int i=first;i<parent.childCount;i++)
+            {
+                var r=(RectTransform)parent.GetChild(i);
+                if(r.anchorMin.y==.5f && r.anchorMax.y==.5f) rows.Add((r,weight));
+            }
+            applied=float.NaN;
+        }
+
+        internal void Fit(float extra)
+        {
+            extra=Mathf.Clamp(extra,0f,350f);
+            if(applied==extra) return;
+            applied=extra;
+            foreach(var (r,weight) in rows)
+            {
+                float height=((RectTransform)r.parent).rect.height;
+                if(height<=0) continue;
+                float y=.5f+weight*extra/height;
+                r.anchorMin=new Vector2(r.anchorMin.x,y);
+                r.anchorMax=new Vector2(r.anchorMax.x,y);
+            }
+        }
+    }
+
     /// <summary>
     /// Adapts a UI RectTransform container to Screen.safeArea for mobile notches, punch-holes, and home bars.
     /// </summary>

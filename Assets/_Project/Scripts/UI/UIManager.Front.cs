@@ -56,7 +56,7 @@ namespace HijackHighway.UI
             if(!face) return;
             label.font=face;
             label.fontSharedMaterial=face.material;
-            label.fontStyle=FontStyles.Normal;
+            label.fontStyle &= FontStyles.UpperCase;
             label.characterSpacing=display ? 1 : 0;
             label.raycastTarget=false;
             label.UpdateMeshPadding();
@@ -162,6 +162,15 @@ namespace HijackHighway.UI
             return t;
         }
 
+        // Upright lettering for instructions. Keep the italic face for headlines and actions.
+        internal TextMeshProUGUI Caption(Transform parent,string text,float x,float y,float w,float h,float size,Color color)
+        {
+            var label=Copy(parent,text,x,y,w,h,size,color);
+            label.fontStyle=FontStyles.UpperCase;
+            label.fontSizeMin=Mathf.Min(size,Mathf.Max(24f,size*.66f));
+            return label;
+        }
+
         // Shared top rail on the 1000–1040 unit safe layouts. Leave room for the inked ends.
         internal Button PageHeading(Transform parent, string title, UnityEngine.Events.UnityAction back, float y = 789f)
         {
@@ -170,12 +179,12 @@ namespace HijackHighway.UI
             if(titleLayout && parent.parent==titleLayout)
             {
                 headings.Add(top);
-                top.anchoredPosition=Vector2.up*lift*.5f;
+                top.anchoredPosition=Vector2.up*lift*.78f;
             }
             InkPlate.Add(top,"Ink",0,y+881,4000,1990,Ink,default,-60f);
             InkPlate.Add(top,"Red",0,y+890,4000,1990,new Color32(232,51,44,255),default,-60f);
             var key = Key(top,"BACK",-385,y,242,94,Panel,back,"Back",40);
-            Inked(Copy(top,title,-50,y,384,110,86,Color.white,true)).rectTransform.localRotation=Quaternion.Euler(0,0,2.5f);
+            Inked(Copy(top,title,-50,y,384,110,86,Cream,true)).rectTransform.localRotation=Quaternion.Euler(0,0,2.5f);
             return key;
         }
 
@@ -216,8 +225,8 @@ namespace HijackHighway.UI
             bool compact = !stacked && icon != null && (icon=="Hood" || w < 1.55f*h);
             float inset=paper ? Mathf.Min(54,w*.09f) : Mathf.Min(16f,w*.1f);
             float left=comic && kind==ComicKind.Back ? w*.27f : inset;
-            float right=comic && (kind==ComicKind.Primary || kind==ComicKind.Ice)
-                ? Mathf.Min(w*.18f,h*.85f) : inset;
+            // Plain faces have identical ink margins. Only the stamped state has a leading glyph.
+            float right=inset;
             float labelY=stacked ? -46 : compact ? -h*.19f : paper && fill==Gold ? h*.064f : 0;
             if(icon!=null)
             {
@@ -228,6 +237,8 @@ namespace HijackHighway.UI
             }
             var label=Copy(root,name,(left-right)*.5f,labelY,Mathf.Max(24,w-left-right),
                 stacked?58:compact?h*.34f:h-12,size,fg,true);
+            if(comic && icon==null && !stacked && kind!=ComicKind.Back)
+                root.GetComponent<ComicButton>().BindLabel(label);
             label.fontStyle |= FontStyles.UpperCase;
             label.overflowMode = TextOverflowModes.Ellipsis;
             return btn;
@@ -284,6 +295,7 @@ namespace HijackHighway.UI
         private WalletMotion titleSpend;
         private float pageEntered;
         private RectTransform pagePanel;
+        private CanvasGroup pageFade;
         private void Page(GameObject page)
         {
             titleSpend.Finish();
@@ -300,6 +312,7 @@ namespace HijackHighway.UI
             {
                 page.transform.SetAsLastSibling();
                 balanceStrip.SetAsLastSibling();
+                if(!page.TryGetComponent(out pageFade)) pageFade=page.AddComponent<CanvasGroup>();
                 pageEntered=Time.unscaledTime;
                 PlacePage(0f);
             }
@@ -309,8 +322,10 @@ namespace HijackHighway.UI
         {
             var offset=UIStyleHelper.PanelOffset(t);
             pagePanel.anchoredPosition=offset;
+            pageFade.alpha=UIStyleHelper.Entrance(t);
+            pageFade.interactable=t>=.45f;
             if(balanceStrip)
-                balanceStrip.anchoredPosition=new Vector2(340,789+lift*.5f)+offset;
+                balanceStrip.anchoredPosition=new Vector2(340,789+lift*.78f)+offset;
         }
 
         private void Home()
@@ -334,6 +349,7 @@ namespace HijackHighway.UI
             wardrobe=Box(titleLayout,"Skin shop",0,0,1040,1720).gameObject;
             var w=wardrobe.transform;
             PageHeading(w,"SKINS",Home);
+            int band=w.childCount;
             var drag=Art(w,"Spin",0,234,1024,872,Color.clear,null);
             drag.raycastTarget=true;
             drag.gameObject.AddComponent<LookDrag>().rotate=a=>lobby?.RotateLook(a);
@@ -342,21 +358,27 @@ namespace HijackHighway.UI
             InkPlate.Chip(w,"Collection",-344,588,287,66,Gold);
             lookCount=Copy(w,"",-344,588,246,58,38,Ink,true);
             InkPlate.Chip(w,"Spin hint",0,-152,380,61,Ink);
-            Copy(w,"DRAG TO ROTATE",0,-152,338,54,32,Cream,true);
+            Caption(w,"DRAG TO ROTATE",0,-152,338,54,30,Cream);
             Key(w,"<",-418,270,128,132,Panel,()=>SelectLook(preview-1),null,72);
             Key(w,">",418,270,128,132,Panel,()=>SelectLook(preview+1),null,72);
 
             // Extend the navy backdrop below tall safe areas. The character and rotation area stay clear.
             InkPlate.Add(w,"Wardrobe edge",0,-1202,2500,2000,Panel,default,-29);
             InkPlate.Add(w,"Wardrobe navy",0,-1213,2500,2000,Ink,default,-29);
+            menuBands.Add(w,band,.78f);
+            band=w.childCount;
             InkPlate.Chip(w,"Tier rim",-152,-256,306,76,Panel,14);
             lookTierBand=InkPlate.Chip(w,"Tier",-152,-256,294,64,Soft,14);
             tier=Copy(w,"",-152,-256,254,58,40,Ink,true);
             InkPlate.Chip(w,"Ownership",149,-256,312,76,Panel,14);
             lookStateIcon=Sign(w,Mark.Lock,49,-256,49);
             lookState=Copy(w,"",175,-256,202,56,38,Cream,true);
+            menuBands.Add(w,band,.54f);
+            band=w.childCount;
             lookName=Copy(w,"",0,-349,834,104,87,Cream,true);
 
+            menuBands.Add(w,band,.34f);
+            band=w.childCount;
             var sheet=Resources.Load<Texture2D>("UI/LookTags");
             float step=Mathf.Min(176f,992f/samples.Length);
             float width=step-10;
@@ -378,12 +400,16 @@ namespace HijackHighway.UI
                 else lookTags[i]=Art(slot,"Hood",0,4,size*.78f,size*.78f,RunnerLooks.All[i].accent,"Hood").rectTransform;
                 lookMarks[i]=Sign(slot,Mark.Lock,width*.29f,-43,43);
             }
-            status=Copy(w,"",0,-611,927,65,39,Soft,true);
-            status.fontStyle=FontStyles.UpperCase;
+            menuBands.Add(w,band,.06f);
+            band=w.childCount;
+            status=Caption(w,"",0,-608,927,65,34,Soft);
             var track=InkPlate.Chip(w,"Free unlock",0,-653,704,17,new Color32(59,78,108,255),6);
             lookProgress=InkPlate.Add(track.transform,"Earned",-345,0,690,9,new Color32(57,216,159,255));
             lookProgress.rectTransform.pivot=new Vector2(0,.5f);
+            menuBands.Add(w,band,-.25f);
+            band=w.childCount;
             purchase=Key(w,"EQUIP",0,-748,925,141,Gold,BuyLook,null,54);
+            menuBands.Add(w,band,-.54f);
             price=purchase.GetComponentInChildren<TextMeshProUGUI>();
             wardrobe.SetActive(false);
         }
@@ -568,9 +594,9 @@ namespace HijackHighway.UI
             else
                 Art(taxi,"Taxi",0,0,512,256,Color.white,"Cab");
 
-            var logo=Box(board,"Masthead",0,0,910,602);
-            var wordmark=Print(logo,"HijackHighway",0,0,910,602);
-            if(!wordmark.sprite)
+            var logo=Box(board,"Masthead",0,345,960,380);
+            var wordmark=Masthead.Make(logo,960);
+            if(!wordmark)
             {
                 Copy(logo,"HIJACK",0,100,845,200,181,Gold,true);
                 Copy(logo,"HIGHWAY",0,-87,885,200,180,Cream,true);
@@ -586,21 +612,23 @@ namespace HijackHighway.UI
             bool revealed=false;
             var profile=RunnerLooks.Save;
             if(profile && profile.Data!=null && !profile.Data.tutorialCompleted)
-                Copy(board,"RELEASE TO JUMP, TAP TO HIJACK",0,-757,918,70,36,Ice,true);
+                Caption(board,"RELEASE TO JUMP, TAP TO HIJACK",0,-757,918,70,34,Ice);
             try
             {
                 while(mainTitleOverlay.activeSelf)
                 {
                     float fit=SafeAreaFitter.PageScale(safeBoot.rect.size);
                     if(!Mathf.Approximately(board.localScale.x,fit)) board.localScale=Vector3.one*fit;
-                    float hit=Mathf.Clamp01(age/.22f);
-                    float rise=UIStyleHelper.Entrance((age-.16f)/.32f);
-                    float slide=UIStyleHelper.Entrance((age-.24f)/.32f);
-                    float drift=UIStyleHelper.Entrance((age-.32f)/.39f);
+                    if(wordmark)
+                    {
+                        wordmark.Play(age);
+                        board.anchoredPosition=wordmark.Shake;
+                    }
+                    // The blow of the wordmark brings in the street and the taxi.
+                    float scene=age-Masthead.Hit;
+                    float slide=UIStyleHelper.Entrance(scene/.32f);
+                    float drift=UIStyleHelper.Entrance((scene-.08f)/.39f);
                     float settle=Mathf.Sin(Mathf.PI*drift);
-                    logo.anchoredPosition=new Vector2(0,416*rise);
-                    logo.localScale=Vector3.one*(.68f+.32f*UIStyleHelper.Entrance(hit)+.06f*Mathf.Sin(hit*Mathf.PI));
-                    logo.localRotation=Quaternion.Euler(0,0,-7*(1-hit));
                     printGroup.alpha=slide;
                     slash.anchoredPosition=new Vector2(0,12-176*(1-slide));
                     street.anchoredPosition=new Vector2(40-216*(1-slide),-45);
@@ -616,7 +644,7 @@ namespace HijackHighway.UI
                     }
                     float sweep=revealed ? 1f : Mathf.PingPong(age*1.65f,1f);
                     stripe.anchoredPosition=new Vector2(Mathf.Lerp(-282,282,sweep),0);
-                    if((ready && age>=.84f) || Time.realtimeSinceStartup-start>=4f) break;
+                    if((ready && age>=Masthead.Settled) || Time.realtimeSinceStartup-start>=4f) break;
                     yield return null;
                     age+=Mathf.Min(.08f,Time.unscaledDeltaTime);
                 }
@@ -624,12 +652,24 @@ namespace HijackHighway.UI
                 openingCover=false;
                 entrance=0;
                 float exit=0f;
+                // The street fades and the wordmark flies to its place in the lobby.
+                bool fly=wordmark && homeMark;
+                Vector3 from=default;
+                float size=1;
+                if(fly)
+                {
+                    logo.gameObject.AddComponent<CanvasGroup>().ignoreParentGroups=true;
+                    from=wordmark.transform.position;
+                    size=wordmark.transform.localScale.x;
+                    homeMark.Show(false);
+                }
                 while(exit<1f && mainTitleOverlay.activeSelf)
                 {
-                    exit=Mathf.Min(1,exit+Time.unscaledDeltaTime/.23f);
+                    exit=Mathf.Min(1,exit+Time.unscaledDeltaTime/.32f);
                     float rush=exit*exit;
                     taxi.anchoredPosition=new Vector2(-56-1170*rush,-230-128*rush);
-                    logo.anchoredPosition=new Vector2(0,416+168*rush);
+                    if(fly) homeMark.Receive(wordmark.transform,from,size,Mathf.SmoothStep(0,1,exit));
+                    else logo.anchoredPosition=new Vector2(0,345+168*rush);
                     group.alpha=1-Mathf.SmoothStep(0,1,exit);
                     yield return null;
                 }
@@ -637,6 +677,7 @@ namespace HijackHighway.UI
             finally
             {
                 openingCover=false;
+                if(homeMark) homeMark.Show(true);
                 if(full) Destroy(full.gameObject);
             }
         }

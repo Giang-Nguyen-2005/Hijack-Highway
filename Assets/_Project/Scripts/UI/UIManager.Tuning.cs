@@ -25,13 +25,20 @@ namespace HijackHighway.UI
         private const float TuneDuration=.68f;
         private static readonly Color TuneMint=new Color32(68,222,167,255);
 
+        private RectTransform carContent;
+        private CanvasGroup carGroup;
+        private float carOpened;
+
         private void BuildTuning(Transform u)
         {
             carRows=Box(u,"Car",0,0,1040,1720).gameObject;
-            var c=carRows.transform;
-            UpgradeTabs(c,false);
+            UpgradeTabs(carRows.transform,false);
+            menuBands.Add(carRows.transform,0,.64f);
+            var c=carContent=Box(carRows.transform,"Car cards",0,0,1040,1720);
+            carGroup=c.gameObject.AddComponent<CanvasGroup>();
             InkPlate.Chip(c,"Workshop",0,493,788,71,Ink,26);
-            Copy(c,"PERMANENT UPGRADES FOR EVERY RUN",0,493,722,60,38,Cream,true);
+            Caption(c,"PERMANENT UPGRADES FOR EVERY RUN",0,493,722,60,32,Cream);
+            menuBands.Add(c,0,.52f);
             AddRow(0,"FUEL","TANK CAPACITY",Ice,292);
             AddRow(1,"MAGNET","PICKUP RADIUS",new Color32(204,164,255,255),-25);
             AddRow(2,"INCOME","COIN EARNINGS",Gold,-342);
@@ -44,6 +51,7 @@ namespace HijackHighway.UI
             tuneStamp.gameObject.SetActive(false);
             tuningPrize=Copy(c,"",0,-551,914,65,42,Ink,true);
             Key(c,"DONE",0,-684,926,134,Gold,Home,null,55);
+            menuBands.Add(c,c.childCount-2,-.65f);
         }
 
         // Two tabs on one page: what the car gets and what the rider gets.
@@ -68,7 +76,7 @@ namespace HijackHighway.UI
         private RectTransform WorkshopIcon(Transform parent,int cell,float x,float y,float size)
         {
             if(!workshopSheet) workshopSheet=Resources.Load<Texture2D>("UI/Workshop");
-            var uv=new Rect((cell%4)*.25f,.75f-(cell/4)*.25f,.25f,.25f);
+            var uv=SkillReady.StickerUv(cell);
             return Picture(parent,"Workshop "+cell,workshopSheet,uv,x,y,size,size).rectTransform;
         }
 
@@ -78,7 +86,13 @@ namespace HijackHighway.UI
             if(on && !stuntPanel) BuildStunts();
             carRows.SetActive(!on);
             if(stuntPanel) stuntPanel.SetActive(on);
-            if(!on) return;
+            if(!on)
+            {
+                // The page itself already animates when entered from Garage.
+                carOpened=Time.unscaledTime-(tuning.activeInHierarchy ? 0f : 1f);
+                UIStyleHelper.RevealPanel(carContent,carGroup,carOpened);
+                return;
+            }
             stuntEntering=true;
             stuntsOpened=Time.unscaledTime;
             UIStyleHelper.RevealPanel(stuntCard,stuntGroup,stuntsOpened);
@@ -87,7 +101,8 @@ namespace HijackHighway.UI
 
         private void AddRow(int id,string name,string description,Color accent,float y)
         {
-            var root=Box(carRows.transform,name,0,y,940,282);
+            var root=Box(carContent,name,0,y,940,282);
+            menuBands.Add(carContent,carContent.childCount-1,.32f-.32f*id);
             var row=upgradeRows[id]=new UpgradeRow {accent=accent};
             InkPlate.Chip(root,"Backing",0,-6,944,286,Ink,25);
             InkPlate.Chip(root,"Stock",0,1,928,267,CreamPlate,24);
@@ -98,7 +113,7 @@ namespace HijackHighway.UI
             Copy(root,name,-87,81,237,78,63,Ink,true).alignment=TextAlignmentOptions.Left;
             InkPlate.Chip(root,"Level tag",107,81,162,57,Ink,14);
             row.rank=Copy(root,"",107,81,140,50,34,accent,true);
-            Copy(root,description,-16,19,378,43,31,Panel,true).alignment=TextAlignmentOptions.Left;
+            Caption(root,description,-16,19,378,43,29,Panel).alignment=TextAlignmentOptions.Left;
             row.bonus=Copy(root,"",-16,-31,378,57,43,Ink,true);
             row.bonus.alignment=TextAlignmentOptions.Left;
             InkPlate.Chip(root,"Track",-8,-87,404,38,Ink,11);

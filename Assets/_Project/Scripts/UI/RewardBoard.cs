@@ -9,13 +9,15 @@ namespace HijackHighway.UI
 {
     internal sealed class RewardBoard
     {
+        readonly PageBands bands=new();
         readonly GameObject panel;
         readonly RectTransform safe,body;
         readonly UIManager ui;
         readonly TextMeshProUGUI wallet,subtitle,footer,receipt;
         readonly RectTransform receiptStrip,seal;
-        readonly CanvasGroup sealInk;
-        bool stamped;
+        readonly CanvasGroup sealInk, boardGroup;
+        float openedAt;
+        bool stamped, loginBurst;
         const float Contact=.105f, EndBurst=.89f;
         readonly TextMeshProUGUI[] names=new TextMeshProUGUI[3],values=new TextMeshProUGUI[3];
         readonly RawImage[] icons=new RawImage[3],coins=new RawImage[12];
@@ -80,15 +82,23 @@ namespace HijackHighway.UI
             safe.SetParent(screen,false);
             body=new GameObject("Board",typeof(RectTransform)).GetComponent<RectTransform>();
             body.SetParent(safe,false);
+            boardGroup=body.gameObject.AddComponent<CanvasGroup>();
             body.sizeDelta=new Vector2(1040,1720);
             ui.PaperGround(body);
+            int band=body.childCount;
             wallet=ui.WalletStamp(ui.PageHeading(body,"REWARDS",Close).transform.parent,340,789);
+            bands.Add(body,band,.8f);
+            band=body.childCount;
             dailyTab=Btn("DAILY",-326,600,316,UIButtonColor.Blue,()=>Show(0));
             medalTab=Btn("MEDALS",0,600,316,UIButtonColor.Yellow,()=>Show(MedalPage()));
             starTab=Btn("STARS",326,600,316,UIButtonColor.Yellow,()=>Show(StarPage));
+            bands.Add(body,band,.6f);
+            band=body.childCount;
             subtitle=Label("",0,492,34,940,UIManager.Ink);
+            bands.Add(body,band,.48f);
             for(int i=0;i<3;i++)
             {
+                band=body.childCount;
                 int row=i;
                 float y=344-i*228;
                 var card=Plate(0,y,980,202,Paper);
@@ -106,7 +116,9 @@ namespace HijackHighway.UI
                 fills[i].raycastTarget=false;
                 amounts[i]=Payout(y);
                 actions[i]=Btn("CLAIM",316,y-28,258,UIButtonColor.Green,()=>{ if(page==StarPage) OpenChest(); else Claim(Slot(row),actions[row]); });
+                bands.Add(body,band,.34f-i*.25f);
             }
+            band=body.childCount;
             chestPlate=Plate(0,-341,980,198,Gold);
             box=Art("Chest",-382,-341,168);
             footer=Label("",-58,-341,39,400,UIManager.Ink);
@@ -114,6 +126,8 @@ namespace HijackHighway.UI
             chest=Btn("OPEN",316,-369,258,UIButtonColor.Yellow,()=>Claim(21,chest));
             prev=Btn("<",-376,-341,174,UIButtonColor.Blue,()=>Show(page==1?6:page-1));
             next=Btn(">",376,-341,174,UIButtonColor.Blue,()=>Show(page==6?1:page+1));
+            bands.Add(body,band,-.39f);
+            band=body.childCount;
             calendar=Plate(0,-624,980,304,Slate);
             week=Label("DAILY CHECK-IN",0,-548,38,900,UIManager.Cream);
             for (int i=0; i<7; i++)
@@ -147,6 +161,7 @@ namespace HijackHighway.UI
                 ui.RewardMap(rules,i,x,y);
                 for(int k=0;k<3;k++) mapMarks[3*i+k]=ui.Sign(rules,UIManager.Mark.NoStar,x+(k-1)*55,y-42,55);
             }
+            bands.Add(body,band,-.7f);
             // Pooled ink impression. Transparent to touches even during the overshoot.
             seal=Rect("Paid stamp",0,0,316,90);
             sealInk=seal.gameObject.AddComponent<CanvasGroup>();
@@ -166,6 +181,9 @@ namespace HijackHighway.UI
                 coins[i]=Art(i%3==0?"Spark":"Coin",0,0,54);
                 coins[i].gameObject.SetActive(false);
             }
+            // The amount and stamp stay legible while coins travel up to the wallet.
+            seal.SetAsLastSibling();
+            receiptStrip.SetAsLastSibling();
             panel.SetActive(false);
         }
 
@@ -218,6 +236,8 @@ namespace HijackHighway.UI
             save=js;
             panel.transform.SetAsLastSibling();
             panel.SetActive(true);
+            openedAt=Time.unscaledTime;
+            UIStyleHelper.RevealPanel(body,boardGroup,openedAt);
             StopBurst();
             save.RefreshDay();
             Show(tab==Tab.Medals ? MedalPage() : tab==Tab.Stars ? StarPage : 0);
@@ -379,7 +399,9 @@ namespace HijackHighway.UI
                 }
                 else
                 {
-                    origin=((RectTransform)sender.transform).anchoredPosition;
+                    loginBurst=sender==login;
+                    if(loginBurst) week.enabled=false;
+                    origin=body.InverseTransformPoint(sender.transform.position);
                     receipt.text=$"+{amount:N0} COINS";
                     seal.gameObject.SetActive(true);
                     sealInk.alpha=0;
@@ -393,6 +415,8 @@ namespace HijackHighway.UI
         void StopBurst()
         {
             burst=2;
+            if(loginBurst) week.enabled=true;
+            loginBurst=false;
             seal.gameObject.SetActive(false);
             receiptStrip.gameObject.SetActive(false);
             wallet.rectTransform.localScale=Vector3.one;
@@ -402,7 +426,9 @@ namespace HijackHighway.UI
         internal void Tick()
         {
             if(!panel.activeInHierarchy) return;
+            if(boardGroup.alpha<1f) UIStyleHelper.RevealPanel(body,boardGroup,openedAt);
             float scale=SafeAreaFitter.PageScale(safe.rect.size);
+            bands.Fit(SafeAreaFitter.ExtraHeight(safe.rect.size,scale));
             if(!Mathf.Approximately(body.localScale.x,scale)) body.localScale=Vector3.one*scale;
             if(Time.unscaledTime>=nextTick)
             {
@@ -427,7 +453,10 @@ namespace HijackHighway.UI
             }
             sealInk.alpha=fall*(1-fade);
             float lift=1-fall*fall;
-            seal.anchoredPosition=new Vector2(-58,origin.y+2+55*lift);
+            // Check-in has no progress line. Borrow the header, leaving all seven dates visible.
+            float headerY=loginBurst ? body.InverseTransformPoint(week.transform.position).y : 0f;
+            seal.anchoredPosition=loginBurst ? new Vector2(-178,headerY+14*lift) :
+                new Vector2(-58,origin.y+2+55*lift);
             seal.localRotation=Quaternion.Euler(0,0,5+9*lift);
             float recoil=Mathf.Sin(contact*Mathf.PI)*(1-contact);
             seal.localScale=new Vector3(1+.46f*lift+.09f*recoil,1+.46f*lift-.23f*recoil,1);
@@ -439,7 +468,8 @@ namespace HijackHighway.UI
             float size=(1-Mathf.Pow(1-pop,3)+.1f*Mathf.Sin(pop*Mathf.PI))*
                        Mathf.SmoothStep(1,0,Mathf.Clamp01((t-.78f)/.22f));
             receiptStrip.localScale=Vector3.one*size;
-            receiptStrip.anchoredPosition=origin+new Vector2(-14,68+60*(1-(1-t)*(1-t)));
+            receiptStrip.anchoredPosition=loginBurst ? new Vector2(172,headerY+7*t) :
+                origin+new Vector2(-14,68+60*(1-(1-t)*(1-t)));
 
             // Follow the actual wallet through the lobby's tall-screen header lift.
             Vector2 target=body.InverseTransformPoint(wallet.transform.parent.TransformPoint(new Vector3(-98,0,0)));

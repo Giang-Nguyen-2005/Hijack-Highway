@@ -65,6 +65,7 @@ namespace HijackHighway.UI
         private GarageStage stage;
         private RawImage viewport;
         private RectTransform layout, safe;
+        private readonly PageBands bands=new();
         private CanvasGroup garageGroup;
         private float openedAt;
         private TextMeshProUGUI collection, rarity, instruction;
@@ -148,6 +149,7 @@ namespace HijackHighway.UI
             if(safe==null || safe.rect.size==lastSize) return;
             lastSize=safe.rect.size;
             layout.localScale=Vector3.one*SafeAreaFitter.PageScale(lastSize);
+            bands.Fit(SafeAreaFitter.ExtraHeight(lastSize,layout.localScale.x));
         }
 
         private readonly TextMeshProUGUI[] readings=new TextMeshProUGUI[3];
@@ -272,12 +274,15 @@ namespace HijackHighway.UI
             layout.SetParent(safe,false);
             garageGroup = layout.gameObject.AddComponent<CanvasGroup>();
             layout.sizeDelta=new Vector2(1040,1720);
-            Resize();
             closeButton=ui.PageHeading(layout,"GARAGE",null);
             totalCoinsText=ui.WalletStamp(closeButton.transform.parent,340,789);
+            bands.Add(layout,0,.86f);
+            int band=layout.childCount;
             ui.Print(layout,"MissionTicket",-208,687,588,84,true);
             collection=ui.Copy(layout,"",-208,687,470,62,38,UIManager.Ink,true);
             upgradesButton=ui.Key(layout,"UPGRADES",312,687,384,88,UIManager.Gold,()=>{PlayClick();ui.OpenUpgrades();},null,46);
+            bands.Add(layout,band,.71f);
+            band=layout.childCount;
             InkPlate.Chip(layout,"Studio edge",0,357,1000,570,UIManager.Panel,12);
             InkPlate.Chip(layout,"Studio rim",0,363,986,556,UIManager.Cream,12);
             viewport=new GameObject("Drag to rotate",typeof(RectTransform),typeof(RawImage)).GetComponent<RawImage>();
@@ -298,7 +303,11 @@ namespace HijackHighway.UI
             carSticker.rectTransform.sizeDelta=new Vector2(648,446);
             carSticker.rectTransform.anchoredPosition=new Vector2(0,363);
             carSticker.gameObject.SetActive(false);
-            instruction=ui.Copy(layout,"",0,47,902,53,34,UIManager.Soft,true);
+            bands.Add(layout,band,.48f);
+            band=layout.childCount;
+            instruction=ui.Caption(layout,"",0,47,902,53,30,UIManager.Soft);
+            bands.Add(layout,band,.22f);
+            band=layout.childCount;
             ui.Print(layout,"SpecSheet",0,-378,1012,790,true);
             vehicleNameText=ui.Copy(layout,"",0,-53,588,82,68,UIManager.Ink,true);
             // Separate rarity from availability, even before the first capture.
@@ -317,11 +326,11 @@ namespace HijackHighway.UI
             speedBarFill=Stat(ui,0,"SPEED",-220);
             steerBarFill=Stat(ui,1,"HANDLING",-281);
             fuelBarFill=Stat(ui,2,"FUEL",-342);
-            garageHint=ui.Copy(layout,"",0,-405,860,54,34,UIManager.Panel,true);
+            garageHint=ui.Caption(layout,"",0,-405,860,54,30,UIManager.Panel);
             skillPlate=InkPlate.Chip(layout,"Skill outline",-355,-520,136,124,UIManager.Ink,15).gameObject;
             skillBacking=InkPlate.Chip(skillPlate.transform,"Skill tint",0,0,124,112,UIManager.Panel,13);
             skillTitle=ui.Copy(layout,"",-12,-495,468,54,44,UIManager.Ink,true);
-            skillBadgeText=ui.Copy(layout,"",92,-550,676,51,35,UIManager.Panel,true);
+            skillBadgeText=ui.Caption(layout,"",92,-550,676,51,30,UIManager.Panel);
             skillTitle.alignment=skillBadgeText.alignment=TextAlignmentOptions.Left;
             InkPlate.Chip(layout,"Activation",332,-495,187,47,UIManager.Ink,12);
             skillMode=ui.Copy(layout,"",332,-495,158,45,31,UIManager.Gold,true);
@@ -333,8 +342,12 @@ namespace HijackHighway.UI
             buyButtonPriceText=buyButton.GetComponentInChildren<TextMeshProUGUI>();
             equipButton=ui.Key(layout,"EQUIP",0,-665,862,140,UIManager.Ice,null,null,49);
             equipButtonText=equipButton.GetComponentInChildren<TextMeshProUGUI>();
+            bands.Add(layout,band,-.04f);
+            band=layout.childCount;
             freeCoinsAdButton=ui.Key(layout,"WATCH AD FOR 100 COINS",0,-799,614,84,UIManager.Panel,OnFreeCoinsAdClicked,"Coin",30);
             freeCoinsAdButton.gameObject.SetActive(RewardedAdService.Available);
+            bands.Add(layout,band,-.43f);
+            Resize();
         }
 
         private void OnEnable()
@@ -377,10 +390,9 @@ namespace HijackHighway.UI
                 UIStyleHelper.RevealPanel(layout, garageGroup, openedAt);
             if(layout && safe)
             {
-                float extra=Mathf.Max(0,safe.rect.height-1720*layout.localScale.y);
                 var offset=garageGroup && garageGroup.alpha<1f
-                    ? UIStyleHelper.PanelOffset((Time.unscaledTime-openedAt)/.22f) : Vector2.zero;
-                layout.anchoredPosition=Vector2.up*(extra*.24f)+offset;
+                    ? UIStyleHelper.PanelOffset(UIStyleHelper.PanelProgress(openedAt)) : Vector2.zero;
+                layout.anchoredPosition=offset;
             }
             float dt=Time.unscaledDeltaTime;
             garageSpend.Tick(dt);

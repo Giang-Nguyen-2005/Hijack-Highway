@@ -433,6 +433,7 @@ namespace HijackHighway.Gameplay.Environment
             safe.To = new Vector3(lane, 0f, at.z + 3f);
             safe.Age = 0f;
             safe.Live = true;
+            AudioService.Comic("Throw", .45f, act.Load == Load.Safe ? .9f : 1f);
             safe.Hit.Initialize(playerController);
             safe.Hit.OnSpawn();
             safe.Hit.enabled = false;
@@ -466,7 +467,8 @@ namespace HijackHighway.Gameplay.Environment
                             if (act.Load == Load.Snow) fx.PlaySnowBurst(safe.To + Vector3.up * .4f);
                             else fx.PlayCrashEffect(safe.To + Vector3.up * .6f);
                         }
-                        if (ServiceLocator.TryGet<IAudioService>(out var audio) && audio.IsSFXEnabled) audio.PlayStampImpact();
+                        if (!AudioService.Comic(act.Load == Load.Safe ? "Safe" : act.Load == Load.Snow ? "Snow" : "Boom", .6f) &&
+                            ServiceLocator.TryGet<IAudioService>(out var audio) && audio.IsSFXEnabled) audio.PlayStampImpact();
                     }
                 }
                 else if (act.Load == Load.Snow && safe.Body.position.z == safe.To.z)

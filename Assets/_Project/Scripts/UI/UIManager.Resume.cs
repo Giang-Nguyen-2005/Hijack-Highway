@@ -14,6 +14,13 @@ namespace HijackHighway.UI
         private float resumeStart;
         private int lastBeat;
 
+        internal RectTransform SkipChip(RectTransform parent)
+        {
+            var strip=InkPlate.Chip(parent,"Skip caption",0,0,326,68,Ink,17).rectTransform;
+            Caption(strip,"TAP TO SKIP",0,0,285,56,32,Cream);
+            return strip;
+        }
+
         private void BuildResumeOverlay()
         {
             resumeOverlay = new GameObject("Resume countdown", typeof(RectTransform), typeof(Image), typeof(Button));
@@ -29,9 +36,7 @@ namespace HijackHighway.UI
             skip.targetGraphic = shade;
             skip.onClick.AddListener(FinishResume);
             resumeNumber = Copy(root,"3",0,124,300,234,202,Gold,true);
-            var strip = Art(root,"Skip caption",0,-34,326,68,Ink,null);
-            strip.raycastTarget=false;
-            Copy(root,"TAP TO SKIP",0,-34,300,56,36,Color.white,true);
+            SkipChip(root).anchoredPosition=new Vector2(0,-34);
             resumeOverlay.SetActive(false);
         }
 

@@ -83,9 +83,12 @@ namespace HijackHighway.UI
 
         private TextMeshProUGUI homeCoins, homeStars, missionPrize, huntName, huntLeft;
         private RectTransform mapName, huntCard;
+        private float mapTitleScale=1f;
+        private Masthead homeMark;
+        private readonly PageBands menuBands=new();
         private GameObject bestChip;
         private float ticketX;
-        private RawImage mapNamePicture, huntCar, huntTick;
+        private RawImage huntCar, huntTick;
         private readonly InkPlate[] huntPips=new InkPlate[8];
 
         private void BuildHome()
@@ -106,15 +109,21 @@ namespace HijackHighway.UI
             var settings=Box(home,"Settings",444,800,112,90);
             InkPlate.Chip(settings,"Chip",0,0,112,90,Plate);
             Print(settings,"Settings",0,0,66,66);
-            Tap(settings,()=>{PlayClick();RefreshSettingsLabels();OpenSettingsPanel();});
+            Tap(settings,()=>{PlayClick();OpenSettingsPanel();});
 
             var best=Box(home,"Best",187,800,362,90);
             InkPlate.Chip(best,"Chip",0,0,362,90,Plate);
             titleBestText=Copy(best,"",0,0,330,70,46,Cream,true);
             bestChip=best.gameObject;
 
-            mapName=Box(home,"Map name",0,588,716,336);
-            mapNamePicture=Picture(mapName,"Name",NameSheet,NameCut(0),0,0,716,336);
+            mapName=Box(home,"Home masthead",0,588,800,336);
+            homeMark=Masthead.Make(mapName,730);
+            if(!homeMark)
+            {
+                InkPlate.Chip(mapName,"Title ink",0,8,456,208,Plate,24);
+                Copy(mapName,"HIJACK",0,56,430,99,96,Gold,true);
+                Copy(mapName,"HIGHWAY",0,-41,430,99,96,Cream,true);
+            }
 
             // The street runs into the dark behind the keys.
             fade=new Texture2D(1,32,TextureFormat.RGBA32,false) {name="Lobby fade",wrapMode=TextureWrapMode.Clamp};
@@ -127,7 +136,7 @@ namespace HijackHighway.UI
             titleMissionText=Copy(ticketMotion,"",-62,0,320,132,46,Plate,true);
             titleMissionText.alignment=TextAlignmentOptions.Left;
             titleMissionText.textWrappingMode=TextWrappingModes.Normal;
-            titleMissionText.lineSpacing=-18f;
+            titleMissionText.lineSpacing=-9f;
             Sign(ticketMotion,Mark.Coin,176,26,84);
             missionPrize=Copy(ticketMotion,"",176,-44,110,56,46,Plate,true);
 
@@ -192,9 +201,14 @@ namespace HijackHighway.UI
             titleLayout.localScale=Vector3.one*scale;
             lift=SafeAreaFitter.ExtraHeight(area,scale);
             ((RectTransform)homeHeader.transform).anchoredPosition=Vector2.up*lift;
-            foreach(var top in headings) if(top) top.anchoredPosition=Vector2.up*lift*.5f;
-            balanceStrip.anchoredPosition=new Vector2(340,789+lift*.5f);
-            mapName.anchoredPosition=new Vector2(0,574f-lift*.4f);
+            foreach(var top in headings) if(top) top.anchoredPosition=Vector2.up*lift*.78f;
+            balanceStrip.anchoredPosition=new Vector2(340,789+lift*.78f);
+            // The street camera shows more scenery on tablets, but the rider is taller
+            // relative to the UI. Keep the lettering above the hat even on a 3:4 screen.
+            float wide=Mathf.InverseLerp(.57f,.75f,area.x/Mathf.Max(1f,area.y));
+            mapTitleScale=Mathf.Lerp(.93f,.72f,wide);
+            mapName.anchoredPosition=new Vector2(0,583f+29f*wide-lift*.4f);
+            menuBands.Fit(lift);
             LayMaps();
         }
 
@@ -206,7 +220,6 @@ namespace HijackHighway.UI
             homeStars.text=MapStars.Count(data).ToString();
             bestChip.SetActive(data.highScoreDistance>0);
             titleBestText.text=$"<color=#FFCC26>BEST</color>  {data.highScoreDistance:N0} M";
-            mapNamePicture.uvRect=NameCut(map);
             lobby?.ShowMap(map);
             int car=CarHunt.CarOf(data,map);
             huntCard.gameObject.SetActive(car>=0);
@@ -245,7 +258,7 @@ namespace HijackHighway.UI
             dock.anchoredPosition=Vector2.down*lift;
             if(!homeHeader.activeSelf) return;
             float title=Intro(0,.3f);
-            mapName.localScale=Vector3.one*(1.5f-.5f*UIStyleHelper.Entrance(title));
+            mapName.localScale=Vector3.one*mapTitleScale*(1.12f-.12f*UIStyleHelper.Entrance(title));
             mapName.localRotation=Quaternion.Euler(0,0,-5f*(1-title));
             huntCard.anchoredPosition=new Vector2(CardX+900*(1-UIStyleHelper.Entrance(Intro(.13f,.34f))),CardY);
             ticketMotion.anchoredPosition=new Vector2(ticketX-900*(1-UIStyleHelper.Entrance(Intro(.09f,.34f))),CardY);
@@ -327,7 +340,7 @@ namespace HijackHighway.UI
                 var root=panel.root=Box(page,"Map "+i,0,0,480,350);
                 panel.glow=InkPlate.Add(root,"Chosen",0,0,482,362,Gold,new Vector4(24,0,2,-22));
                 panel.place=Picture(root,"Place",PlaceSheet,PlaceCut(i),0,0,480,362);
-                panel.name=Picture(root,"Name",NameSheet,NameCut(i),-54,92,330,155);
+                panel.name=Picture(root,"Name",NameSheet,NameCut(i),-42,84,318,150);
                 panel.car=Picture(root,"Car",CarSheet,HuntCard.Cut(0),94,-66,248,171);
                 panel.count=Inked(Copy(root,"",-124,-46,150,86,70,Color.white,true));
                 panel.tick=Sign(root,Mark.Tick,-124,-46,88);
@@ -353,9 +366,9 @@ namespace HijackHighway.UI
         {
             if(!mapPage) return;
             mapTop.anchoredPosition=Vector2.up*lift;
-            float row=362f+Mathf.Min(44f,lift*.42f);
+            float row=362f+Mathf.Min(124f,lift*.45f);
             for(int i=0;i<mapPanels.Length;i++)
-                mapPanels[i].root.anchoredPosition=new Vector2(i%2==0 ? -252 : 252,(1.5f-i/2)*row-48f+lift*.25f);
+                mapPanels[i].root.anchoredPosition=new Vector2(i%2==0 ? -252 : 252,(1.5f-i/2)*row-48f+lift*.06f);
             mapHint.rectTransform.anchoredPosition=new Vector2(0,-816-lift*.75f);
         }
 
@@ -378,7 +391,7 @@ namespace HijackHighway.UI
                 if(open) found++;
                 panel.glow.enabled=panel.pin.enabled=i==chosen;
                 panel.place.color=open ? Color.white : new Color32(70,78,120,255);
-                panel.name.color=open ? Color.white : new Color32(150,158,200,255);
+                panel.name.color=open ? Color.white : new Color32(184,190,222,255);
                 panel.unknown.enabled=panel.hint.enabled=!open;
                 int car=CarHunt.CarOf(data,i), stars=MapStars.Of(data,i);
                 panel.car.enabled=car>=0;

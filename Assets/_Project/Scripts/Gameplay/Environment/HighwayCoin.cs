@@ -25,6 +25,7 @@ namespace HijackHighway.Gameplay.Environment
         private bool isCollected;
         private Vector3 originalScale;
         private bool attracted;
+        private float pullLeft;
         private Vector3 spillStart, spillEnd;
         private float spillTime, spillLength;
 
@@ -61,9 +62,18 @@ namespace HijackHighway.Gameplay.Environment
             spawnBaseY = transform.position.y;
         }
 
+        // Collect disables the object directly, before the pool reclaims it.
+        private void OnDisable() => ResetPull();
+
         public void OnDespawn()
         {
             isCollected = false;
+            ResetPull();
+        }
+
+        private void ResetPull()
+        {
+            pullLeft = 0f;
             if (attracted) transform.localScale = originalScale;
             attracted = false;
         }
@@ -96,21 +106,32 @@ namespace HijackHighway.Gameplay.Environment
                 return;
             }
 
-            float activeMagnet = CasualUpgradeHelper.GetEffectiveMagnetRadius(magnetRadius);
-            if (sqrDist <= activeMagnet * activeMagnet)
+            // Commit once in range. A moving target cannot outrun the last part of the pull.
+            if (!attracted)
             {
-                if (!attracted && CasualUpgradeHelper.GetMagnetLevel() > 1)
+                float radius = CasualUpgradeHelper.GetEffectiveMagnetRadius(magnetRadius);
+                if (sqrDist <= radius * radius)
                 {
-                    originalScale = transform.localScale;
                     attracted = true;
-                    transform.localScale = originalScale * 1.24f;
+                    spillLength = 0f;
+                    originalScale = transform.localScale;
+                    if (CasualUpgradeHelper.GetMagnetLevel() > 1)
+                        transform.localScale = originalScale * 1.24f;
+                    float speed = CasualUpgradeHelper.ActiveMagnetPowerupTimer > 0f ? 40f : magnetPullSpeed;
+                    pullLeft = Mathf.Clamp(Mathf.Sqrt(sqrDist) / Mathf.Max(1f, speed), .08f, .25f);
                 }
-                float pullSpeed = CasualUpgradeHelper.ActiveMagnetPowerupTimer > 0f ? 40f : magnetPullSpeed;
-                transform.position = Vector3.MoveTowards(transform.position, targetCenter, pullSpeed * Time.deltaTime);
+            }
+            if (attracted)
+            {
+                float dt = Time.deltaTime;
+                Vector3 next = Vector3.Lerp(transform.position, targetCenter, dt / pullLeft);
+                pullLeft -= dt;
+                transform.position = next;
+                if (pullLeft <= 0f || (targetCenter-next).sqrMagnitude <= pickupRadius*pickupRadius)
+                    Collect();
             }
             else if(spillTime>=spillLength)
             {
-                if (attracted) { transform.localScale = originalScale; attracted = false; }
                 Vector3 pos = transform.position;
                 pos.y = spawnBaseY + Mathf.Sin(Time.time * 4.5f + bobOffset) * 0.14f;
                 transform.position = pos;

@@ -191,6 +191,7 @@ namespace HijackHighway.Gameplay.Environment
             {
                 HideRow(rowsPassed % RowsLive);
                 rowsPassed++;
+                AudioService.Comic("NearMiss", .55f, .9f + .04f * rowsPassed);
                 score.AddCoinsWithMultiplier(5);
                 if (rowsPassed == RowCount) { FinaleWon(score, z, new Vector3(px, 0f, z + 8f)); return; }
             }
@@ -313,6 +314,7 @@ namespace HijackHighway.Gameplay.Environment
                     hit.RacePace(0f);
                     hit.SpinToShoulder(hit.transform.position.x < 0f ? -1f : 1f, true);
                     if (ServiceLocator.TryGet<EffectManager>(out var fx)) fx.PlayCrashEffect(hit.transform.position + Vector3.up);
+                    AudioService.Comic("Boom", .7f);
                     lured++;
                     beat = .9f;
                     OnActionBannerGlobal?.Invoke($"PATROL KNOCKED OUT  +{score.AddCoinsWithMultiplier(15)}", Color.yellow);
@@ -442,6 +444,7 @@ namespace HijackHighway.Gameplay.Environment
             rival.transform.SetParent(transform, true);
             rivalSide = rival.transform.position.x < 0f ? -1f : 1f;
             rivalAir = 0f;
+            AudioService.Comic("Yell", .7f);
             if (rivalMoves) rivalMoves.CrossFadeInFixedTime("Falling", .1f, 0);
         }
 

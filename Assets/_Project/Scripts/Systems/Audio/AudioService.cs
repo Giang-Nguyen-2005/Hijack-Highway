@@ -127,6 +127,7 @@ namespace HijackHighway.Systems.Audio
             if (UnityEngine.Time.unscaledTime < nextImpact && gain <= lastImpactGain) return;
             lastImpactGain = gain;
             nextImpact = UnityEngine.Time.unscaledTime + .12f;
+            Loud(.35f);
             PlaySFX(customCrashClip, gain);
         }
 
@@ -164,6 +165,7 @@ namespace HijackHighway.Systems.Audio
         {
             // Runs in pause/game over too, so a track ending mid-pause still hands over to the next.
             AdvancePlaylistIfEnding();
+            TellNews();
             if (GameSessionManager.Instance?.CurrentState != SessionState.Playing) { UpdateMenuDuck(); return; }
             float now = UnityEngine.Time.unscaledTime;
             float dt = UnityEngine.Time.unscaledDeltaTime;
@@ -292,6 +294,7 @@ namespace HijackHighway.Systems.Audio
                 CrossfadeToBGM(NextLobbyTrack());
             }
 
+            PrepareComic();
             HighwayActionDirector.ChaseStarted += PlayChase;
             HighwayActionDirector.TurnPrompted += PlayTurnPrompt;
             HighwayActionDirector.TurnResolved += PlayTurnResult;
@@ -322,6 +325,7 @@ namespace HijackHighway.Systems.Audio
             HighwayActionDirector.TurnPrompted -= PlayTurnPrompt;
             HighwayActionDirector.TurnResolved -= PlayTurnResult;
             DisposeDriveAudio();
+            DisposeComic();
             Destroy(synthNearMissClip);
             Destroy(synthPowerupClip);
             Destroy(synthFallbackClickClip);
@@ -415,14 +419,17 @@ namespace HijackHighway.Systems.Audio
             AudioClip clip = bgmSource.clip;
             bool run = IsRunTrack(clip);
             if (!run && !IsLobbyTrack(clip) || clip.length <= PlaylistCrossfadeSeconds * 2f) return;
-            if (bgmSource.time < clip.length - PlaylistCrossfadeSeconds) return;
+            // The next track is booked a little ahead, so it comes in exactly PlaylistCrossfadeSeconds before the end:
+            // the lobby tracks are cut to meet there on the beat (Tools/Audio/lobby_music.py).
+            float left = clip.length - PlaylistCrossfadeSeconds - bgmSource.time;
+            if (left > .5f) return;
 
             AudioClip next = run ? NextRunTrack() : NextLobbyTrack();
             // Single-track playlist: the source loops on its own.
-            if (next != null && next != clip) CrossfadeToBGM(next, PlaylistCrossfadeSeconds);
+            if (next != null && next != clip) CrossfadeToBGM(next, PlaylistCrossfadeSeconds, Mathf.Max(0f, left));
         }
 
-        private void CrossfadeToBGM(AudioClip targetClip, float fadeSeconds = 0.5f)
+        private void CrossfadeToBGM(AudioClip targetClip, float fadeSeconds = 0.5f, float wait = 0f)
         {
             if (targetClip == null || bgmSource == null) return;
             if (bgmSource.clip == targetClip && bgmSource.isPlaying)
@@ -438,7 +445,7 @@ namespace HijackHighway.Systems.Audio
 
             bool overlap = fadeSeconds >= 1f && bgmTailSource != null && bgmSource.isPlaying && bgmSource.volume > 0.01f;
             bgmCrossfadeCoroutine = StartCoroutine(overlap
-                ? OverlapCrossfadeRoutine(targetClip, fadeSeconds)
+                ? OverlapCrossfadeRoutine(targetClip, fadeSeconds, wait)
                 : CrossfadeRoutine(targetClip, fadeSeconds));
         }
 
@@ -446,7 +453,7 @@ namespace HijackHighway.Systems.Audio
         /// Equal-power crossfade: the old track keeps playing on the tail source and fades out
         /// while the new one fades in from its start, so district changes never dip to silence.
         /// </summary>
-        private IEnumerator OverlapCrossfadeRoutine(AudioClip nextClip, float fadeSeconds)
+        private IEnumerator OverlapCrossfadeRoutine(AudioClip nextClip, float fadeSeconds, float wait)
         {
             (bgmSource, bgmTailSource) = (bgmTailSource, bgmSource);
             float tailStart = bgmTailSource.volume;
@@ -455,9 +462,9 @@ namespace HijackHighway.Systems.Audio
             bgmSource.clip = nextClip;
             bgmSource.loop = true;
             bgmSource.volume = 0f;
-            if (IsBGMEnabled) bgmSource.Play();
+            if (IsBGMEnabled) bgmSource.PlayScheduled(AudioSettings.dspTime + wait);
 
-            float t = 0f;
+            float t = -wait;
             while (t < fadeSeconds)
             {
                 t += UnityEngine.Time.unscaledDeltaTime;
@@ -512,11 +519,12 @@ namespace HijackHighway.Systems.Audio
 
         private void HandlePlayerJumped()
         {
-            PlaySFX(customJumpClip, 0.90f);
+            if (!SkillJump()) PlaySFX(customJumpClip, 0.65f);
         }
 
         private void HandleCatchLanded(CatchFeedback result)
         {
+            Landed();
             if (!IsSFXEnabled || catchSource == null) return;
             var clip = result.Perfect || result.Grade == CatchGrade.Redline ? redlineCatch :
                 result.Grade == CatchGrade.Sweet ? sweetCatch : safeCatch;
@@ -565,44 +573,50 @@ namespace HijackHighway.Systems.Audio
 
         private void HandleObstacleSmashed(BaseVehicle src, Vector3 pos)
         {
-            PlayImpact(.62f);
+            PlayImpact(.42f);
         }
 
         private void HandleNearMiss(Vector3 pos)
         {
-            if (UnityEngine.Time.unscaledTime < nextNearMiss) return;
-            nextNearMiss = UnityEngine.Time.unscaledTime + .16f;
-            PlaySFX(synthNearMissClip, .56f);
+            // Weaving through traffic brings many at once: one is enough, and none over a bigger sound.
+            if (UnityEngine.Time.unscaledTime < nextNearMiss || Busy) return;
+            nextNearMiss = UnityEngine.Time.unscaledTime + .9f;
+            if (!PlayComic("NearMiss", .38f, Random.Range(.94f, 1.08f))) PlaySFX(synthNearMissClip, .56f);
         }
 
         private void HandleSkillActivated(string skillLabel)
         {
             bool isPoliceSiren = !string.IsNullOrEmpty(skillLabel) && skillLabel.ToUpperInvariant().Contains("SIREN");
+            if (!isPoliceSiren && PlayComic("Skill", .7f)) return;
             AudioClip clip = (isPoliceSiren && customSkillClip != null) ? customSkillClip : (synthPowerupClip != null ? synthPowerupClip : customSkillClip);
             PlaySFX(clip, 0.95f);
         }
 
         private void HandleMissionCompleted(string msg)
         {
-            PlaySFX(synthPowerupClip, 1.0f);
+            if (!PlayComic("Mission", .7f, 1f, .8f)) PlaySFX(synthPowerupClip, 1.0f);
         }
 
         private void HandlePowerupCollected(CasualPowerupType type, string msg)
         {
-            PlaySFX(synthPowerupClip, 0.95f);
+            // A skill won from a violet truck is silent (the user disliked its sound): the landing and the name on screen tell it.
+            if (type >= CasualPowerupType.Bounce) return;
+            if (!PlayComic("Pickup", .7f)) PlaySFX(synthPowerupClip, 0.95f);
         }
 
         private void HandleZoneEntered(int zone, string zoneName, int coins)
         {
-            PlaySFX(synthPowerupClip, 1.0f);
+            // The strip with the name of the map has its own sound (CutInPresenter).
+            if (!comicClips.ContainsKey("Title")) PlaySFX(synthPowerupClip, 1.0f);
         }
 
         private void HandleCoinCollected(Vector3 pos, int val)
         {
+            if (RingSound(val)) return;
             if (!IsSFXEnabled || customCoinClip == null || coinSfxSource == null) return;
 
             float now = UnityEngine.Time.unscaledTime;
-            if (now - lastCoinTime < .045f) return;
+            if (now - lastCoinTime < .09f) return;
             if (now - lastCoinTime < 0.55f)
             {
                 coinStreakPitch = Mathf.Min(1.42f, coinStreakPitch + 0.05f);
@@ -614,7 +628,7 @@ namespace HijackHighway.Systems.Audio
             lastCoinTime = now;
 
             coinSfxSource.pitch = coinStreakPitch;
-            coinSfxSource.PlayOneShot(customCoinClip, 0.60f);
+            coinSfxSource.PlayOneShot(customCoinClip, Busy ? .14f : .36f);
         }
 
         public void PlayBGM(AudioClip clip, bool loop = true)

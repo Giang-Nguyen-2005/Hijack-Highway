@@ -79,7 +79,7 @@ namespace HijackHighway.UI
             for(int i=0;i<n;i++) total+=glyphs[chars[i]].rect.width*GlyphScale;
             total-=GlyphOverlap*(n-1);
             // Leave the outer lane visible even when the number gains a digit.
-            stampFit=Mathf.Min(.82f,235f/Mathf.Max(1,total));
+            stampFit=Mathf.Min(.76f,214f/Mathf.Max(1,total));
             float x=-total*.5f;
             for(int i=0;i<digits.Length;i++)
             {
@@ -151,18 +151,18 @@ namespace HijackHighway.UI
             // squashes, overshoots and settles. Higher tiers start bigger.
             float slam=Mathf.Clamp01(comboAge/SlamTime);
             float k;
-            if(slam<1f) k=Mathf.Lerp(1.19f+.065f*tier,1f,slam*slam);
+            if(slam<1f) k=Mathf.Lerp(1.12f+.04f*tier,1f,slam*slam);
             else
             {
                 float t=comboAge-SlamTime;
-                k=1f+.22f*Mathf.Exp(-9f*t)*Mathf.Cos(t*28f+Mathf.PI);
+                k=1f+.12f*Mathf.Exp(-12f*t)*Mathf.Cos(t*28f+Mathf.PI);
             }
-            // Heartbeat while it holds, so the eye keeps catching it.
-            float beat=comboAge>.45f ? .045f*Mathf.Max(0f,Mathf.Sin((comboAge-.45f)*9.5f)) : 0f;
-            k*=stampFit*(1f+beat+.07f*exit);
+            // Let the digits settle between hits. Pulse only as the chain expires.
+            float beat=warn ? .035f*Mathf.Max(0f,Mathf.Sin(comboAge*17f)) : 0f;
+            k*=stampFit*(1f+beat+.04f*exit);
             stamp.localScale=new Vector3(k,k,1f);
             // Impact shake, stronger on higher tiers.
-            float shake=comboAge<SlamTime ? 0f : (5f+5f*tier)*Mathf.Exp(-14f*(comboAge-SlamTime));
+            float shake=comboAge<SlamTime ? 0f : (2f+2f*tier)*Mathf.Exp(-18f*(comboAge-SlamTime));
             stamp.anchoredPosition=StampOffset+new Vector2(Mathf.Sin(comboAge*91f),Mathf.Cos(comboAge*77f))*shake;
             stamp.localRotation=Quaternion.Euler(0,0,StampTilt+shake*.35f*Mathf.Sin(comboAge*63f));
             for(int i=0;i<digits.Length;i++)
@@ -175,7 +175,7 @@ namespace HijackHighway.UI
                 var dr=digits[i].rectTransform;
                 dr.localScale=new Vector3(d,d,1f);
                 var pos=dr.anchoredPosition;
-                dr.anchoredPosition=new Vector2(pos.x,20f+3.5f*Mathf.Sin(comboAge*8f+i*1.3f));
+                dr.anchoredPosition=new Vector2(pos.x,20f+2f*Mathf.Sin(comboAge*8f+i*1.3f)*Mathf.Clamp01(1f-comboAge*2f));
             }
             // The tag whips in from the right after the digits land.
             float tagIn=Mathf.Clamp01((comboAge-.12f)/.16f);

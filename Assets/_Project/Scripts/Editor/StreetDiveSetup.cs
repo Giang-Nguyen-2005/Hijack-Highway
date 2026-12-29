@@ -153,6 +153,7 @@ namespace HijackHighway.Editor
             if (!state) state=sm.AddState("AirDive");
             state.motion=clip;
             state.speed=clip.length/.205f;
+            RunMoves.Apply("StreetDive",avatar,sm);                // his own landings, Tools/Blender/run_moves/graffiti_land.py
             EditorUtility.SetDirty(state);
             EditorUtility.SetDirty(graph);
 

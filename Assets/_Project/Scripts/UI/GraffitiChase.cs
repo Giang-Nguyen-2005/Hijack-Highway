@@ -26,11 +26,11 @@ namespace HijackHighway.UI
         private static AudioClip whistle;
         private int heard;
 
-        // The clip brings the last note down into a hand and to a hip pocket. A rider without pockets puts it away himself, so it stays with his hand until then;
-        // the chicken takes it from there with the beak and swallows it.
-        private const float Caught = 9.8f, Bitten = 10.2f, Gulp = 10.3f, Swallowed = 10.47f, Late = .15f, Reach = .085f, HalfNote = .115f;
-        private readonly Transform note, palm, beak;
-        private readonly float stowed;
+        // The clip brings the last note down into a hand and to a hip pocket. Street Thief has no pocket and gets none.
+        // The chicken has none either: the note stays with the hand until the beak takes it, and is swallowed.
+        private const float Caught = 9.8f, Taken = 10.2f, Gulp = 10.3f, Gone = 10.47f, Late = .15f, Reach = .085f, HalfNote = .115f;
+        private readonly Transform note, palm, head;
+        private readonly bool noNote;
         private Transform keeper;
         private Vector3 notePlace;
         private Quaternion noteTurn;
@@ -58,12 +58,13 @@ namespace HijackHighway.UI
             this.shade = shade;
             rider = rig.GetBoneTransform(HumanBodyBones.Hips);
             mark = new NoticeMark(actor.transform.parent, rig.GetBoneTransform(HumanBodyBones.Head), layer, 1f);
-            stowed = take.StartsWith("Thief") ? 10.35f : take.StartsWith("Chicken") ? Swallowed : 0f;      // into the backpack; into the beak
-            if (stowed > 0f)
-            {
+            noNote = take.StartsWith("Thief");
+            if (noNote || take.StartsWith("Chicken"))
                 note = officer.GetComponentsInChildren<Transform>(true).FirstOrDefault(p => p.name.EndsWith("MN_Bill9"));
+            if (note && !noNote)
+            {
                 palm = rig.GetBoneTransform(HumanBodyBones.RightHand);
-                if (stowed == Swallowed) beak = rig.GetBoneTransform(HumanBodyBones.Head);
+                this.head = rig.GetBoneTransform(HumanBodyBones.Head);
             }
             Fit(officer, clip, hips, head);
             Show(false);
@@ -106,26 +107,27 @@ namespace HijackHighway.UI
             var turn = Quaternion.Euler(0f, facing, 0f);
             officer.transform.SetPositionAndRotation(stand - turn * Soles * Scale, turn);
             clip.SampleAnimation(Model, Mathf.Min(t, clip.length));
-            if (note && palm && t >= Caught) Hold(t, turn * Vector3.back);
+            if (note && noNote) note.localScale = Vector3.zero;
+            else if (note && palm && head && t >= Caught) Hold(t, turn * Vector3.back);
             if (shade) shade.position = new Vector3(hips.position.x, stand.y, hips.position.z);
         }
 
-        private void Hold(float t, Vector3 back)
+        private void Hold(float t, Vector3 into)
         {
             if (!keeper && t < Caught + Late) Keep(palm);
-            if (!keeper || t >= stowed)
+            if (!keeper || t >= Gone)
             {
                 note.localScale = Vector3.zero;
                 return;
             }
             Place();
-            if (!beak || t < Bitten) return;
-            if (keeper != beak) Keep(beak);
+            if (t < Taken) return;
+            if (keeper != head) Keep(head);
             // lengthways down the throat: the front end stops short of the face in there, the rest follows it and is gone
-            float gone = Mathf.InverseLerp(Gulp, Swallowed, t);
+            float sunk = Mathf.InverseLerp(Gulp, Gone, t);
             var along = note.rotation * Vector3.up;
-            note.position += along * (Mathf.Sign(Vector3.Dot(along, back)) * (Reach * Mathf.Min(1f, 2f * gone) + HalfNote * gone));
-            note.localScale = Vector3.Scale(note.localScale, new Vector3(Mathf.Sqrt(1f - gone), 1f - gone, 1f));
+            note.position += along * (Mathf.Sign(Vector3.Dot(along, into)) * (Reach * Mathf.Min(1f, 2f * sunk) + HalfNote * sunk));
+            note.localScale = Vector3.Scale(note.localScale, new Vector3(Mathf.Sqrt(1f - sunk), 1f - sunk, 1f));
         }
 
         private void Keep(Transform by)
@@ -140,6 +142,7 @@ namespace HijackHighway.UI
 
         internal static void Blow(float volume)
         {
+            if (AudioService.Comic("Whistle", volume * 2f)) return;
             if (ServiceLocator.TryGet<IAudioService>(out var sound)) sound.PlaySFX(whistle ? whistle : whistle = Whistle(), volume);
         }
 

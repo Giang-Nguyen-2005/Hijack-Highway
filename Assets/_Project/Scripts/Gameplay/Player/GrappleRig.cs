@@ -68,7 +68,7 @@ namespace HijackHighway.Gameplay.Player
         private bool simLive;
         private float retract = 1f;
         private Vector3 retractFrom;
-        private AudioClip fireSound, latchSound, landSound;
+        private AudioClip fireSound, landSound;
         // Comic feedback (lock mark, gates, stars, launch, landing). Null when its art or shaders are missing,
         // in which case the older beacon, hoops and flipbooks below are used.
         private GrappleComicFX comic;
@@ -125,7 +125,6 @@ namespace HijackHighway.Gameplay.Player
                     mechanisms[i] = Own(SkylineModel.Get((SkySite)i).CreateMovingMesh());
             }
             fireSound = Resources.Load<AudioClip>("Audio/Street28/Flyby");
-            latchSound = Resources.Load<AudioClip>("Audio/Street28/Ping");
             landSound = Resources.Load<AudioClip>("Audio/Street28/Land");
             SlowMoJumpingState.GrappleMoment += OnMoment;
         }
@@ -205,8 +204,9 @@ namespace HijackHighway.Gameplay.Player
             // Kitsune Striker's rope has its own sounds (KitsuneFoxfire); only the landing thump is shared.
             if (player.VisualAnimator != null && player.VisualAnimator.Foxfire != null &&
                 phase != SlowMoJumpingState.GrapplePhase.Land && phase != SlowMoJumpingState.GrapplePhase.ComboLand) return;
-            var clip = phase == SlowMoJumpingState.GrapplePhase.Fire ? fireSound :
-                (phase == SlowMoJumpingState.GrapplePhase.Latch || phase == SlowMoJumpingState.GrapplePhase.SuperLaunch) ? latchSound : landSound;
+            // A perfect release is shown, not heard.
+            if (phase == SlowMoJumpingState.GrapplePhase.Latch || phase == SlowMoJumpingState.GrapplePhase.SuperLaunch) return;
+            var clip = phase == SlowMoJumpingState.GrapplePhase.Fire ? fireSound : landSound;
             if (clip != null) audio.PlaySFX(clip, phase == SlowMoJumpingState.GrapplePhase.Fire ? .45f : .65f);
         }
 

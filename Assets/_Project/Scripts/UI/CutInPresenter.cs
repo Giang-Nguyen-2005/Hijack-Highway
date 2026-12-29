@@ -2,6 +2,7 @@ using HijackHighway.Core;
 using HijackHighway.Gameplay.Environment;
 using HijackHighway.Gameplay.Managers;
 using HijackHighway.Gameplay.Player;
+using HijackHighway.Systems.Audio;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -208,6 +209,9 @@ namespace HijackHighway.UI
             shot = picture;
             length = seconds;
             sum.text = amount ?? "";
+            // An amount means a closing event was won.
+            if (amount == null) AudioService.Comic("Title", .7f);
+            else AudioService.Comic("Win", .8f, 1f, 1.8f);
         }
 
         private bool Built(int layer) => plate >= 0 && show < 0 && (layer == 1 || layer == 4);

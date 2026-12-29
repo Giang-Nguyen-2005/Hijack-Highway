@@ -149,9 +149,12 @@ namespace HijackHighway.UI
             return 1f - u*u*u;
         }
 
+        internal static float PanelProgress(float openedAt) =>
+            Mathf.Clamp01((Time.unscaledTime-openedAt)/.22f);
+
         internal static void RevealPanel(RectTransform panel, CanvasGroup group, float openedAt)
         {
-            float t = Mathf.Clamp01((Time.unscaledTime-openedAt)/.22f);
+            float t = PanelProgress(openedAt);
             float ease = Entrance(t);
             group.alpha = ease;
             group.interactable = t >= .45f;

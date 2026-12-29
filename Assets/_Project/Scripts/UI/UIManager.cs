@@ -94,11 +94,13 @@ namespace HijackHighway.UI
 
         private void OpenSettingsPanel()
         {
+            RefreshSettingsLabels();
             ShowSettingsQuestion(false);
             pauseSettingsModal.transform.SetAsLastSibling();
             pauseSettingsModal.SetActive(true);
         }
         private GameObject settingsOptions, settingsQuestion;
+        private RectTransform optionsPaper;
         private TextMeshProUGUI questionTitle, questionBody, questionAccept;
         private bool replayRequested;
         private readonly SwitchRow[] switches = new SwitchRow[3];
@@ -260,7 +262,7 @@ namespace HijackHighway.UI
                     2f*new Vector2(Mathf.Abs(offset.x),Mathf.Abs(offset.y)));
             }
             rooftop.rectTransform.sizeDelta=stageSize;
-            rooftop.rectTransform.anchoredPosition=fullScene ? Vector2.zero : new Vector2(0,256);
+            rooftop.rectTransform.anchoredPosition=fullScene ? Vector2.zero : new Vector2(0,256+(wardrobe.activeSelf ? Mathf.Min(lift,350f)*.78f : 0f));
             // The thief stands on the dock: his place is measured from the bottom of the safe area.
             lobby?.FrameHome(stageSize,new Vector2(17.6f,464f-lift));
             lobby?.Tick(dt);
@@ -380,7 +382,7 @@ namespace HijackHighway.UI
             if(prize==null || !prize.Visible) titleSpend.Tick(Time.unscaledDeltaTime);
             if(pagePanel)
             {
-                float t=Mathf.Clamp01((Time.unscaledTime-pageEntered)/.22f);
+                float t=UIStyleHelper.PanelProgress(pageEntered);
                 PlacePage(t);
                 if(t>=1) pagePanel=null;
             }
@@ -392,6 +394,8 @@ namespace HijackHighway.UI
                 if(settingsOptions.activeSelf)
                     foreach(var row in switches) row.Tick();
             }
+            if (carGroup && carGroup.gameObject.activeInHierarchy && carGroup.alpha<1f)
+                UIStyleHelper.RevealPanel(carContent,carGroup,carOpened);
             if (stuntPanel != null && stuntPanel.activeInHierarchy)
             {
                 if (stuntGroup.alpha < 1f) UIStyleHelper.RevealPanel(stuntCard, stuntGroup, stuntsOpened);
@@ -440,7 +444,6 @@ namespace HijackHighway.UI
                     break;
 
                 case SessionState.Paused:
-                    RefreshSettingsLabels();
                     if (pauseSettingsModal != null)
                     {
                         OpenSettingsPanel();
@@ -580,6 +583,7 @@ namespace HijackHighway.UI
         {
             stuntPanel=Box(tuning.transform,"Rider",0,0,1040,1720).gameObject;
             UpgradeTabs(stuntPanel.transform,true);
+            menuBands.Add(stuntPanel.transform,0,.64f);
             var body=stuntCard=Box(stuntPanel.transform,"Cards",0,0,1020,1700);
             stuntGroup = body.gameObject.AddComponent<CanvasGroup>();
             string[] titles={"SPRING SHOES","MAGNETIC GLOVES","EXPLOSIVE LANDING","GOLDEN TOUCH"};
@@ -588,6 +592,7 @@ namespace HijackHighway.UI
             {
                 var id=(Stunt)i;
                 var card=Print(body,tags[i],i%2==0?-244:244,i<2?286:-218,466,493,true).rectTransform;
+                menuBands.Add(body,body.childCount-1,i<2 ? .33f : -.1f);
                 stuntTags[i]=card;
                 Copy(card,titles[i],0,158,394,64,48,Ink,true);
                 stuntIcons[i]=WorkshopIcon(card,5+i,0,44,183);
@@ -619,6 +624,7 @@ namespace HijackHighway.UI
                     }
                 });
             }
+            int truckStart=body.childCount;
             InkPlate.Chip(body,"Truck panel",0,-629,958,282,Ink,29);
             InkPlate.Chip(body,"Truck header",0,-531,830,68,Gold,24);
             Copy(body,"STEAL THE TRUCK, THEN JUMP",0,-531,768,62,42,Ink,true);
@@ -628,6 +634,8 @@ namespace HijackHighway.UI
                 WorkshopIcon(body,9+i,(i-1)*300,-631,137);
                 Copy(body,names[i],(i-1)*300,-726,270,52,38,Cream,true);
             }
+            menuBands.Add(body,truckStart,-.58f);
+            menuBands.Fit(lift);
         }
 
         private static string StuntBenefit(Stunt id, int rank) => id switch
@@ -754,7 +762,8 @@ namespace HijackHighway.UI
             settingsGroup=settingsCard.gameObject.AddComponent<CanvasGroup>();
             var mRect=Box(settingsCard,"Options",0,0,740,880);
             settingsOptions=mRect.gameObject;
-            SettingsPaper(mRect,860);
+            optionsPaper=Box(mRect,"Options paper",0,0,742,860);
+            SettingsPaper(optionsPaper,860);
             var ribbon=InkPlate.Chip(mRect,"Header",0,355,650,108,Gold,32);
             Print(ribbon.transform,"Settings",-236,0,76,76);
             settingsHeader=Copy(ribbon.transform,"SETTINGS",23,0,411,88,70,Ink,true);
@@ -793,7 +802,7 @@ namespace HijackHighway.UI
                 InkPlate.Chip(qualityRow,"Graphics rail",0,0,620,90,Panel,17);
                 graphicsLabel=Copy(qualityRow,MobileGraphics.Label,0,0,448,68,42,Cream,true);
                 graphicsLabel.richText=true;
-                Copy(qualityRow,">",251,0,58,64,46,Ice,true);
+                Copy(qualityRow,"›",251,0,58,64,56,Ice,true);
                 Tap(qualityRow,() =>
                 {
                     PlayClick();
@@ -830,7 +839,8 @@ namespace HijackHighway.UI
             SettingsPaper(q,614);
             InkPlate.Chip(q,"Caution",0,210,650,118,Gold,30);
             questionTitle=Copy(q,"",0,210,584,90,62,Ink,true);
-            questionBody=Copy(q,"",0,61,652,136,38,Panel,true);
+            questionBody=Caption(q,"",0,61,652,136,32,Panel);
+            questionBody.textWrappingMode=TextWrappingModes.Normal;
             Key(q,"CANCEL",0,-84,618,120,Gold,()=>{PlayClick(); ShowSettingsQuestion(false);},null,49);
             var accept=Key(q,"MAIN MENU",0,-215,564,102,Panel,ConfirmSettingsAction,null,40);
             questionAccept=accept.GetComponentInChildren<TextMeshProUGUI>();
@@ -953,7 +963,13 @@ namespace HijackHighway.UI
                 bool replay = !paused && GameSessionManager.Instance?.CurrentState == SessionState.WaitingToStart &&
                     ServiceLocator.TryGet<ISaveService>(out var store) && store is JsonSaveService data &&
                     data.Data!=null && data.Data.tutorialCompleted;
-                settingsHome.SetActive(paused || replay);
+                bool twoActions=paused || replay;
+                settingsHome.SetActive(twoActions);
+                // Without replay there is only one action. Trim the unused bottom row
+                // and re-centre the complete sheet, leaving the switches at full size.
+                optionsPaper.localScale=new Vector3(1f,twoActions ? 1f : 730f/860f,1f);
+                optionsPaper.anchoredPosition=twoActions ? Vector2.zero : Vector2.up*65f;
+                ((RectTransform)settingsOptions.transform).anchoredPosition=twoActions ? Vector2.zero : Vector2.down*65f;
                 var label = settingsHome.GetComponentInChildren<TextMeshProUGUI>(true);
                 if (label != null) label.text = paused ? "MAIN MENU" : "REPLAY TUTORIAL";
             }
